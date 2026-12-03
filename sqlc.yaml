@@ -1,0 +1,13 @@
+version: "2"
+sql:
+  - engine: postgresql
+    # sqlc reads the applied history, not the desired state, so generated code
+    # matches what `atlas migrate apply` actually built. Files are read in
+    # lexicographic order; Atlas's timestamp prefixes satisfy that.
+    schema: db/migrations
+    queries: db/queries
+    gen:
+      go:
+        package: dbgen
+        out: internal/db/dbgen
+        sql_package: pgx/v5

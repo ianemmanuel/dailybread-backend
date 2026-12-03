@@ -1,0 +1,25 @@
+# Local Postgres for the Go repository. Port 5442, so it never clashes with the
+# Turborepo's dev database on 5432. Local-only credentials; override via env.
+name: dailybread-backend
+
+services:
+  db:
+    image: postgres:17.6
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-dailybread}
+      POSTGRES_USER: ${POSTGRES_USER:-dailybread}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dailybread_local}
+    ports:
+      - "${POSTGRES_PORT:-5442}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dailybread} -d ${POSTGRES_DB:-dailybread}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  pgdata:
