@@ -1,0 +1,93 @@
+// Package config turns the environment into a typed, validated Config.
+//
+// Load collects every problem before failing, so a broken environment is reported
+// in one go (as the Express backend's env.ts does). Go never reads .env itself:
+// `task run` loads it (Taskfile `dotenv`), and production sets real variables.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Env is the deployment environment.
+type Env string
+
+const (
+	EnvDevelopment Env = "development"
+	EnvTest        Env = "test"
+	EnvProduction  Env = "production"
+)
+
+// Config is everything the process reads from its environment.
+type Config struct {
+	Env             Env           // APP_ENV: development | test | production (default development)
+	Port            int           // PORT (default 8001; the Express backend owns 8000, the gateway 8080)
+	DatabaseURL     string        // DATABASE_URL (required)
+	LogLevel        string        // LOG_LEVEL: debug | info | warn | error (default info)
+	ShutdownTimeout time.Duration // SHUTDOWN_TIMEOUT (default 15s, the Express backend's value)
+}
+
+// IsProduction reports whether the process runs in production.
+func (c Config) IsProduction() bool { return c.Env == EnvProduction }
+
+// Load reads the process environment.
+func Load() (Config, error) { return load(os.LookupEnv) }
+
+// load reads from lookup, so tests need not touch the real environment.
+func load(lookup func(string) (string, bool)) (Config, error) {
+	var errs []error
+	get := func(key, def string) string {
+		if v, ok := lookup(key); ok && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+		return def
+	}
+
+	cfg := Config{
+		Env:         Env(get("APP_ENV", string(EnvDevelopment))),
+		DatabaseURL: get("DATABASE_URL", ""),
+		LogLevel:    strings.ToLower(get("LOG_LEVEL", "info")),
+	}
+
+	switch cfg.Env {
+	case EnvDevelopment, EnvTest, EnvProduction:
+	default:
+		errs = append(errs, fmt.Errorf("APP_ENV: %q is not one of development, test, production", cfg.Env))
+	}
+
+	port, err := strconv.Atoi(get("PORT", "8001"))
+	if err != nil || port < 1 || port > 65535 {
+		errs = append(errs, fmt.Errorf("PORT: %q is not a port number", get("PORT", "8001")))
+	}
+	cfg.Port = port
+
+	if cfg.DatabaseURL == "" {
+		errs = append(errs, errors.New("DATABASE_URL: required"))
+	} else if u, err := url.Parse(cfg.DatabaseURL); err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
+		// Never echo the value: it holds the password.
+		errs = append(errs, errors.New("DATABASE_URL: not a postgres:// URL (percent-encode special characters of the password, e.g. # -> %23)"))
+	}
+
+	switch cfg.LogLevel {
+	case "debug", "info", "warn", "error":
+	default:
+		errs = append(errs, fmt.Errorf("LOG_LEVEL: %q is not one of debug, info, warn, error", cfg.LogLevel))
+	}
+
+	timeout, err := time.ParseDuration(get("SHUTDOWN_TIMEOUT", "15s"))
+	if err != nil || timeout <= 0 {
+		errs = append(errs, fmt.Errorf("SHUTDOWN_TIMEOUT: %q is not a positive duration such as 15s", get("SHUTDOWN_TIMEOUT", "15s")))
+	}
+	cfg.ShutdownTimeout = timeout
+
+	if len(errs) > 0 {
+		return Config{}, fmt.Errorf("invalid environment configuration:\n%w", errors.Join(errs...))
+	}
+	return cfg, nil
+}

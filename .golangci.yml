@@ -1,0 +1,40 @@
+# golangci-lint v2. `task lint`.
+version: "2"
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - depguard
+    - bodyclose
+    - errorlint
+    - misspell
+    - nilerr
+    - rowserrcheck
+    - sqlclosecheck
+  settings:
+    depguard:
+      rules:
+        # Go ADR-0001 rule 2: platform is technical plumbing and a leaf. It never
+        # depends on business modules or on the composition root.
+        platform-is-a-leaf:
+          files: ["**/internal/platform/**"]
+          deny:
+            - pkg: github.com/ianemmanuel/dailybread-backend/internal/modules
+              desc: platform never imports modules (Go ADR-0001 rule 2)
+            - pkg: github.com/ianemmanuel/dailybread-backend/internal/app
+              desc: platform never imports the composition root (Go ADR-0001 rule 2)
+        # Only app knows every module; a module reaches another through that
+        # module's root package (internal/ blocks the rest at compile time).
+        modules-never-import-app:
+          files: ["**/internal/modules/**"]
+          deny:
+            - pkg: github.com/ianemmanuel/dailybread-backend/internal/app
+              desc: modules never import the composition root (Go ADR-0001 rule 1)
+  exclusions:
+    generated: lax
+
+formatters:
+  enable: [gofmt, goimports]
+  settings:
+    goimports:
+      local-prefixes: [github.com/ianemmanuel/dailybread-backend]

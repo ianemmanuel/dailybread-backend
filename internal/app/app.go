@@ -1,0 +1,128 @@
+// Package app is the composition root: the only package that knows every
+// module. It builds the platform services, mounts each module's routes on the
+// audience groups and owns the process lifecycle (Go ADR-0001).
+package app
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/config"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/database"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/health"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
+)
+
+// Module is a business module as the app sees it. Its root package
+// (internal/modules/<name>) provides the value; everything else it has lives
+// under internal/modules/<name>/internal.
+type Module interface {
+	// Name is the module's package name, e.g. "iam".
+	Name() string
+	// RegisterRoutes mounts the module's handlers on the audience groups.
+	// Every route passes auth.Required or auth.Public.
+	RegisterRoutes(r httpx.Routes)
+}
+
+// Deps are the platform services modules are built from.
+type Deps struct {
+	Config config.Config
+	Log    *slog.Logger
+	DB     *pgxpool.Pool
+}
+
+// audiencePrefixes is which paths each audience group owns. The path segment
+// is not always the audience: /api/meta/v1 is merchant-only in Express.
+var audiencePrefixes = map[auth.Audience][]string{
+	auth.Admin:    {"/api/admin/v1"},
+	auth.Merchant: {"/api/merchant/v1", "/api/meta/v1"},
+	auth.Customer: {"/api/customer/v1"},
+	auth.Courier:  {"/api/courier/v1"},
+}
+
+// App is a built, not yet running, server.
+type App struct {
+	deps   Deps
+	health *health.Checker
+	router *httpx.Router
+}
+
+// New connects to the database and mounts every enabled module.
+func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error) {
+	start := time.Now()
+	pool, err := database.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return nil, err
+	}
+	log.Info("✓ Database connected", slog.Int64("durationMs", time.Since(start).Milliseconds()))
+
+	deps := Deps{Config: cfg, Log: log, DB: pool}
+	hc := health.New(pool)
+	router := buildRouter(hc, authenticators(deps), enabledModules(deps))
+	log.Info("✓ Routes mounted", slog.Int("routes", len(router.Routes())), slog.Int("modules", len(enabledModules(deps))))
+	return &App{deps: deps, health: hc, router: router}, nil
+}
+
+// buildRouter mounts health and every module. It touches no database, so the
+// route-policy test can call it.
+func buildRouter(hc *health.Checker, authns map[auth.Audience]auth.Authenticator, mods []Module) *httpx.Router {
+	rt := httpx.NewRouter()
+	routes := httpx.Routes{Root: rt.Root()}
+	for _, a := range auth.Audiences {
+		authn := authns[a]
+		if authn == nil {
+			authn = auth.DenyAll{}
+		}
+		g := rt.Group(a, authn, audiencePrefixes[a]...)
+		switch a {
+		case auth.Admin:
+			routes.Admin = g
+		case auth.Merchant:
+			routes.Merchant = g
+		case auth.Customer:
+			routes.Customer = g
+		case auth.Courier:
+			routes.Courier = g
+		}
+	}
+	hc.Register(routes.Root)
+	for _, m := range mods {
+		m.RegisterRoutes(routes)
+	}
+	return rt
+}
+
+// Routes lists every mounted route.
+func (a *App) Routes() []httpx.Route { return a.router.Routes() }
+
+// Run serves until ctx is cancelled (SIGINT/SIGTERM), then drains like the
+// Express backend: readiness off first, in-flight requests finish within
+// SHUTDOWN_TIMEOUT, then the pool closes.
+func (a *App) Run(ctx context.Context) error {
+	defer a.deps.DB.Close()
+	log := a.deps.Log
+	addr := fmt.Sprintf(":%d", a.deps.Config.Port)
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("listen %s: %w", addr, err)
+	}
+	srv := httpx.NewServer(addr, a.router.Handler(), log)
+	a.health.MarkReady()
+	log.Info("✓ Server listening", slog.String("addr", addr), slog.String("env", string(a.deps.Config.Env)))
+
+	err = httpx.Serve(ctx, srv, ln, a.deps.Config.ShutdownTimeout, func() {
+		log.Info("Shutdown signal received — starting graceful shutdown")
+		a.health.MarkNotReady()
+	})
+	if err != nil {
+		return err
+	}
+	log.Info("Graceful shutdown complete")
+	return nil
+}

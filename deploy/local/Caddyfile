@@ -1,0 +1,33 @@
+# Local API gateway (Go ADR-0001 rule 7). Started by `docker compose up -d`.
+#
+#   default        -> the Express backend   ({$EXPRESS_UPSTREAM}, host :8000)
+#   @go prefixes   -> the Go backend        ({$GO_UPSTREAM},      host :8001)
+#
+# A capability moves to Go by adding its exact paths or prefixes to @go, in the
+# same change that verifies the Go routes. Reverting is removing the line.
+# Requests and responses pass through unchanged: Authorization, x-db-internal-key,
+# x-db-client-ip, x-correlation-id, Svix-* headers and raw webhook bodies.
+# After editing: docker compose restart gateway
+
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	log {
+		output stdout
+		format console
+	}
+
+	@go {
+		path /health /ready
+	}
+	handle @go {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+
+	handle {
+		reverse_proxy {$EXPRESS_UPSTREAM}
+	}
+}

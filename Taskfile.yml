@@ -1,0 +1,60 @@
+# go-task (https://taskfile.dev), cross-platform: works the same from PowerShell
+# and Git Bash. `task` lists the tasks. Every task loads .env (gitignored), so
+# DATABASE_URL etc. need no manual export. atlas and sqlc must be on PATH
+# (they live in ~/bin; see CLAUDE.md "Local databases").
+version: "3"
+
+dotenv: [".env"]
+
+tasks:
+  default:
+    silent: true
+    cmds: [task --list]
+
+  up:
+    desc: Start the dev database and the gateway (:8080)
+    cmds: [docker compose up -d --wait]
+
+  run:
+    desc: Run the Go backend on PORT (default 8001)
+    cmds: [go run ./cmd/api]
+
+  build:
+    desc: Build bin/api
+    cmds: ["go build -o bin/api{{exeExt}} ./cmd/api"]
+
+  test:
+    desc: Run all tests (database tests use DATABASE_URL; they only read or roll back)
+    cmds: [go test ./... -count=1]
+
+  lint:
+    desc: golangci-lint, including the depguard rule platform -> modules
+    cmds: [golangci-lint run ./...]
+
+  check:
+    desc: Everything CI would run - build, vet, test, lint
+    cmds:
+      - go build ./...
+      - go vet ./...
+      - task: test
+      - task: lint
+
+  sqlc:
+    desc: Generate each module's store/sqlc package (fails with "no packages" until a module adds queries)
+    cmds: [sqlc generate]
+
+  migrate-diff:
+    desc: "Turn db/schema edits into a new migration: task migrate-diff NAME=add_x (READ it before committing)"
+    requires:
+      vars: [NAME]
+    cmds:
+      - docker compose --profile tools up -d --wait atlas-dev
+      - atlas migrate diff {{.NAME}} --env local
+
+  migrate-apply:
+    desc: Apply pending migrations to DATABASE_URL (the only way the schema changes)
+    cmds: [atlas migrate apply --env local]
+
+  migrate-status:
+    desc: Show applied and pending migrations
+    cmds: [atlas migrate status --env local]
