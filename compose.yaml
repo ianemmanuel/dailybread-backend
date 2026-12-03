@@ -25,7 +25,9 @@ services:
   # Atlas's scratch database ("dev database"): an EMPTY Postgres of the same version
   # that Atlas replays SQL into for `migrate diff` / `schema diff`. Never holds data:
   # its data directory is a tmpfs, so every restart starts empty. Local-only password.
+  # On demand only (profile "tools"): docker compose --profile tools up -d atlas-dev
   atlas-dev:
+    profiles: ["tools"]
     image: postgres:17.6
     restart: unless-stopped
     environment:

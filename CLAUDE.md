@@ -20,9 +20,10 @@ The Go modular monolith that will replace the Express API (`../DailyBread/apps/b
 | Service | Port | What |
 |---|---|---|
 | `db` | 5432 | **The** dev database for Go and the Turborepo's Express API. Volume `pgdata`. Built only by `atlas migrate apply`; then `pnpm db:seed` in `../DailyBread` |
-| `atlas-dev` | 5433 | Atlas's scratch ("dev") database: empty Postgres 17.6 that `migrate diff` / `schema diff` / `migrate validate` replay SQL into. tmpfs, no volume, never holds data. It is the default `dev_url` in `atlas.hcl` |
+| `atlas-dev` | 5433 | Atlas's scratch ("dev") database: empty Postgres 17.6 that `migrate diff` / `schema diff` / `migrate validate` replay SQL into. tmpfs, no volume, never holds data. It is the default `dev_url` in `atlas.hcl`. **On demand** (compose profile `tools`) |
 
-- `docker compose up -d --wait` starts both. Credentials for `db` live in the gitignored `.env` (template `.env.example`); percent-encode special characters of the password inside `DATABASE_URL` (`#` → `%23`).
+- `docker compose up -d --wait` starts only `db`. **Before `atlas migrate diff`** (or `schema diff` / `migrate validate`), start the scratch DB: `docker compose --profile tools up -d --wait atlas-dev`. Stop it afterwards with `docker compose --profile tools stop atlas-dev` if you like; it holds nothing. `migrate apply` and `migrate status` need only `db`.
+- Credentials for `db` live in the gitignored `.env` (template `.env.example`); percent-encode special characters of the password inside `DATABASE_URL` (`#` → `%23`).
 - Atlas does not read `.env`. Load it first, then run `atlas migrate … --env local`:
   - bash: `set -a; . ./.env; set +a`
   - PowerShell: `Get-Content .env | ? { $_ -match '^\w+=' } | % { $k, $v = $_ -split '=', 2; Set-Item "env:$k" $v.Trim("'") }`

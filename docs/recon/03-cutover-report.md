@@ -80,7 +80,7 @@ Trap found and fixed in 7d: the dev password contains `#`. Written raw into a UR
 
 ## 5. Step 5 — clean-up (step 8)
 
-- Removed `DATABASE_URL` from turbo `globalEnv` and `build.env`. No turbo task reads it: the builds are `tsup`/`tsc`, the backend `dev` reads its `.env` file directly, and the Dockerfile's `prisma generate` runs outside turbo.
+- Removed `DATABASE_URL` from turbo `globalEnv` and `build.env`. No turbo task reads it: the builds are `tsup`/`tsc`, the Express backend's `dev` reads its `.env` file directly, and the Dockerfile's `prisma generate` runs outside turbo.
 - Removed `DATABASE_URL` from `apps/erp/.env` and `apps/merchant-dashboard/.env` (local, gitignored). Neither app reads it.
 - Dropped the dead `@repo/db` dependency from `apps/merchant-dashboard`; the lockfile change is those 3 lines. Deleted the stray `packages/database/package-lock.json`.
 - The README's seed policy no longer contradicts the geography seed: countries are reference data.
@@ -100,12 +100,12 @@ Trap found and fixed in 7d: the dev password contains `#`. Written raw into a UR
 ## 6. What was not fully verified
 
 - **Next.js builds were not run.** The product owner's `turbo run dev` was serving ports 3000/3002/3003, and `next build` over a running `next dev` breaks the dev server (`CLAUDE.md`). Their sources are covered by check-types, and nothing in this stage changed their code. The only change on their side is the merchant app's `package.json` dependency.
-- **The backend build is very slow, for a pre-existing reason.**
+- **The Express backend build is very slow, for a pre-existing reason.**
   - `tsup` hangs for 10+ minutes at "ESM Build start".
   - Cause: `esbuild-plugin-tsconfig-paths@1.0.2` (added 2026-07-03, `7864f73`) calls `ts.createProgram([file], {})` for **every file it loads**, re-walking the import graph (including the generated Prisma client) each time.
   - Without the plugin, the same build succeeds in 7 s (1.32 MB bundle).
   - Not caused by this stage, which changed no backend source.
-  - **Result: the uncapped build succeeded in 451 s** (1.32 MB bundle), against 7 s without the plugin. Replacing the plugin (tsup/esbuild resolve `paths` from tsconfig natively for most setups) is a follow-up.
+  - **Result: the uncapped build succeeded in 451 s** (1.32 MB bundle), against 7 s without the plugin. **Fixed afterwards** (DailyBread `fix/backend-build-speed`): the plugin is removed, esbuild resolves the paths natively, and the Express backend build takes ~5 s (§9).
 - **`customer.cityBrowse.smoke`** has never exercised its checks on an Atlas-built or rebuilt database. It needs a published merchant (follow-up 1).
 
 ## 7. Commits (none pushed)
@@ -131,6 +131,21 @@ Trap found and fixed in 7d: the dev password contains `#`. Written raw into a UR
 8. **Atlas `docker://` dev URLs time out on this machine** (Docker Desktop for Windows; Atlas dials a LAN address). The `atlas-dev` compose service works around it, so CI on Linux could still use `docker://`.
 9. Also found:
    - `db:check` in CI (already in PROGRESS).
-   - The backend `tsup` plugin above.
+   - The Express backend `tsup` plugin above (since fixed, §9).
    - `atlas`/`sqlc` live in `~/bin`, which only Git Bash puts on `PATH`.
    - `next dev` torn writes to `.next/dev/types/routes.d.ts` make check-types flaky while dev servers run.
+
+## 9. Express backend packaging — known, won't fix (Express is being retired)
+
+Nothing is deployed. The Express backend is retired before anything reaches production, so its production packaging gets no further investment. Found while fixing its build speed (DailyBread `fix/backend-build-speed`):
+
+| Defect | Effect | Status |
+|---|---|---|
+| `node dist/index.js` (the `start` script) cannot start | `@repo/db` and `@repo/geo` stay external, and their `exports` point at `.ts` sources: `ERR_UNKNOWN_FILE_EXTENSION`. Bundling them (`noExternal`) moves the failure to `@prisma/client`, which pnpm does not expose to `apps/backend` | **Known, won't fix — Express is being retired** |
+| Workspace packages export TypeScript sources | Plain Node cannot load them; local runs use `tsx` (`pnpm dev`, smoke scripts). `node --import tsx dist/index.js` runs the bundle | **Known, won't fix — Express is being retired** |
+| The Docker runtime stage has no pnpm | It is plain `node:22-alpine` (not the corepack-enabled `base`), so `CMD ["pnpm", …]` fails: "Cannot find module '/app/pnpm'" | **Known, won't fix — Express is being retired** |
+
+Cheap fixes that were made:
+- The plugin removal (451 s → ~5 s).
+- A placeholder `DATABASE_URL` build ARG so `prisma generate` works in the image build. Generate never connects.
+- `.dockerignore` no longer re-includes the root `.env`. It held the dev database password before the cut-over, and the runtime stage copies all of `/app`.
