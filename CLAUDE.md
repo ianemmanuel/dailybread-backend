@@ -23,12 +23,14 @@ The Go modular monolith that will replace the Express API (`../DailyBread/apps/b
    - Destructive statements need explicit approval.
    - After editing a migration by hand, run `atlas migrate hash`.
 3. **An applied migration is never edited.** Fix forward with a new migration. The free plan has no `migrate down`; rollback is a forward migration or a dump restore.
-4. **Express reads this schema through Prisma** (`@repo/db`).
-   - A change to a table Express uses is one piece of work: migration + `prisma db pull` in `packages/database` (re-introspection, **never `--force`**) + the Express change.
+4. **Express reads this schema through Prisma** (`@repo/db`, `../DailyBread/packages/database`).
+   - Its `schema.prisma` is **hand-maintained**. A change to a table Express uses is one piece of work: migration + the matching `schema.prisma` edit + `pnpm db:check` exiting 0 + the Express change.
    - `pnpm check-types` must stay 5/5.
+   - **Never `prisma db pull`**: it deletes the schema's comments and emits an invalid schema (recon 02 §5).
+   - `db:check` ignores partial indexes and CHECKs; those are checked here, by name.
 5. **Physical names are frozen at parity** until the snake_case decision: quoted PascalCase tables, camelCase columns, `TEXT` ids, `TIMESTAMP(3)`, Postgres enum types with today's value order (order changes `ORDER BY`). Constraint and index names are a contract too: Express's `errors/prismaUnique.ts` matches `<Table>_<column>_key`.
 6. **Hand-written objects** (the CHECK and five partial unique indexes in ADR-0006 §6) must stay in `db/schema/` by name.
-7. **The application supplies `id` and `updatedAt`.** Database defaults exist only as a safety net, and a default never bumps `updatedAt` on UPDATE.
+7. **`id` and `updatedAt` have database defaults** (`(gen_random_uuid())::text`, `CURRENT_TIMESTAMP`; migration `20261203163000`). Prisma relies on the id default. A default never bumps `updatedAt` on UPDATE, so **every UPDATE sets `"updatedAt"`** explicitly, and a new table with these columns gets the same defaults.
 8. **Free Atlas only.** No triggers, functions, views, extensions, sequences or domains in `db/schema/`; those need Atlas Pro.
 
 ## Shared-database rules while Express runs (ADR-0004)

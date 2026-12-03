@@ -6,6 +6,11 @@
 
 Paths are relative to the workspace root `Documents/dailybread/` unless stated.
 
+> **Corrections (2026-12-03, after recon 02):**
+> 1. There are **96** Prisma migrations, not 104 (`prisma migrate status`: "96 migrations found"). Fixed inline.
+> 2. **`prisma db pull` re-introspection does not work for this schema.** Prisma's "comments are preserved" holds only for `///` doc comments: all 1,214 `//` comments are deleted. Introspection also turns three relations into one-to-one because of unique indexes, and one of them makes the schema invalid (`P1012`). This happens from the Prisma-built database too. Everything below that relies on `db pull` (§C table, §E, risk 2, plan steps 4 and 6, Q6) is superseded: `schema.prisma` stays **hand-maintained**, checked by `db:check` (`prisma migrate diff … --exit-code`). See ADR-0006 §3 and recon 02 §5–§6.
+> 3. Prisma 7 has no `migrate diff --from-url`; `db:check` uses `--from-config-datasource` (`DATABASE_URL`).
+
 ---
 
 ## 0. Before reading: four facts that change the brief
@@ -40,7 +45,7 @@ Paths are relative to the workspace root `Documents/dailybread/` unless stated.
 | Models | **79** |
 | Enums | **56** (305 values) |
 | Views | 0 |
-| Migrations | **104** folders, `20260119120209_foundation_schema` … `20261202100000_derive_outlet_temporary_closure`, plus `migration_lock.toml` |
+| Migrations | **96** folders (corrected; first published as 104), `20260119120209_foundation_schema` … `20261202100000_derive_outlet_temporary_closure`, plus `migration_lock.toml` |
 | FK relations (`fields: [...]`) | 119 (onDelete: Cascade 68, Restrict 8, SetNull 6, NoAction 2) |
 | `@@index` / `@@unique` / field `@unique` | 217 / 33 / 41. None carries a custom `map:`/`name:`, so every constraint and index uses Prisma's default name |
 | Named `@relation("…")` fields | 22 |
@@ -153,7 +158,7 @@ Most-used symbols: `prisma` ×128, `Prisma` namespace ×38, then 47 different en
 | Pull mode | Result for Express |
 |---|---|
 | **Fresh pull** into an empty schema, or `db pull --force` | **Breaks.** All 66 `@default(uuid())` and 46 `@updatedAt` are lost, so every `create` fails NOT NULL on `id`, unless the DB gains defaults, and `updatedAt` stops moving. Relation field names are regenerated from table names (for example `AdminUser_AdminUser_createdByIdToAdminUser`), so every `include`/`select`/`_count` (126 `_count` hits) and every `Prisma.*Include/GetPayload` type breaks. All comments, which carry the schema's rationale, are lost. |
-| **Re-introspection** of the current `schema.prisma` (recommended) | Keeps defaults, `@updatedAt`, `@relation` names and comments, per the docs above. **Not confirmed by the docs:** whether hand-chosen relation *field* names survive (the page is silent) [?]. I believe they do, but that is unverified, so plan step 4 must prove it with `git diff` on the schema and a 5/5 typecheck. Field order and enum value order follow the database, a cosmetic first diff. |
+| **Re-introspection** of the current `schema.prisma` (recommended here; **wrong, see Corrections**) | Keeps defaults, `@updatedAt` and `@relation` names, per the docs above. **Corrected:** it deletes every `//` comment (only `///` survives) and writes an invalid schema (recon 02 §5). **Not confirmed by the docs:** whether hand-chosen relation *field* names survive (the page is silent) [?]. I believe they do, but that is unverified, so plan step 4 must prove it with `git diff` on the schema and a 5/5 typecheck. Field order and enum value order follow the database, a cosmetic first diff. |
 
 Under either mode, Express also breaks if the Atlas baseline changes any of these:
 - **table/column names**: Prisma would see a new model and drop the old one;
@@ -230,7 +235,7 @@ Each step changes one thing and ends green before the next starts. "Prisma DB" m
 - *Rollback:* delete the directory. Nothing else references it yet.
 
 **Step 3 — Parity spike: produce the baseline and prove it equal**
-1. Fresh Postgres 17.6 **A**: `prisma migrate deploy` (all 104 migrations).
+1. Fresh Postgres 17.6 **A**: `prisma migrate deploy` (all 96 migrations).
 2. `atlas schema inspect -u <A> --format '{{ sql . }}'`, excluding `_prisma_migrations`, gives `db/schema/*.sql`. Hand-check that the 5 partial indexes and the CHECK are present, by name.
 3. `atlas migrate diff baseline` gives `db/migrations/<ts>_baseline.sql`.
 4. Fresh Postgres **B**: `atlas migrate apply`.
