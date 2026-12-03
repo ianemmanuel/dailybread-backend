@@ -112,7 +112,7 @@ CREATE TYPE "MealEscalationStatus" AS ENUM ('PENDING', 'RESOLVED');
 CREATE TYPE "AdminPermissionSetupStatus" AS ENUM ('PENDING', 'COMPLETED', 'CANCELLED');
 -- Create "AdminActionReason" table
 CREATE TABLE "AdminActionReason" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "code" text NOT NULL,
   "label" text NOT NULL,
   "description" text NULL,
@@ -130,7 +130,7 @@ CREATE INDEX "AdminActionReason_countryId_idx" ON "AdminActionReason" ("countryI
 CREATE INDEX "AdminActionReason_isActive_idx" ON "AdminActionReason" ("isActive");
 -- Create "AdminRole" table
 CREATE TABLE "AdminRole" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "name" text NOT NULL,
   "displayName" text NOT NULL,
   "description" text NULL,
@@ -141,7 +141,7 @@ CREATE TABLE "AdminRole" (
 CREATE UNIQUE INDEX "AdminRole_name_key" ON "AdminRole" ("name");
 -- Create "AuditLogArchive" table
 CREATE TABLE "AuditLogArchive" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "adminUserId" text NOT NULL,
   "action" text NOT NULL,
   "entityType" text NOT NULL,
@@ -166,13 +166,13 @@ CREATE INDEX "AuditLogArchive_entityType_entityId_idx" ON "AuditLogArchive" ("en
 CREATE TABLE "DashboardStat" (
   "key" text NOT NULL,
   "value" numeric(20,4) NOT NULL,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "metadata" jsonb NULL,
   PRIMARY KEY ("key")
 );
 -- Create "MerchantCommissionConfig" table
 CREATE TABLE "MerchantCommissionConfig" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "countryId" text NOT NULL,
   "effectiveFrom" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "createdByAdminId" text NULL,
@@ -186,7 +186,7 @@ CREATE INDEX "MerchantCommissionConfig_countryId_idx" ON "MerchantCommissionConf
 CREATE UNIQUE INDEX "MerchantCommissionConfig_countryId_key" ON "MerchantCommissionConfig" ("countryId");
 -- Create "ProviderWebhookEvent" table
 CREATE TABLE "ProviderWebhookEvent" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "provider" text NOT NULL,
   "providerEventId" text NOT NULL,
   "eventType" text NOT NULL,
@@ -208,7 +208,7 @@ CREATE UNIQUE INDEX "ProviderWebhookEvent_provider_providerEventId_key" ON "Prov
 CREATE INDEX "ProviderWebhookEvent_status_idx" ON "ProviderWebhookEvent" ("status");
 -- Create "AdminUser" table
 CREATE TABLE "AdminUser" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "email" text NOT NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "externalAuthId" text NULL,
@@ -218,7 +218,7 @@ CREATE TABLE "AdminUser" (
   "isActive" boolean NOT NULL DEFAULT false,
   "lastSeenAt" timestamp(3) NULL,
   "roleId" text NULL,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "invitationSentAt" timestamp(3) NULL,
   "invitationSentCount" integer NOT NULL DEFAULT 0,
   "status" "AdminUserStatus" NOT NULL DEFAULT 'pending',
@@ -255,7 +255,7 @@ CREATE INDEX "AdminUser_roleId_idx" ON "AdminUser" ("roleId");
 CREATE INDEX "AdminUser_status_idx" ON "AdminUser" ("status");
 -- Create "AdminNotification" table
 CREATE TABLE "AdminNotification" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "adminUserId" text NOT NULL,
   "type" "AdminNotificationType" NOT NULL,
   "title" text NOT NULL,
@@ -280,7 +280,7 @@ CREATE TABLE "AdminPermissionSetup" (
   "openedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "resolvedAt" timestamp(3) NULL,
   "resolvedById" text NULL,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("adminUserId"),
   CONSTRAINT "AdminPermissionSetup_adminUserId_fkey" FOREIGN KEY ("adminUserId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT "AdminPermissionSetup_resolvedById_fkey" FOREIGN KEY ("resolvedById") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL
@@ -289,7 +289,7 @@ CREATE TABLE "AdminPermissionSetup" (
 CREATE INDEX "AdminPermissionSetup_status_openedAt_idx" ON "AdminPermissionSetup" ("status", "openedAt");
 -- Create "AdminPermission" table
 CREATE TABLE "AdminPermission" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "key" text NOT NULL,
   "module" text NOT NULL,
   "description" text NULL,
@@ -310,7 +310,7 @@ CREATE TABLE "AdminRolePermission" (
 CREATE INDEX "AdminRolePermission_permissionId_idx" ON "AdminRolePermission" ("permissionId");
 -- Create "AdminUserPermission" table
 CREATE TABLE "AdminUserPermission" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "adminUserId" text NOT NULL,
   "permissionId" text NOT NULL,
   "grantedById" text NOT NULL,
@@ -335,14 +335,14 @@ CREATE TABLE "Currency" (
   "status" "FinanceReferenceStatus" NOT NULL DEFAULT 'ACTIVE',
   "createdByAdminId" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("code")
 );
 -- Create index "Currency_status_idx" to table: "Currency"
 CREATE INDEX "Currency_status_idx" ON "Currency" ("status");
 -- Create "Region" table
 CREATE TABLE "Region" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "name" text NOT NULL,
   "slug" text NOT NULL,
   "code" text NOT NULL,
@@ -350,7 +350,7 @@ CREATE TABLE "Region" (
   "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
   "createdByAdminId" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id")
 );
 -- Create index "Region_code_key" to table: "Region"
@@ -365,7 +365,7 @@ CREATE UNIQUE INDEX "Region_slug_key" ON "Region" ("slug");
 CREATE INDEX "Region_status_idx" ON "Region" ("status");
 -- Create "Country" table
 CREATE TABLE "Country" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "name" text NOT NULL,
   "code" text NOT NULL,
   "currency" text NOT NULL,
@@ -405,7 +405,7 @@ CREATE UNIQUE INDEX "Country_slug_key" ON "Country" ("slug");
 CREATE INDEX "Country_status_idx" ON "Country" ("status");
 -- Create "City" table
 CREATE TABLE "City" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "countryId" text NOT NULL,
   "name" text NOT NULL,
   "code" text NULL,
@@ -415,7 +415,7 @@ CREATE TABLE "City" (
   "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
   "createdByAdminId" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "boundary" jsonb NULL,
   "boundarySetAt" timestamp(3) NULL,
   "boundarySetById" text NULL,
@@ -442,7 +442,7 @@ CREATE UNIQUE INDEX "City_slug_key" ON "City" ("slug");
 CREATE INDEX "City_status_idx" ON "City" ("status");
 -- Create "AdminUserScope" table
 CREATE TABLE "AdminUserScope" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "adminUserId" text NOT NULL,
   "scopeType" "AdminScopeType" NOT NULL,
   "countryId" text NULL,
@@ -465,7 +465,7 @@ CREATE INDEX "AdminUserScope_countryId_idx" ON "AdminUserScope" ("countryId");
 CREATE UNIQUE INDEX "AdminUserScope_one_scope_per_admin" ON "AdminUserScope" ("adminUserId") WHERE ("adminUserId" IS NOT NULL);
 -- Create "AuditLog" table
 CREATE TABLE "AuditLog" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "adminUserId" text NULL,
   "action" text NOT NULL,
   "entityType" text NOT NULL,
@@ -486,7 +486,7 @@ CREATE INDEX "AuditLog_createdAt_idx" ON "AuditLog" ("createdAt");
 CREATE INDEX "AuditLog_entityType_entityId_idx" ON "AuditLog" ("entityType", "entityId");
 -- Create "ConsumerAccount" table
 CREATE TABLE "ConsumerAccount" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "externalAuthId" text NOT NULL,
   "email" text NOT NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -497,7 +497,7 @@ CREATE TABLE "ConsumerAccount" (
   "status" "ConsumerStatus" NOT NULL DEFAULT 'ACTIVE',
   "suspendedAt" timestamp(3) NULL,
   "suspensionReason" text NULL,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id")
 );
 -- Create index "ConsumerAccount_email_idx" to table: "ConsumerAccount"
@@ -512,7 +512,7 @@ CREATE UNIQUE INDEX "ConsumerAccount_externalAuthId_key" ON "ConsumerAccount" ("
 CREATE INDEX "ConsumerAccount_status_idx" ON "ConsumerAccount" ("status");
 -- Create "ConsumerAddress" table
 CREATE TABLE "ConsumerAddress" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "consumerAccountId" text NOT NULL,
   "label" text NULL,
   "addressLine1" text NOT NULL,
@@ -523,7 +523,7 @@ CREATE TABLE "ConsumerAddress" (
   "latitude" double precision NOT NULL,
   "longitude" double precision NOT NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "ConsumerAddress_consumerAccountId_fkey" FOREIGN KEY ("consumerAccountId") REFERENCES "ConsumerAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
 );
@@ -531,14 +531,14 @@ CREATE TABLE "ConsumerAddress" (
 CREATE INDEX "ConsumerAddress_consumerAccountId_idx" ON "ConsumerAddress" ("consumerAccountId");
 -- Create "ConsumerMarket" table
 CREATE TABLE "ConsumerMarket" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "consumerAccountId" text NOT NULL,
   "cityId" text NOT NULL,
   "isDefault" boolean NOT NULL DEFAULT false,
   "defaultAddressId" text NULL,
   "lastSelectedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "ConsumerMarket_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT "ConsumerMarket_consumerAccountId_fkey" FOREIGN KEY ("consumerAccountId") REFERENCES "ConsumerAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
@@ -554,7 +554,7 @@ CREATE INDEX "ConsumerMarket_defaultAddressId_idx" ON "ConsumerMarket" ("default
 CREATE UNIQUE INDEX "ConsumerMarket_one_default_per_customer" ON "ConsumerMarket" ("consumerAccountId") WHERE "isDefault";
 -- Create "PaymentProvider" table
 CREATE TABLE "PaymentProvider" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "code" text NOT NULL,
   "name" text NOT NULL,
   "status" "FinanceReferenceStatus" NOT NULL DEFAULT 'ACTIVE',
@@ -564,7 +564,7 @@ CREATE TABLE "PaymentProvider" (
   "description" text NULL,
   "createdByAdminId" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id")
 );
 -- Create index "PaymentProvider_code_key" to table: "PaymentProvider"
@@ -573,7 +573,7 @@ CREATE UNIQUE INDEX "PaymentProvider_code_key" ON "PaymentProvider" ("code");
 CREATE INDEX "PaymentProvider_status_idx" ON "PaymentProvider" ("status");
 -- Create "CountryProviderAccount" table
 CREATE TABLE "CountryProviderAccount" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "countryId" text NOT NULL,
   "paymentProviderId" text NOT NULL,
   "environment" "PaymentEnvironment" NOT NULL,
@@ -591,7 +591,7 @@ CREATE TABLE "CountryProviderAccount" (
   "disabledByAdminId" text NULL,
   "createdByAdminId" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "CountryProviderAccount_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT "CountryProviderAccount_paymentProviderId_fkey" FOREIGN KEY ("paymentProviderId") REFERENCES "PaymentProvider" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
@@ -606,7 +606,7 @@ CREATE INDEX "CountryProviderAccount_paymentProviderId_idx" ON "CountryProviderA
 CREATE INDEX "CountryProviderAccount_status_idx" ON "CountryProviderAccount" ("status");
 -- Create "CountryFinancialConfig" table
 CREATE TABLE "CountryFinancialConfig" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "countryId" text NOT NULL,
   "currencyCode" text NULL,
   "collectionsEnabled" boolean NOT NULL DEFAULT false,
@@ -621,7 +621,7 @@ CREATE TABLE "CountryFinancialConfig" (
   "disabledByAdminId" text NULL,
   "createdByAdminId" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "bankVerificationProviderAccountId" text NULL,
   "bankVerificationMode" "BankVerificationMode" NOT NULL DEFAULT 'PROVIDER',
   PRIMARY KEY ("id"),
@@ -639,7 +639,7 @@ CREATE INDEX "CountryFinancialConfig_currencyCode_idx" ON "CountryFinancialConfi
 CREATE INDEX "CountryFinancialConfig_status_idx" ON "CountryFinancialConfig" ("status");
 -- Create "PaymentMethod" table
 CREATE TABLE "PaymentMethod" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "code" text NOT NULL,
   "name" text NOT NULL,
   "type" "PaymentMethodType" NOT NULL,
@@ -655,7 +655,7 @@ CREATE TABLE "PaymentMethod" (
 CREATE UNIQUE INDEX "PaymentMethod_code_key" ON "PaymentMethod" ("code");
 -- Create "CountryPaymentMethod" table
 CREATE TABLE "CountryPaymentMethod" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "countryId" text NOT NULL,
   "paymentMethodId" text NOT NULL,
   "direction" "PaymentDirection" NOT NULL,
@@ -683,14 +683,14 @@ CREATE INDEX "CountryPaymentMethod_paymentMethodId_idx" ON "CountryPaymentMethod
 CREATE INDEX "CountryPaymentMethod_status_idx" ON "CountryPaymentMethod" ("status");
 -- Create "CountryTaxConfig" table
 CREATE TABLE "CountryTaxConfig" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "countryId" text NOT NULL,
   "pricesIncludeTax" boolean NOT NULL DEFAULT true,
   "taxRemittedBy" "TaxRemitter" NOT NULL DEFAULT 'MERCHANT',
   "taxName" text NULL,
   "createdByAdminId" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "CountryTaxConfig_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE CASCADE
 );
@@ -698,7 +698,7 @@ CREATE TABLE "CountryTaxConfig" (
 CREATE UNIQUE INDEX "CountryTaxConfig_countryId_key" ON "CountryTaxConfig" ("countryId");
 -- Create "TaxCategory" table
 CREATE TABLE "TaxCategory" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "code" text NOT NULL,
   "slug" text NOT NULL,
   "name" text NOT NULL,
@@ -707,7 +707,7 @@ CREATE TABLE "TaxCategory" (
   "createdByAdminId" text NULL,
   "deletedAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id")
 );
 -- Create index "TaxCategory_code_key" to table: "TaxCategory"
@@ -720,7 +720,7 @@ CREATE UNIQUE INDEX "TaxCategory_slug_key" ON "TaxCategory" ("slug");
 CREATE INDEX "TaxCategory_status_idx" ON "TaxCategory" ("status");
 -- Create "CountryTaxRate" table
 CREATE TABLE "CountryTaxRate" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "countryId" text NOT NULL,
   "taxCategoryId" text NOT NULL,
   "rateBps" integer NOT NULL,
@@ -728,7 +728,7 @@ CREATE TABLE "CountryTaxRate" (
   "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
   "createdByAdminId" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "CountryTaxRate_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT "CountryTaxRate_taxCategoryId_fkey" FOREIGN KEY ("taxCategoryId") REFERENCES "TaxCategory" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
@@ -745,7 +745,7 @@ CREATE INDEX "CountryTaxRate_status_idx" ON "CountryTaxRate" ("status");
 CREATE INDEX "CountryTaxRate_taxCategoryId_idx" ON "CountryTaxRate" ("taxCategoryId");
 -- Create "Cuisine" table
 CREATE TABLE "Cuisine" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "code" text NOT NULL,
   "name" text NOT NULL,
   "description" text NULL,
@@ -753,7 +753,7 @@ CREATE TABLE "Cuisine" (
   "deletedAt" timestamp(3) NULL,
   "createdByAdminId" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "slug" text NOT NULL,
   "imageKey" text NULL,
   "originalImageKey" text NULL,
@@ -773,7 +773,7 @@ CREATE UNIQUE INDEX "Cuisine_slug_key" ON "Cuisine" ("slug");
 CREATE INDEX "Cuisine_status_idx" ON "Cuisine" ("status");
 -- Create "CuisineCountry" table
 CREATE TABLE "CuisineCountry" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "countryId" text NOT NULL,
   "cuisineId" text NOT NULL,
   "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
@@ -793,7 +793,7 @@ CREATE INDEX "CuisineCountry_cuisineId_idx" ON "CuisineCountry" ("cuisineId");
 CREATE INDEX "CuisineCountry_status_idx" ON "CuisineCountry" ("status");
 -- Create "DeliveryZone" table
 CREATE TABLE "DeliveryZone" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "cityId" text NOT NULL,
   "name" text NOT NULL,
   "boundaries" jsonb NOT NULL,
@@ -801,7 +801,7 @@ CREATE TABLE "DeliveryZone" (
   "maxCourierCount" integer NULL,
   "createdByAdminId" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "DeliveryZone_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE CASCADE
 );
@@ -813,7 +813,7 @@ CREATE UNIQUE INDEX "DeliveryZone_cityId_name_key" ON "DeliveryZone" ("cityId", 
 CREATE INDEX "DeliveryZone_status_idx" ON "DeliveryZone" ("status");
 -- Create "DietaryTag" table
 CREATE TABLE "DietaryTag" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "code" text NOT NULL,
   "slug" text NOT NULL,
   "name" text NOT NULL,
@@ -822,7 +822,7 @@ CREATE TABLE "DietaryTag" (
   "createdByAdminId" text NULL,
   "deletedAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id")
 );
 -- Create index "DietaryTag_code_key" to table: "DietaryTag"
@@ -835,7 +835,7 @@ CREATE UNIQUE INDEX "DietaryTag_slug_key" ON "DietaryTag" ("slug");
 CREATE INDEX "DietaryTag_status_idx" ON "DietaryTag" ("status");
 -- Create "DietaryTagCountry" table
 CREATE TABLE "DietaryTagCountry" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "countryId" text NOT NULL,
   "dietaryTagId" text NOT NULL,
   "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
@@ -855,7 +855,7 @@ CREATE INDEX "DietaryTagCountry_dietaryTagId_idx" ON "DietaryTagCountry" ("dieta
 CREATE INDEX "DietaryTagCountry_status_idx" ON "DietaryTagCountry" ("status");
 -- Create "MerchantType" table
 CREATE TABLE "MerchantType" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "name" text NOT NULL,
   "description" text NULL,
   "status" "MerchantTypeStatus" NOT NULL DEFAULT 'ACTIVE',
@@ -873,13 +873,13 @@ CREATE UNIQUE INDEX "MerchantType_slug_key" ON "MerchantType" ("slug");
 CREATE INDEX "MerchantType_status_idx" ON "MerchantType" ("status");
 -- Create "MerchantUser" table
 CREATE TABLE "MerchantUser" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "externalAuthId" text NOT NULL,
   "email" text NOT NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "isActive" boolean NOT NULL DEFAULT true,
   "isDeleted" boolean NOT NULL DEFAULT false,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "banReason" text NULL,
   "bannedAt" timestamp(3) NULL,
   "isBanned" boolean NOT NULL DEFAULT false,
@@ -895,7 +895,7 @@ CREATE INDEX "MerchantUser_externalAuthId_idx" ON "MerchantUser" ("externalAuthI
 CREATE UNIQUE INDEX "MerchantUser_externalAuthId_key" ON "MerchantUser" ("externalAuthId");
 -- Create "MerchantApplication" table
 CREATE TABLE "MerchantApplication" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "userId" text NULL,
   "countryId" text NOT NULL,
   "merchantTypeId" text NOT NULL,
@@ -920,7 +920,7 @@ CREATE TABLE "MerchantApplication" (
   "rejectionReason" text NULL,
   "revisionNotes" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "reasonCode" text NULL,
   "assignedReviewerId" text NULL,
   "assignedAt" timestamp(3) NULL,
@@ -945,7 +945,7 @@ CREATE INDEX "MerchantApplication_status_idx" ON "MerchantApplication" ("status"
 CREATE UNIQUE INDEX "MerchantApplication_userId_key" ON "MerchantApplication" ("userId");
 -- Create "MerchantAccount" table
 CREATE TABLE "MerchantAccount" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "userId" text NULL,
   "merchantTypeId" text NOT NULL,
   "otherMerchantType" text NULL,
@@ -972,7 +972,7 @@ CREATE TABLE "MerchantAccount" (
   "suspendedAt" timestamp(3) NULL,
   "suspensionUntil" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "nextPayoutDate" timestamp(3) NULL,
   "payoutSchedule" "PayoutSchedule" NOT NULL DEFAULT 'BIWEEKLY',
   "payoutHoldPlacedAt" timestamp(3) NULL,
@@ -1014,7 +1014,7 @@ CREATE INDEX "MerchantAccount_userId_idx" ON "MerchantAccount" ("userId");
 CREATE UNIQUE INDEX "MerchantAccount_userId_key" ON "MerchantAccount" ("userId");
 -- Create "Discount" table
 CREATE TABLE "Discount" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "merchantId" text NOT NULL,
   "name" text NOT NULL,
   "description" text NULL,
@@ -1041,7 +1041,7 @@ CREATE TABLE "Discount" (
   "suspensionReason" text NULL,
   "deletedAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "Discount_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
 );
@@ -1057,14 +1057,14 @@ CREATE UNIQUE INDEX "Discount_merchantId_name_key" ON "Discount" ("merchantId", 
 CREATE INDEX "Discount_startsAt_idx" ON "Discount" ("startsAt");
 -- Create "MenuSection" table
 CREATE TABLE "MenuSection" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "merchantId" text NOT NULL,
   "name" text NOT NULL,
   "position" integer NOT NULL DEFAULT 0,
   "status" "TaxonomyStatus" NOT NULL DEFAULT 'ACTIVE',
   "deletedAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "MenuSection_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
 );
@@ -1076,7 +1076,7 @@ CREATE INDEX "MenuSection_merchantId_idx" ON "MenuSection" ("merchantId");
 CREATE UNIQUE INDEX "MenuSection_merchantId_name_live_key" ON "MenuSection" ("merchantId", "name") WHERE ("deletedAt" IS NULL);
 -- Create "MenuItem" table
 CREATE TABLE "MenuItem" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "merchantId" text NOT NULL,
   "sectionId" text NULL,
   "name" text NOT NULL,
@@ -1096,7 +1096,7 @@ CREATE TABLE "MenuItem" (
   "deletedAt" timestamp(3) NULL,
   "merchantUpdatedAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "taxCategoryId" text NULL,
   "position" integer NOT NULL DEFAULT 0,
   "prepTimeMinutes" integer NULL,
@@ -1135,7 +1135,7 @@ CREATE TABLE "DiscountMenuItem" (
 CREATE INDEX "DiscountMenuItem_menuItemId_idx" ON "DiscountMenuItem" ("menuItemId");
 -- Create "Zone" table
 CREATE TABLE "Zone" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "cityId" text NOT NULL,
   "name" text NOT NULL,
   "boundaries" jsonb NOT NULL,
@@ -1151,7 +1151,7 @@ CREATE TABLE "Zone" (
   "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
   "createdByAdminId" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "publicName" text NOT NULL,
   PRIMARY KEY ("id"),
   CONSTRAINT "Zone_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE CASCADE
@@ -1168,7 +1168,7 @@ CREATE INDEX "Zone_operationalStatus_idx" ON "Zone" ("operationalStatus");
 CREATE INDEX "Zone_status_idx" ON "Zone" ("status");
 -- Create "Outlet" table
 CREATE TABLE "Outlet" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "merchantId" text NOT NULL,
   "name" text NOT NULL,
   "slug" text NULL,
@@ -1247,7 +1247,7 @@ CREATE TABLE "DiscountOutlet" (
 CREATE INDEX "DiscountOutlet_outletId_idx" ON "DiscountOutlet" ("outletId");
 -- Create "DocumentTypeConfig" table
 CREATE TABLE "DocumentTypeConfig" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "name" text NOT NULL,
   "code" text NOT NULL,
   "description" text NULL,
@@ -1263,7 +1263,7 @@ CREATE TABLE "DocumentTypeConfig" (
   "status" "DocumentTypeStatus" NOT NULL DEFAULT 'ACTIVE',
   "createdByAdminId" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "deactivatedAt" timestamp(3) NULL,
   "deactivatedByAdminId" text NULL,
   "deactivationReason" text NULL,
@@ -1284,7 +1284,7 @@ CREATE INDEX "DocumentTypeConfig_countryId_idx" ON "DocumentTypeConfig" ("countr
 CREATE INDEX "DocumentTypeConfig_scope_countryId_cityId_idx" ON "DocumentTypeConfig" ("scope", "countryId", "cityId");
 -- Create "DocumentTypeMerchantType" table
 CREATE TABLE "DocumentTypeMerchantType" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "documentTypeId" text NOT NULL,
   "merchantTypeId" text NOT NULL,
   "isRequired" boolean NOT NULL DEFAULT true,
@@ -1301,7 +1301,7 @@ CREATE UNIQUE INDEX "DocumentTypeMerchantType_documentTypeId_merchantTypeId_key"
 CREATE INDEX "DocumentTypeMerchantType_merchantTypeId_idx" ON "DocumentTypeMerchantType" ("merchantTypeId");
 -- Create "HeroPromotion" table
 CREATE TABLE "HeroPromotion" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "scope" "HeroPromotionScope" NOT NULL,
   "cityId" text NULL,
   "countryId" text NULL,
@@ -1324,7 +1324,7 @@ CREATE TABLE "HeroPromotion" (
   "createdByAdminId" text NULL,
   "updatedByAdminId" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "deletedAt" timestamp(3) NULL,
   PRIMARY KEY ("id"),
   CONSTRAINT "HeroPromotion_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
@@ -1340,7 +1340,7 @@ CREATE INDEX "HeroPromotion_deletedAt_idx" ON "HeroPromotion" ("deletedAt");
 CREATE INDEX "HeroPromotion_status_scope_startsAt_endsAt_idx" ON "HeroPromotion" ("status", "scope", "startsAt", "endsAt");
 -- Create "MarketSignal" table
 CREATE TABLE "MarketSignal" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "type" "MarketSignalType" NOT NULL,
   "cityId" text NOT NULL,
   "zoneId" text NULL,
@@ -1357,7 +1357,7 @@ CREATE TABLE "MarketSignal" (
   "reviewedByAdminId" text NULL,
   "reviewedAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "MarketSignal_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT "MarketSignal_merchantAccountId_fkey" FOREIGN KEY ("merchantAccountId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
@@ -1371,7 +1371,7 @@ CREATE INDEX "MarketSignal_status_idx" ON "MarketSignal" ("status");
 CREATE INDEX "MarketSignal_zoneId_idx" ON "MarketSignal" ("zoneId");
 -- Create "Meal" table
 CREATE TABLE "Meal" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "outletId" text NOT NULL,
   "adminStatus" "MealStatus" NOT NULL DEFAULT 'ACTIVE',
   "adminSuspendedAt" timestamp(3) NULL,
@@ -1379,7 +1379,7 @@ CREATE TABLE "Meal" (
   "deletedAt" timestamp(3) NULL,
   "merchantUpdatedAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "menuItemId" text NOT NULL,
   "priceMinorOverride" integer NULL,
   "isAvailable" boolean NOT NULL DEFAULT true,
@@ -1404,7 +1404,7 @@ CREATE INDEX "Meal_outletId_idx" ON "Meal" ("outletId");
 CREATE UNIQUE INDEX "Meal_outletId_menuItemId_key" ON "Meal" ("outletId", "menuItemId");
 -- Create "MealEscalation" table
 CREATE TABLE "MealEscalation" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "mealId" text NOT NULL,
   "menuItemId" text NOT NULL,
   "outletId" text NOT NULL,
@@ -1419,7 +1419,7 @@ CREATE TABLE "MealEscalation" (
   "resolvedAt" timestamp(3) NULL,
   "resolutionNote" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "MealEscalation_assignedToId_fkey" FOREIGN KEY ("assignedToId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "MealEscalation_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
@@ -1436,7 +1436,7 @@ CREATE INDEX "MealEscalation_countryId_status_idx" ON "MealEscalation" ("country
 CREATE INDEX "MealEscalation_mealId_idx" ON "MealEscalation" ("mealId");
 -- Create "MealPlan" table
 CREATE TABLE "MealPlan" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "outletId" text NOT NULL,
   "name" text NOT NULL,
   "description" text NULL,
@@ -1449,7 +1449,7 @@ CREATE TABLE "MealPlan" (
   "deletedAt" timestamp(3) NULL,
   "merchantUpdatedAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "endsAt" timestamp(3) NULL,
   "startsAt" timestamp(3) NULL,
   "subscriptionWindowEnd" timestamp(3) NULL,
@@ -1469,7 +1469,7 @@ CREATE INDEX "MealPlan_outletId_idx" ON "MealPlan" ("outletId");
 CREATE UNIQUE INDEX "MealPlan_outletId_name_key" ON "MealPlan" ("outletId", "name");
 -- Create "MealPlanBatchZone" table
 CREATE TABLE "MealPlanBatchZone" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "code" text NOT NULL,
   "mealPlanId" text NOT NULL,
   "deliveryZoneId" text NULL,
@@ -1483,7 +1483,7 @@ CREATE TABLE "MealPlanBatchZone" (
   "assignedAt" timestamp(3) NULL,
   "completedAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "MealPlanBatchZone_deliveryZoneId_fkey" FOREIGN KEY ("deliveryZoneId") REFERENCES "DeliveryZone" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
   CONSTRAINT "MealPlanBatchZone_mealPlanId_fkey" FOREIGN KEY ("mealPlanId") REFERENCES "MealPlan" ("id") ON UPDATE CASCADE ON DELETE CASCADE
@@ -1510,7 +1510,7 @@ CREATE TABLE "MealPlanMeal" (
 CREATE INDEX "MealPlanMeal_mealId_idx" ON "MealPlanMeal" ("mealId");
 -- Create "MealPlanSubscription" table
 CREATE TABLE "MealPlanSubscription" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "mealPlanId" text NOT NULL,
   "consumerId" text NOT NULL,
   "batchZoneId" text NULL,
@@ -1522,7 +1522,7 @@ CREATE TABLE "MealPlanSubscription" (
   "subscribedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "cancelledAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "MealPlanSubscription_mealPlanId_fkey" FOREIGN KEY ("mealPlanId") REFERENCES "MealPlan" ("id") ON UPDATE CASCADE ON DELETE CASCADE
 );
@@ -1538,7 +1538,7 @@ CREATE INDEX "MealPlanSubscription_mealPlanId_idx" ON "MealPlanSubscription" ("m
 CREATE INDEX "MealPlanSubscription_status_idx" ON "MealPlanSubscription" ("status");
 -- Create "Menu" table
 CREATE TABLE "Menu" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "outletId" text NOT NULL,
   "name" text NOT NULL,
   "description" text NULL,
@@ -1549,7 +1549,7 @@ CREATE TABLE "Menu" (
   "imageBlurDataUrl" text NOT NULL,
   "merchantUpdatedAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "Menu_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
 );
@@ -1583,7 +1583,7 @@ CREATE TABLE "MenuItemDietaryTag" (
 CREATE INDEX "MenuItemDietaryTag_dietaryTagId_idx" ON "MenuItemDietaryTag" ("dietaryTagId");
 -- Create "MenuItemImage" table
 CREATE TABLE "MenuItemImage" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "menuItemId" text NOT NULL,
   "position" integer NOT NULL,
   "originalKey" text NOT NULL,
@@ -1603,7 +1603,7 @@ CREATE UNIQUE INDEX "MenuItemImage_menuItemId_position_key" ON "MenuItemImage" (
 CREATE UNIQUE INDEX "MenuItemImage_originalKey_key" ON "MenuItemImage" ("originalKey");
 -- Create "ModifierGroup" table
 CREATE TABLE "ModifierGroup" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "merchantId" text NOT NULL,
   "name" text NOT NULL,
   "description" text NULL,
@@ -1618,7 +1618,7 @@ CREATE TABLE "ModifierGroup" (
   "deletedAt" timestamp(3) NULL,
   "merchantUpdatedAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "ModifierGroup_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
 );
@@ -1655,7 +1655,7 @@ CREATE INDEX "MenuMeal_mealId_idx" ON "MenuMeal" ("mealId");
 CREATE INDEX "MenuMeal_outletId_idx" ON "MenuMeal" ("outletId");
 -- Create "MerchantAppeal" table
 CREATE TABLE "MerchantAppeal" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "applicationId" text NULL,
   "merchantId" text NULL,
   "subjectType" "AppealSubjectType" NOT NULL,
@@ -1668,7 +1668,7 @@ CREATE TABLE "MerchantAppeal" (
   "resolutionNote" text NULL,
   "createdByAdminId" text NOT NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "escalatedByAdminId" text NULL,
   "escalatedAt" timestamp(3) NULL,
   "escalationReason" text NULL,
@@ -1690,7 +1690,7 @@ CREATE INDEX "MerchantAppeal_merchantId_idx" ON "MerchantAppeal" ("merchantId");
 CREATE INDEX "MerchantAppeal_status_idx" ON "MerchantAppeal" ("status");
 -- Create "MerchantCommissionRateHistory" table
 CREATE TABLE "MerchantCommissionRateHistory" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "merchantId" text NOT NULL,
   "reason" text NULL,
   "changedByAdminId" text NOT NULL,
@@ -1706,7 +1706,7 @@ CREATE INDEX "MerchantCommissionRateHistory_createdAt_idx" ON "MerchantCommissio
 CREATE INDEX "MerchantCommissionRateHistory_merchantId_idx" ON "MerchantCommissionRateHistory" ("merchantId");
 -- Create "MerchantComplianceCase" table
 CREATE TABLE "MerchantComplianceCase" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "merchantId" text NOT NULL,
   "documentTypeId" text NOT NULL,
   "issueType" "ComplianceIssueKind" NOT NULL,
@@ -1723,7 +1723,7 @@ CREATE TABLE "MerchantComplianceCase" (
   "notifiedCount" integer NOT NULL DEFAULT 0,
   "lastNotifiedAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "claimedFromEscalation" boolean NOT NULL DEFAULT false,
   "staleNotifiedAt" timestamp(3) NULL,
   PRIMARY KEY ("id"),
@@ -1742,7 +1742,7 @@ CREATE INDEX "MerchantComplianceCase_merchantId_idx" ON "MerchantComplianceCase"
 CREATE INDEX "MerchantComplianceCase_status_idx" ON "MerchantComplianceCase" ("status");
 -- Create "MerchantComplianceWaiver" table
 CREATE TABLE "MerchantComplianceWaiver" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "merchantId" text NOT NULL,
   "documentTypeId" text NOT NULL,
   "reason" text NOT NULL,
@@ -1752,7 +1752,7 @@ CREATE TABLE "MerchantComplianceWaiver" (
   "revokedByAdminId" text NULL,
   "revokedReason" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "MerchantComplianceWaiver_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT "MerchantComplianceWaiver_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
@@ -1765,7 +1765,7 @@ CREATE INDEX "MerchantComplianceWaiver_expiresAt_idx" ON "MerchantComplianceWaiv
 CREATE INDEX "MerchantComplianceWaiver_merchantId_idx" ON "MerchantComplianceWaiver" ("merchantId");
 -- Create "MerchantPayoutAccount" table
 CREATE TABLE "MerchantPayoutAccount" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "merchantId" text NOT NULL,
   "isDefault" boolean NOT NULL DEFAULT false,
   "bankName" text NULL,
@@ -1783,7 +1783,7 @@ CREATE TABLE "MerchantPayoutAccount" (
   "isActive" boolean NOT NULL DEFAULT true,
   "deletedAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "accountHolderName" text NULL,
   "countryPaymentMethodId" text NOT NULL,
   "failureReason" text NULL,
@@ -1830,7 +1830,7 @@ CREATE INDEX "MerchantPayoutAccount_mobileNumberHash_idx" ON "MerchantPayoutAcco
 CREATE INDEX "MerchantPayoutAccount_verificationStatus_idx" ON "MerchantPayoutAccount" ("verificationStatus");
 -- Create "MerchantDocument" table
 CREATE TABLE "MerchantDocument" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "applicationId" text NULL,
   "merchantId" text NULL,
   "documentTypeId" text NOT NULL,
@@ -1852,7 +1852,7 @@ CREATE TABLE "MerchantDocument" (
   "supersededAt" timestamp(3) NULL,
   "version" integer NOT NULL DEFAULT 1,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "payoutAccountId" text NULL,
   PRIMARY KEY ("id"),
   CONSTRAINT "MerchantDocument_applicationId_fkey" FOREIGN KEY ("applicationId") REFERENCES "MerchantApplication" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
@@ -1874,7 +1874,7 @@ CREATE INDEX "MerchantDocument_payoutAccountId_idx" ON "MerchantDocument" ("payo
 CREATE INDEX "MerchantDocument_status_idx" ON "MerchantDocument" ("status");
 -- Create "MerchantNotification" table
 CREATE TABLE "MerchantNotification" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "merchantId" text NOT NULL,
   "type" "MerchantNotificationType" NOT NULL,
   "title" text NOT NULL,
@@ -1894,7 +1894,7 @@ CREATE INDEX "MerchantNotification_merchantId_idx" ON "MerchantNotification" ("m
 CREATE INDEX "MerchantNotification_merchantId_isRead_idx" ON "MerchantNotification" ("merchantId", "isRead");
 -- Create "MerchantProfile" table
 CREATE TABLE "MerchantProfile" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "merchantAccountId" text NOT NULL,
   "displayName" text NOT NULL,
   "tagline" text NULL,
@@ -1917,7 +1917,7 @@ CREATE TABLE "MerchantProfile" (
   "isFeatured" boolean NOT NULL DEFAULT false,
   "videoUrls" text[] NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "publishedAt" timestamp(3) NULL,
   "reviewStatus" "ProfileReviewStatus" NOT NULL DEFAULT 'AUTO_APPROVED',
   "flagReasons" text[] NULL,
@@ -1973,7 +1973,7 @@ CREATE TABLE "MerchantProfileDietaryTag" (
 CREATE INDEX "MerchantProfileDietaryTag_dietaryTagId_idx" ON "MerchantProfileDietaryTag" ("dietaryTagId");
 -- Create "MerchantTypeCountry" table
 CREATE TABLE "MerchantTypeCountry" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "countryId" text NOT NULL,
   "merchantTypeId" text NOT NULL,
   "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
@@ -1993,7 +1993,7 @@ CREATE INDEX "MerchantTypeCountry_merchantTypeId_idx" ON "MerchantTypeCountry" (
 CREATE INDEX "MerchantTypeCountry_status_idx" ON "MerchantTypeCountry" ("status");
 -- Create "ModifierOption" table
 CREATE TABLE "ModifierOption" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "groupId" text NOT NULL,
   "name" text NOT NULL,
   "priceDeltaMinor" integer NOT NULL DEFAULT 0,
@@ -2001,7 +2001,7 @@ CREATE TABLE "ModifierOption" (
   "position" integer NOT NULL DEFAULT 0,
   "deletedAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "ModifierOption_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "ModifierGroup" ("id") ON UPDATE CASCADE ON DELETE CASCADE
 );
@@ -2013,7 +2013,7 @@ CREATE INDEX "ModifierOption_groupId_idx" ON "ModifierOption" ("groupId");
 CREATE UNIQUE INDEX "ModifierOption_groupId_name_key" ON "ModifierOption" ("groupId", "name");
 -- Create "OutletDocument" table
 CREATE TABLE "OutletDocument" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "outletId" text NOT NULL,
   "documentTypeId" text NOT NULL,
   "documentNumber" text NULL,
@@ -2034,7 +2034,7 @@ CREATE TABLE "OutletDocument" (
   "supersededAt" timestamp(3) NULL,
   "version" integer NOT NULL DEFAULT 1,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "lastExpiryReminderDaysOut" integer NULL,
   PRIMARY KEY ("id"),
   CONSTRAINT "OutletDocument_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
@@ -2052,7 +2052,7 @@ CREATE INDEX "OutletDocument_outletId_idx" ON "OutletDocument" ("outletId");
 CREATE INDEX "OutletDocument_status_idx" ON "OutletDocument" ("status");
 -- Create "OutletDocumentInheritance" table
 CREATE TABLE "OutletDocumentInheritance" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "outletId" text NOT NULL,
   "merchantDocumentId" text NOT NULL,
   "documentTypeId" text NOT NULL,
@@ -2073,7 +2073,7 @@ CREATE UNIQUE INDEX "OutletDocumentInheritance_outletId_documentTypeId_key" ON "
 CREATE INDEX "OutletDocumentInheritance_outletId_idx" ON "OutletDocumentInheritance" ("outletId");
 -- Create "OutletInspection" table
 CREATE TABLE "OutletInspection" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "outletId" text NOT NULL,
   "status" "OutletInspectionStatus" NOT NULL DEFAULT 'SCHEDULED',
   "scheduledFor" timestamp(3) NULL,
@@ -2089,7 +2089,7 @@ CREATE TABLE "OutletInspection" (
   "photos" text[] NULL,
   "notes" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "OutletInspection_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
 );
@@ -2101,7 +2101,7 @@ CREATE INDEX "OutletInspection_scheduledFor_idx" ON "OutletInspection" ("schedul
 CREATE INDEX "OutletInspection_status_idx" ON "OutletInspection" ("status");
 -- Create "OutletOperatingHours" table
 CREATE TABLE "OutletOperatingHours" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "outletId" text NOT NULL,
   "dayOfWeek" "DayOfWeek" NOT NULL,
   "openTime" text NOT NULL,
@@ -2111,7 +2111,7 @@ CREATE TABLE "OutletOperatingHours" (
   "validFrom" timestamp(3) NULL,
   "validUntil" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "OutletOperatingHours_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
 );
@@ -2121,13 +2121,13 @@ CREATE UNIQUE INDEX "OutletOperatingHours_outletId_dayOfWeek_validFrom_key" ON "
 CREATE INDEX "OutletOperatingHours_outletId_idx" ON "OutletOperatingHours" ("outletId");
 -- Create "ServiceArea" table
 CREATE TABLE "ServiceArea" (
-  "id" text NOT NULL,
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "cityId" text NOT NULL,
   "name" text NOT NULL,
   "boundaries" jsonb NOT NULL,
   "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "createdByAdminId" text NULL,
   "mode" "ServiceAreaMode" NOT NULL DEFAULT 'WAITLIST',
   PRIMARY KEY ("id"),
