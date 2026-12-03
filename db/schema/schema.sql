@@ -1,0 +1,2143 @@
+-- Create enum type "MerchantTypeStatus"
+CREATE TYPE "MerchantTypeStatus" AS ENUM ('ACTIVE', 'SUSPENDED');
+-- Create enum type "MerchantApplicationStatus"
+CREATE TYPE "MerchantApplicationStatus" AS ENUM ('DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'NEEDS_REVISION');
+-- Create enum type "OutletAdminStatus"
+CREATE TYPE "OutletAdminStatus" AS ENUM ('ACTIVE', 'SUSPENDED', 'BANNED', 'SUSPENDED_COMPLIANCE');
+-- Create enum type "StaffRole"
+CREATE TYPE "StaffRole" AS ENUM ('OWNER', 'ADMIN', 'MANAGER', 'CHEF', 'STAFF');
+-- Create enum type "DocumentScope"
+CREATE TYPE "DocumentScope" AS ENUM ('MERCHANT', 'OUTLET', 'CITY', 'PAYOUT_ACCOUNT');
+-- Create enum type "DocumentStatus"
+CREATE TYPE "DocumentStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'SUPERSEDED', 'WITHDRAWN');
+-- Create enum type "DayOfWeek"
+CREATE TYPE "DayOfWeek" AS ENUM ('MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY');
+-- Create enum type "GeoStatus"
+CREATE TYPE "GeoStatus" AS ENUM ('ACTIVE', 'INACTIVE');
+-- Create enum type "PayoutTypeStatus"
+CREATE TYPE "PayoutTypeStatus" AS ENUM ('ACTIVE', 'SUSPENDED');
+-- Create enum type "MealStatus"
+CREATE TYPE "MealStatus" AS ENUM ('ACTIVE', 'SUSPENDED', 'BANNED');
+-- Create enum type "DocumentTypeStatus"
+CREATE TYPE "DocumentTypeStatus" AS ENUM ('ACTIVE', 'INACTIVE', 'DEPRECATED', 'ARCHIVED');
+-- Create enum type "AdminScopeType"
+CREATE TYPE "AdminScopeType" AS ENUM ('GLOBAL', 'COUNTRY', 'CITY');
+-- Create enum type "ConsumerStatus"
+CREATE TYPE "ConsumerStatus" AS ENUM ('ACTIVE', 'SUSPENDED', 'DELETED');
+-- Create enum type "AdminUserStatus"
+CREATE TYPE "AdminUserStatus" AS ENUM ('pending', 'invited', 'active', 'suspended', 'deactivated');
+-- Create enum type "PaymentMethodType"
+CREATE TYPE "PaymentMethodType" AS ENUM ('MOBILE_MONEY', 'BANK', 'DIGITAL_WALLET', 'CARD');
+-- Create enum type "PaymentDirection"
+CREATE TYPE "PaymentDirection" AS ENUM ('INBOUND', 'OUTBOUND');
+-- Create enum type "CountryPaymentMethodStatus"
+CREATE TYPE "CountryPaymentMethodStatus" AS ENUM ('ACTIVE', 'INACTIVE', 'DEPRECATED');
+-- Create enum type "PayoutVerificationStatus"
+CREATE TYPE "PayoutVerificationStatus" AS ENUM ('PENDING', 'VERIFIED', 'FAILED', 'REQUIRES_REVIEW');
+-- Create enum type "PayoutSchedule"
+CREATE TYPE "PayoutSchedule" AS ENUM ('WEEKLY', 'BIWEEKLY', 'MONTHLY');
+-- Create enum type "OutletReviewStatus"
+CREATE TYPE "OutletReviewStatus" AS ENUM ('AUTO_APPROVED', 'FLAGGED', 'MANUALLY_APPROVED', 'MANUALLY_REJECTED');
+-- Create enum type "ServiceAreaMode"
+CREATE TYPE "ServiceAreaMode" AS ENUM ('FULL_SERVICE', 'SELF_DELIVERY', 'WAITLIST', 'EXCLUDED');
+-- Create enum type "BatchZoneStatus"
+CREATE TYPE "BatchZoneStatus" AS ENUM ('PENDING', 'ACTIVE', 'COMPLETED', 'CANCELLED');
+-- Create enum type "MealPlanSubscriptionStatus"
+CREATE TYPE "MealPlanSubscriptionStatus" AS ENUM ('ACTIVE', 'CANCELLED', 'PAUSED');
+-- Create enum type "MerchantStatus"
+CREATE TYPE "MerchantStatus" AS ENUM ('ACTIVE', 'SUSPENDED');
+-- Create enum type "AdminReviewAvailability"
+CREATE TYPE "AdminReviewAvailability" AS ENUM ('AVAILABLE', 'UNAVAILABLE');
+-- Create enum type "DocumentComplianceSeverity"
+CREATE TYPE "DocumentComplianceSeverity" AS ENUM ('LOW', 'MEDIUM', 'CRITICAL');
+-- Create enum type "ComplianceIssueKind"
+CREATE TYPE "ComplianceIssueKind" AS ENUM ('MISSING', 'EXPIRED', 'EXPIRING_SOON');
+-- Create enum type "ComplianceCaseStatus"
+CREATE TYPE "ComplianceCaseStatus" AS ENUM ('OPEN', 'CLAIMED', 'ESCALATED', 'RESOLVED', 'WAIVED');
+-- Create enum type "MerchantNotificationType"
+CREATE TYPE "MerchantNotificationType" AS ENUM ('COMPLIANCE_MISSING_DOCUMENT', 'COMPLIANCE_EXPIRING_DOCUMENT', 'COMPLIANCE_EXPIRED_DOCUMENT', 'COMPLIANCE_CASE_RESOLVED', 'PROFILE_REJECTED', 'PAYOUT_ACCOUNT_MISSING', 'ZONE_STATUS_CHANGED', 'ZONE_CAPABILITY_CHANGED', 'OUTLET_DOCUMENT_REJECTED', 'OUTLET_DOCUMENT_APPROVED', 'OUTLET_DOCUMENT_EXPIRING', 'OUTLET_SUSPENDED_COMPLIANCE', 'OUTLET_COMPLIANCE_RESOLVED', 'OUTLET_INSPECTION_SCHEDULED', 'OUTLET_INSPECTION_PASSED', 'OUTLET_INSPECTION_FAILED', 'OUTLET_INSPECTION_CANCELLED', 'PAYOUT_VERIFICATION_FAILED', 'PAYOUT_REVIEW_REQUIRED', 'MEAL_REJECTED', 'MEAL_APPROVED', 'MEAL_SUSPENDED', 'MEAL_BANNED', 'MEAL_REINSTATED', 'MEAL_OPTIONS_APPROVED', 'MEAL_OPTIONS_REJECTED');
+-- Create enum type "AppealSubjectType"
+CREATE TYPE "AppealSubjectType" AS ENUM ('APPLICATION_REJECTION', 'ACCOUNT_SUSPENSION', 'ACCOUNT_BAN');
+-- Create enum type "AppealStatus"
+CREATE TYPE "AppealStatus" AS ENUM ('OPEN', 'UNDER_REVIEW', 'UPHELD', 'OVERTURNED', 'ESCALATED');
+-- Create enum type "AdminNotificationType"
+CREATE TYPE "AdminNotificationType" AS ENUM ('COMPLIANCE_CASE_STALE', 'APPEAL_STALE_UNCLAIMED', 'APPEAL_ESCALATED', 'APPEAL_RESOLVED', 'PROFILE_STALE_FLAGGED', 'ZONE_STATUS_CHANGED', 'ZONE_CAPABILITY_CHANGED', 'OUTLET_AUTO_SUSPENDED', 'PROFILE_FLAGGED', 'PAYOUT_ACCOUNT_NEEDS_REVIEW', 'PAYOUT_ACCOUNT_ESCALATED', 'PAYOUT_ACCOUNT_ASSIGNED');
+-- Create enum type "ProfileReviewStatus"
+CREATE TYPE "ProfileReviewStatus" AS ENUM ('AUTO_APPROVED', 'FLAGGED', 'MANUALLY_APPROVED', 'MANUALLY_REJECTED');
+-- Create enum type "ZoneLevel"
+CREATE TYPE "ZoneLevel" AS ENUM ('REGISTRATION_ONLY', 'MARKETPLACE', 'PLATFORM_DELIVERY', 'FULL_OPERATIONS');
+-- Create enum type "ZoneOperationalStatus"
+CREATE TYPE "ZoneOperationalStatus" AS ENUM ('ACTIVE', 'SUSPENDED', 'MAINTENANCE', 'EMERGENCY');
+-- Create enum type "MarketSignalType"
+CREATE TYPE "MarketSignalType" AS ENUM ('MERCHANT_INTEREST', 'CUSTOMER_INTEREST');
+-- Create enum type "MarketSignalStatus"
+CREATE TYPE "MarketSignalStatus" AS ENUM ('OPEN', 'ACTIONED', 'DISMISSED');
+-- Create enum type "OutletClearanceStatus"
+CREATE TYPE "OutletClearanceStatus" AS ENUM ('PENDING_DOCUMENTS', 'CLEARED');
+-- Create enum type "OutletInspectionPolicy"
+CREATE TYPE "OutletInspectionPolicy" AS ENUM ('NONE', 'MEAL_PLAN_ONLY', 'ALL');
+-- Create enum type "OutletInspectionStatus"
+CREATE TYPE "OutletInspectionStatus" AS ENUM ('SCHEDULED', 'IN_PROGRESS', 'PASSED', 'FAILED', 'WAIVED', 'CANCELLED');
+-- Create enum type "PayoutHoldStatus"
+CREATE TYPE "PayoutHoldStatus" AS ENUM ('NONE', 'HELD');
+-- Create enum type "FinanceReferenceStatus"
+CREATE TYPE "FinanceReferenceStatus" AS ENUM ('ACTIVE', 'INACTIVE');
+-- Create enum type "PaymentProviderCapability"
+CREATE TYPE "PaymentProviderCapability" AS ENUM ('COLLECTION_CARD', 'COLLECTION_MOBILE_MONEY', 'COLLECTION_BANK_TRANSFER', 'REFUND', 'BANK_ACCOUNT_RESOLUTION', 'PAYOUT_BANK', 'PAYOUT_MOBILE_MONEY', 'WEBHOOKS', 'BANK_LIST');
+-- Create enum type "PaymentEnvironment"
+CREATE TYPE "PaymentEnvironment" AS ENUM ('TEST', 'LIVE');
+-- Create enum type "CountryFinancialConfigStatus"
+CREATE TYPE "CountryFinancialConfigStatus" AS ENUM ('DRAFT', 'ACTIVE', 'SUSPENDED', 'DISABLED');
+-- Create enum type "CountryProviderAccountStatus"
+CREATE TYPE "CountryProviderAccountStatus" AS ENUM ('DRAFT', 'ACTIVE', 'SUSPENDED', 'DISABLED');
+-- Create enum type "ProviderWebhookEventStatus"
+CREATE TYPE "ProviderWebhookEventStatus" AS ENUM ('RECEIVED', 'PROCESSED', 'SKIPPED');
+-- Create enum type "BankVerificationMode"
+CREATE TYPE "BankVerificationMode" AS ENUM ('PROVIDER', 'MANUAL');
+-- Create enum type "TaxonomyStatus"
+CREATE TYPE "TaxonomyStatus" AS ENUM ('ACTIVE', 'SUSPENDED', 'DEPRECATED');
+-- Create enum type "TaxRemitter"
+CREATE TYPE "TaxRemitter" AS ENUM ('MERCHANT', 'PLATFORM');
+-- Create enum type "DiscountType"
+CREATE TYPE "DiscountType" AS ENUM ('PERCENTAGE_OFF_ITEMS', 'AMOUNT_OFF_ORDER');
+-- Create enum type "DiscountFunding"
+CREATE TYPE "DiscountFunding" AS ENUM ('MERCHANT', 'PLATFORM', 'SPLIT');
+-- Create enum type "HeroPromotionScope"
+CREATE TYPE "HeroPromotionScope" AS ENUM ('CITY', 'COUNTRY', 'GLOBAL');
+-- Create enum type "HeroPromotionStatus"
+CREATE TYPE "HeroPromotionStatus" AS ENUM ('DRAFT', 'PUBLISHED', 'ARCHIVED');
+-- Create enum type "MealEscalationStatus"
+CREATE TYPE "MealEscalationStatus" AS ENUM ('PENDING', 'RESOLVED');
+-- Create enum type "AdminPermissionSetupStatus"
+CREATE TYPE "AdminPermissionSetupStatus" AS ENUM ('PENDING', 'COMPLETED', 'CANCELLED');
+-- Create "AdminActionReason" table
+CREATE TABLE "AdminActionReason" (
+  "id" text NOT NULL,
+  "code" text NOT NULL,
+  "label" text NOT NULL,
+  "description" text NULL,
+  "appliesTo" text[] NULL,
+  "isActive" boolean NOT NULL DEFAULT true,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "countryId" text NULL,
+  PRIMARY KEY ("id")
+);
+-- Create index "AdminActionReason_code_countryId_key" to table: "AdminActionReason"
+CREATE UNIQUE INDEX "AdminActionReason_code_countryId_key" ON "AdminActionReason" ("code", "countryId");
+-- Create index "AdminActionReason_countryId_idx" to table: "AdminActionReason"
+CREATE INDEX "AdminActionReason_countryId_idx" ON "AdminActionReason" ("countryId");
+-- Create index "AdminActionReason_isActive_idx" to table: "AdminActionReason"
+CREATE INDEX "AdminActionReason_isActive_idx" ON "AdminActionReason" ("isActive");
+-- Create "AdminRole" table
+CREATE TABLE "AdminRole" (
+  "id" text NOT NULL,
+  "name" text NOT NULL,
+  "displayName" text NOT NULL,
+  "description" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id")
+);
+-- Create index "AdminRole_name_key" to table: "AdminRole"
+CREATE UNIQUE INDEX "AdminRole_name_key" ON "AdminRole" ("name");
+-- Create "AuditLogArchive" table
+CREATE TABLE "AuditLogArchive" (
+  "id" text NOT NULL,
+  "adminUserId" text NOT NULL,
+  "action" text NOT NULL,
+  "entityType" text NOT NULL,
+  "entityId" text NULL,
+  "changes" jsonb NULL,
+  "metadata" jsonb NULL,
+  "createdAt" timestamp(3) NOT NULL,
+  "archivedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id")
+);
+-- Create index "AuditLogArchive_action_createdAt_idx" to table: "AuditLogArchive"
+CREATE INDEX "AuditLogArchive_action_createdAt_idx" ON "AuditLogArchive" ("action", "createdAt");
+-- Create index "AuditLogArchive_adminUserId_createdAt_idx" to table: "AuditLogArchive"
+CREATE INDEX "AuditLogArchive_adminUserId_createdAt_idx" ON "AuditLogArchive" ("adminUserId", "createdAt");
+-- Create index "AuditLogArchive_archivedAt_idx" to table: "AuditLogArchive"
+CREATE INDEX "AuditLogArchive_archivedAt_idx" ON "AuditLogArchive" ("archivedAt");
+-- Create index "AuditLogArchive_createdAt_idx" to table: "AuditLogArchive"
+CREATE INDEX "AuditLogArchive_createdAt_idx" ON "AuditLogArchive" ("createdAt");
+-- Create index "AuditLogArchive_entityType_entityId_idx" to table: "AuditLogArchive"
+CREATE INDEX "AuditLogArchive_entityType_entityId_idx" ON "AuditLogArchive" ("entityType", "entityId");
+-- Create "DashboardStat" table
+CREATE TABLE "DashboardStat" (
+  "key" text NOT NULL,
+  "value" numeric(20,4) NOT NULL,
+  "updatedAt" timestamp(3) NOT NULL,
+  "metadata" jsonb NULL,
+  PRIMARY KEY ("key")
+);
+-- Create "MerchantCommissionConfig" table
+CREATE TABLE "MerchantCommissionConfig" (
+  "id" text NOT NULL,
+  "countryId" text NOT NULL,
+  "effectiveFrom" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "rateBps" integer NOT NULL,
+  PRIMARY KEY ("id")
+);
+-- Create index "MerchantCommissionConfig_countryId_idx" to table: "MerchantCommissionConfig"
+CREATE INDEX "MerchantCommissionConfig_countryId_idx" ON "MerchantCommissionConfig" ("countryId");
+-- Create index "MerchantCommissionConfig_countryId_key" to table: "MerchantCommissionConfig"
+CREATE UNIQUE INDEX "MerchantCommissionConfig_countryId_key" ON "MerchantCommissionConfig" ("countryId");
+-- Create "ProviderWebhookEvent" table
+CREATE TABLE "ProviderWebhookEvent" (
+  "id" text NOT NULL,
+  "provider" text NOT NULL,
+  "providerEventId" text NOT NULL,
+  "eventType" text NOT NULL,
+  "providerRef" text NULL,
+  "countryProviderAccountId" text NULL,
+  "status" "ProviderWebhookEventStatus" NOT NULL DEFAULT 'RECEIVED',
+  "payload" jsonb NOT NULL,
+  "receivedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "processedAt" timestamp(3) NULL,
+  PRIMARY KEY ("id")
+);
+-- Create index "ProviderWebhookEvent_providerRef_idx" to table: "ProviderWebhookEvent"
+CREATE INDEX "ProviderWebhookEvent_providerRef_idx" ON "ProviderWebhookEvent" ("providerRef");
+-- Create index "ProviderWebhookEvent_provider_eventType_idx" to table: "ProviderWebhookEvent"
+CREATE INDEX "ProviderWebhookEvent_provider_eventType_idx" ON "ProviderWebhookEvent" ("provider", "eventType");
+-- Create index "ProviderWebhookEvent_provider_providerEventId_key" to table: "ProviderWebhookEvent"
+CREATE UNIQUE INDEX "ProviderWebhookEvent_provider_providerEventId_key" ON "ProviderWebhookEvent" ("provider", "providerEventId");
+-- Create index "ProviderWebhookEvent_status_idx" to table: "ProviderWebhookEvent"
+CREATE INDEX "ProviderWebhookEvent_status_idx" ON "ProviderWebhookEvent" ("status");
+-- Create "AdminUser" table
+CREATE TABLE "AdminUser" (
+  "id" text NOT NULL,
+  "email" text NOT NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "externalAuthId" text NULL,
+  "deactivatedAt" timestamp(3) NULL,
+  "deactivationReason" text NULL,
+  "createdById" text NULL,
+  "isActive" boolean NOT NULL DEFAULT false,
+  "lastSeenAt" timestamp(3) NULL,
+  "roleId" text NULL,
+  "updatedAt" timestamp(3) NOT NULL,
+  "invitationSentAt" timestamp(3) NULL,
+  "invitationSentCount" integer NOT NULL DEFAULT 0,
+  "status" "AdminUserStatus" NOT NULL DEFAULT 'pending',
+  "employeeId" text NULL,
+  "firstName" text NOT NULL,
+  "lastName" text NOT NULL,
+  "middleName" text NULL,
+  "invitationExpiresAt" timestamp(3) NULL,
+  "reviewAvailability" "AdminReviewAvailability" NOT NULL DEFAULT 'AVAILABLE',
+  "unavailableFrom" timestamp(3) NULL,
+  "unavailableUntil" timestamp(3) NULL,
+  "unavailableReason" text NULL,
+  "invitationSentById" text NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "AdminUser_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "AdminUser_invitationSentById_fkey" FOREIGN KEY ("invitationSentById") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "AdminUser_roleId_fkey" FOREIGN KEY ("roleId") REFERENCES "AdminRole" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+);
+-- Create index "AdminUser_email_idx" to table: "AdminUser"
+CREATE INDEX "AdminUser_email_idx" ON "AdminUser" ("email");
+-- Create index "AdminUser_email_key" to table: "AdminUser"
+CREATE UNIQUE INDEX "AdminUser_email_key" ON "AdminUser" ("email");
+-- Create index "AdminUser_employeeId_key" to table: "AdminUser"
+CREATE UNIQUE INDEX "AdminUser_employeeId_key" ON "AdminUser" ("employeeId");
+-- Create index "AdminUser_externalAuthId_idx" to table: "AdminUser"
+CREATE INDEX "AdminUser_externalAuthId_idx" ON "AdminUser" ("externalAuthId");
+-- Create index "AdminUser_externalAuthId_key" to table: "AdminUser"
+CREATE UNIQUE INDEX "AdminUser_externalAuthId_key" ON "AdminUser" ("externalAuthId");
+-- Create index "AdminUser_reviewAvailability_idx" to table: "AdminUser"
+CREATE INDEX "AdminUser_reviewAvailability_idx" ON "AdminUser" ("reviewAvailability");
+-- Create index "AdminUser_roleId_idx" to table: "AdminUser"
+CREATE INDEX "AdminUser_roleId_idx" ON "AdminUser" ("roleId");
+-- Create index "AdminUser_status_idx" to table: "AdminUser"
+CREATE INDEX "AdminUser_status_idx" ON "AdminUser" ("status");
+-- Create "AdminNotification" table
+CREATE TABLE "AdminNotification" (
+  "id" text NOT NULL,
+  "adminUserId" text NOT NULL,
+  "type" "AdminNotificationType" NOT NULL,
+  "title" text NOT NULL,
+  "message" text NOT NULL,
+  "metadata" jsonb NULL,
+  "isRead" boolean NOT NULL DEFAULT false,
+  "readAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "AdminNotification_adminUserId_fkey" FOREIGN KEY ("adminUserId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "AdminNotification_adminUserId_idx" to table: "AdminNotification"
+CREATE INDEX "AdminNotification_adminUserId_idx" ON "AdminNotification" ("adminUserId");
+-- Create index "AdminNotification_adminUserId_isRead_idx" to table: "AdminNotification"
+CREATE INDEX "AdminNotification_adminUserId_isRead_idx" ON "AdminNotification" ("adminUserId", "isRead");
+-- Create index "AdminNotification_createdAt_idx" to table: "AdminNotification"
+CREATE INDEX "AdminNotification_createdAt_idx" ON "AdminNotification" ("createdAt");
+-- Create "AdminPermissionSetup" table
+CREATE TABLE "AdminPermissionSetup" (
+  "adminUserId" text NOT NULL,
+  "status" "AdminPermissionSetupStatus" NOT NULL DEFAULT 'PENDING',
+  "openedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "resolvedAt" timestamp(3) NULL,
+  "resolvedById" text NULL,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("adminUserId"),
+  CONSTRAINT "AdminPermissionSetup_adminUserId_fkey" FOREIGN KEY ("adminUserId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "AdminPermissionSetup_resolvedById_fkey" FOREIGN KEY ("resolvedById") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+);
+-- Create index "AdminPermissionSetup_status_openedAt_idx" to table: "AdminPermissionSetup"
+CREATE INDEX "AdminPermissionSetup_status_openedAt_idx" ON "AdminPermissionSetup" ("status", "openedAt");
+-- Create "AdminPermission" table
+CREATE TABLE "AdminPermission" (
+  "id" text NOT NULL,
+  "key" text NOT NULL,
+  "module" text NOT NULL,
+  "description" text NULL,
+  "isActive" boolean NOT NULL DEFAULT true,
+  PRIMARY KEY ("id")
+);
+-- Create index "AdminPermission_key_key" to table: "AdminPermission"
+CREATE UNIQUE INDEX "AdminPermission_key_key" ON "AdminPermission" ("key");
+-- Create "AdminRolePermission" table
+CREATE TABLE "AdminRolePermission" (
+  "roleId" text NOT NULL,
+  "permissionId" text NOT NULL,
+  PRIMARY KEY ("roleId", "permissionId"),
+  CONSTRAINT "AdminRolePermission_permissionId_fkey" FOREIGN KEY ("permissionId") REFERENCES "AdminPermission" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "AdminRolePermission_roleId_fkey" FOREIGN KEY ("roleId") REFERENCES "AdminRole" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "AdminRolePermission_permissionId_idx" to table: "AdminRolePermission"
+CREATE INDEX "AdminRolePermission_permissionId_idx" ON "AdminRolePermission" ("permissionId");
+-- Create "AdminUserPermission" table
+CREATE TABLE "AdminUserPermission" (
+  "id" text NOT NULL,
+  "adminUserId" text NOT NULL,
+  "permissionId" text NOT NULL,
+  "grantedById" text NOT NULL,
+  "grantedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "AdminUserPermission_adminUserId_fkey" FOREIGN KEY ("adminUserId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "AdminUserPermission_grantedById_fkey" FOREIGN KEY ("grantedById") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "AdminUserPermission_permissionId_fkey" FOREIGN KEY ("permissionId") REFERENCES "AdminPermission" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "AdminUserPermission_adminUserId_idx" to table: "AdminUserPermission"
+CREATE INDEX "AdminUserPermission_adminUserId_idx" ON "AdminUserPermission" ("adminUserId");
+-- Create index "AdminUserPermission_adminUserId_permissionId_key" to table: "AdminUserPermission"
+CREATE UNIQUE INDEX "AdminUserPermission_adminUserId_permissionId_key" ON "AdminUserPermission" ("adminUserId", "permissionId");
+-- Create index "AdminUserPermission_permissionId_idx" to table: "AdminUserPermission"
+CREATE INDEX "AdminUserPermission_permissionId_idx" ON "AdminUserPermission" ("permissionId");
+-- Create "Currency" table
+CREATE TABLE "Currency" (
+  "code" text NOT NULL,
+  "name" text NOT NULL,
+  "symbol" text NULL,
+  "minorUnitDigits" integer NOT NULL DEFAULT 2,
+  "status" "FinanceReferenceStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("code")
+);
+-- Create index "Currency_status_idx" to table: "Currency"
+CREATE INDEX "Currency_status_idx" ON "Currency" ("status");
+-- Create "Region" table
+CREATE TABLE "Region" (
+  "id" text NOT NULL,
+  "name" text NOT NULL,
+  "slug" text NOT NULL,
+  "code" text NOT NULL,
+  "description" text NULL,
+  "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id")
+);
+-- Create index "Region_code_key" to table: "Region"
+CREATE UNIQUE INDEX "Region_code_key" ON "Region" ("code");
+-- Create index "Region_name_key" to table: "Region"
+CREATE UNIQUE INDEX "Region_name_key" ON "Region" ("name");
+-- Create index "Region_slug_idx" to table: "Region"
+CREATE INDEX "Region_slug_idx" ON "Region" ("slug");
+-- Create index "Region_slug_key" to table: "Region"
+CREATE UNIQUE INDEX "Region_slug_key" ON "Region" ("slug");
+-- Create index "Region_status_idx" to table: "Region"
+CREATE INDEX "Region_status_idx" ON "Region" ("status");
+-- Create "Country" table
+CREATE TABLE "Country" (
+  "id" text NOT NULL,
+  "name" text NOT NULL,
+  "code" text NOT NULL,
+  "currency" text NOT NULL,
+  "phoneCode" text NOT NULL,
+  "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "currencySymbol" text NULL,
+  "timezones" text[] NULL,
+  "slug" text NOT NULL,
+  "regionId" text NULL,
+  "customerOperationsReadyAt" timestamp(3) NULL,
+  "customerOperationsReadyById" text NULL,
+  "readyForCustomerOperations" boolean NOT NULL DEFAULT false,
+  "readyForMerchantOnboarding" boolean NOT NULL DEFAULT false,
+  "merchantOnboardingReadyAt" timestamp(3) NULL,
+  "merchantOnboardingReadyById" text NULL,
+  "outletInspectionPolicy" "OutletInspectionPolicy" NOT NULL DEFAULT 'MEAL_PLAN_ONLY',
+  "currencyCode" text NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "Country_currencyCode_fkey" FOREIGN KEY ("currencyCode") REFERENCES "Currency" ("code") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "Country_regionId_fkey" FOREIGN KEY ("regionId") REFERENCES "Region" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+);
+-- Create index "Country_code_key" to table: "Country"
+CREATE UNIQUE INDEX "Country_code_key" ON "Country" ("code");
+-- Create index "Country_currencyCode_idx" to table: "Country"
+CREATE INDEX "Country_currencyCode_idx" ON "Country" ("currencyCode");
+-- Create index "Country_name_key" to table: "Country"
+CREATE UNIQUE INDEX "Country_name_key" ON "Country" ("name");
+-- Create index "Country_regionId_idx" to table: "Country"
+CREATE INDEX "Country_regionId_idx" ON "Country" ("regionId");
+-- Create index "Country_slug_idx" to table: "Country"
+CREATE INDEX "Country_slug_idx" ON "Country" ("slug");
+-- Create index "Country_slug_key" to table: "Country"
+CREATE UNIQUE INDEX "Country_slug_key" ON "Country" ("slug");
+-- Create index "Country_status_idx" to table: "Country"
+CREATE INDEX "Country_status_idx" ON "Country" ("status");
+-- Create "City" table
+CREATE TABLE "City" (
+  "id" text NOT NULL,
+  "countryId" text NOT NULL,
+  "name" text NOT NULL,
+  "code" text NULL,
+  "timezone" text NOT NULL,
+  "latitude" double precision NULL,
+  "longitude" double precision NULL,
+  "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "boundary" jsonb NULL,
+  "boundarySetAt" timestamp(3) NULL,
+  "boundarySetById" text NULL,
+  "boundarySource" text NULL,
+  "boundingBox" jsonb NULL,
+  "osmId" text NULL,
+  "slug" text NOT NULL,
+  "deactivatedAt" timestamp(3) NULL,
+  "deactivatedByAdminId" text NULL,
+  "deactivationReason" text NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "City_code_key" UNIQUE ("code"),
+  CONSTRAINT "City_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create index "City_countryId_idx" to table: "City"
+CREATE INDEX "City_countryId_idx" ON "City" ("countryId");
+-- Create index "City_countryId_name_key" to table: "City"
+CREATE UNIQUE INDEX "City_countryId_name_key" ON "City" ("countryId", "name");
+-- Create index "City_slug_idx" to table: "City"
+CREATE INDEX "City_slug_idx" ON "City" ("slug");
+-- Create index "City_slug_key" to table: "City"
+CREATE UNIQUE INDEX "City_slug_key" ON "City" ("slug");
+-- Create index "City_status_idx" to table: "City"
+CREATE INDEX "City_status_idx" ON "City" ("status");
+-- Create "AdminUserScope" table
+CREATE TABLE "AdminUserScope" (
+  "id" text NOT NULL,
+  "adminUserId" text NOT NULL,
+  "scopeType" "AdminScopeType" NOT NULL,
+  "countryId" text NULL,
+  "cityId" text NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "AdminUserScope_adminUserId_fkey" FOREIGN KEY ("adminUserId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "AdminUserScope_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "AdminUserScope_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "AdminUserScope_shape_check" CHECK ((("scopeType" = 'GLOBAL'::"AdminScopeType") AND ("countryId" IS NULL) AND ("cityId" IS NULL)) OR (("scopeType" = 'COUNTRY'::"AdminScopeType") AND ("countryId" IS NOT NULL) AND ("cityId" IS NULL)) OR (("scopeType" = 'CITY'::"AdminScopeType") AND ("countryId" IS NOT NULL) AND ("cityId" IS NOT NULL)))
+);
+-- Create index "AdminUserScope_adminUserId_idx" to table: "AdminUserScope"
+CREATE INDEX "AdminUserScope_adminUserId_idx" ON "AdminUserScope" ("adminUserId");
+-- Create index "AdminUserScope_adminUserId_scopeType_countryId_cityId_key" to table: "AdminUserScope"
+CREATE UNIQUE INDEX "AdminUserScope_adminUserId_scopeType_countryId_cityId_key" ON "AdminUserScope" ("adminUserId", "scopeType", "countryId", "cityId");
+-- Create index "AdminUserScope_cityId_idx" to table: "AdminUserScope"
+CREATE INDEX "AdminUserScope_cityId_idx" ON "AdminUserScope" ("cityId");
+-- Create index "AdminUserScope_countryId_idx" to table: "AdminUserScope"
+CREATE INDEX "AdminUserScope_countryId_idx" ON "AdminUserScope" ("countryId");
+-- Create index "AdminUserScope_one_scope_per_admin" to table: "AdminUserScope"
+CREATE UNIQUE INDEX "AdminUserScope_one_scope_per_admin" ON "AdminUserScope" ("adminUserId") WHERE ("adminUserId" IS NOT NULL);
+-- Create "AuditLog" table
+CREATE TABLE "AuditLog" (
+  "id" text NOT NULL,
+  "adminUserId" text NULL,
+  "action" text NOT NULL,
+  "entityType" text NOT NULL,
+  "entityId" text NULL,
+  "changes" jsonb NULL,
+  "metadata" jsonb NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "AuditLog_adminUserId_fkey" FOREIGN KEY ("adminUserId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+);
+-- Create index "AuditLog_action_createdAt_idx" to table: "AuditLog"
+CREATE INDEX "AuditLog_action_createdAt_idx" ON "AuditLog" ("action", "createdAt");
+-- Create index "AuditLog_adminUserId_createdAt_idx" to table: "AuditLog"
+CREATE INDEX "AuditLog_adminUserId_createdAt_idx" ON "AuditLog" ("adminUserId", "createdAt");
+-- Create index "AuditLog_createdAt_idx" to table: "AuditLog"
+CREATE INDEX "AuditLog_createdAt_idx" ON "AuditLog" ("createdAt");
+-- Create index "AuditLog_entityType_entityId_idx" to table: "AuditLog"
+CREATE INDEX "AuditLog_entityType_entityId_idx" ON "AuditLog" ("entityType", "entityId");
+-- Create "ConsumerAccount" table
+CREATE TABLE "ConsumerAccount" (
+  "id" text NOT NULL,
+  "externalAuthId" text NOT NULL,
+  "email" text NOT NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "countryId" text NULL,
+  "deletedAt" timestamp(3) NULL,
+  "fullName" text NULL,
+  "phone" text NULL,
+  "status" "ConsumerStatus" NOT NULL DEFAULT 'ACTIVE',
+  "suspendedAt" timestamp(3) NULL,
+  "suspensionReason" text NULL,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id")
+);
+-- Create index "ConsumerAccount_email_idx" to table: "ConsumerAccount"
+CREATE INDEX "ConsumerAccount_email_idx" ON "ConsumerAccount" ("email");
+-- Create index "ConsumerAccount_email_key" to table: "ConsumerAccount"
+CREATE UNIQUE INDEX "ConsumerAccount_email_key" ON "ConsumerAccount" ("email");
+-- Create index "ConsumerAccount_externalAuthId_idx" to table: "ConsumerAccount"
+CREATE INDEX "ConsumerAccount_externalAuthId_idx" ON "ConsumerAccount" ("externalAuthId");
+-- Create index "ConsumerAccount_externalAuthId_key" to table: "ConsumerAccount"
+CREATE UNIQUE INDEX "ConsumerAccount_externalAuthId_key" ON "ConsumerAccount" ("externalAuthId");
+-- Create index "ConsumerAccount_status_idx" to table: "ConsumerAccount"
+CREATE INDEX "ConsumerAccount_status_idx" ON "ConsumerAccount" ("status");
+-- Create "ConsumerAddress" table
+CREATE TABLE "ConsumerAddress" (
+  "id" text NOT NULL,
+  "consumerAccountId" text NOT NULL,
+  "label" text NULL,
+  "addressLine1" text NOT NULL,
+  "addressLine2" text NULL,
+  "city" text NOT NULL,
+  "postalCode" text NULL,
+  "countryId" text NOT NULL,
+  "latitude" double precision NOT NULL,
+  "longitude" double precision NOT NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "ConsumerAddress_consumerAccountId_fkey" FOREIGN KEY ("consumerAccountId") REFERENCES "ConsumerAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "ConsumerAddress_consumerAccountId_idx" to table: "ConsumerAddress"
+CREATE INDEX "ConsumerAddress_consumerAccountId_idx" ON "ConsumerAddress" ("consumerAccountId");
+-- Create "ConsumerMarket" table
+CREATE TABLE "ConsumerMarket" (
+  "id" text NOT NULL,
+  "consumerAccountId" text NOT NULL,
+  "cityId" text NOT NULL,
+  "isDefault" boolean NOT NULL DEFAULT false,
+  "defaultAddressId" text NULL,
+  "lastSelectedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "ConsumerMarket_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "ConsumerMarket_consumerAccountId_fkey" FOREIGN KEY ("consumerAccountId") REFERENCES "ConsumerAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "ConsumerMarket_defaultAddressId_fkey" FOREIGN KEY ("defaultAddressId") REFERENCES "ConsumerAddress" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+);
+-- Create index "ConsumerMarket_cityId_idx" to table: "ConsumerMarket"
+CREATE INDEX "ConsumerMarket_cityId_idx" ON "ConsumerMarket" ("cityId");
+-- Create index "ConsumerMarket_consumerAccountId_cityId_key" to table: "ConsumerMarket"
+CREATE UNIQUE INDEX "ConsumerMarket_consumerAccountId_cityId_key" ON "ConsumerMarket" ("consumerAccountId", "cityId");
+-- Create index "ConsumerMarket_defaultAddressId_idx" to table: "ConsumerMarket"
+CREATE INDEX "ConsumerMarket_defaultAddressId_idx" ON "ConsumerMarket" ("defaultAddressId");
+-- Create index "ConsumerMarket_one_default_per_customer" to table: "ConsumerMarket"
+CREATE UNIQUE INDEX "ConsumerMarket_one_default_per_customer" ON "ConsumerMarket" ("consumerAccountId") WHERE "isDefault";
+-- Create "PaymentProvider" table
+CREATE TABLE "PaymentProvider" (
+  "id" text NOT NULL,
+  "code" text NOT NULL,
+  "name" text NOT NULL,
+  "status" "FinanceReferenceStatus" NOT NULL DEFAULT 'ACTIVE',
+  "capabilities" "PaymentProviderCapability"[] NULL,
+  "methodTypes" "PaymentMethodType"[] NULL,
+  "supportedCurrencies" text[] NULL,
+  "description" text NULL,
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id")
+);
+-- Create index "PaymentProvider_code_key" to table: "PaymentProvider"
+CREATE UNIQUE INDEX "PaymentProvider_code_key" ON "PaymentProvider" ("code");
+-- Create index "PaymentProvider_status_idx" to table: "PaymentProvider"
+CREATE INDEX "PaymentProvider_status_idx" ON "PaymentProvider" ("status");
+-- Create "CountryProviderAccount" table
+CREATE TABLE "CountryProviderAccount" (
+  "id" text NOT NULL,
+  "countryId" text NOT NULL,
+  "paymentProviderId" text NOT NULL,
+  "environment" "PaymentEnvironment" NOT NULL,
+  "secretAlias" text NOT NULL,
+  "enabledCapabilities" "PaymentProviderCapability"[] NULL,
+  "accountLabel" text NULL,
+  "externalAccountId" text NULL,
+  "status" "CountryProviderAccountStatus" NOT NULL DEFAULT 'DRAFT',
+  "activatedAt" timestamp(3) NULL,
+  "activatedByAdminId" text NULL,
+  "suspendedAt" timestamp(3) NULL,
+  "suspendedByAdminId" text NULL,
+  "suspensionReason" text NULL,
+  "disabledAt" timestamp(3) NULL,
+  "disabledByAdminId" text NULL,
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "CountryProviderAccount_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "CountryProviderAccount_paymentProviderId_fkey" FOREIGN KEY ("paymentProviderId") REFERENCES "PaymentProvider" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create index "CountryProviderAccount_countryId_status_idx" to table: "CountryProviderAccount"
+CREATE INDEX "CountryProviderAccount_countryId_status_idx" ON "CountryProviderAccount" ("countryId", "status");
+-- Create index "CountryProviderAccount_id_countryId_key" to table: "CountryProviderAccount"
+CREATE UNIQUE INDEX "CountryProviderAccount_id_countryId_key" ON "CountryProviderAccount" ("id", "countryId");
+-- Create index "CountryProviderAccount_paymentProviderId_idx" to table: "CountryProviderAccount"
+CREATE INDEX "CountryProviderAccount_paymentProviderId_idx" ON "CountryProviderAccount" ("paymentProviderId");
+-- Create index "CountryProviderAccount_status_idx" to table: "CountryProviderAccount"
+CREATE INDEX "CountryProviderAccount_status_idx" ON "CountryProviderAccount" ("status");
+-- Create "CountryFinancialConfig" table
+CREATE TABLE "CountryFinancialConfig" (
+  "id" text NOT NULL,
+  "countryId" text NOT NULL,
+  "currencyCode" text NULL,
+  "collectionsEnabled" boolean NOT NULL DEFAULT false,
+  "payoutsEnabled" boolean NOT NULL DEFAULT false,
+  "status" "CountryFinancialConfigStatus" NOT NULL DEFAULT 'DRAFT',
+  "activatedAt" timestamp(3) NULL,
+  "activatedByAdminId" text NULL,
+  "suspendedAt" timestamp(3) NULL,
+  "suspendedByAdminId" text NULL,
+  "suspensionReason" text NULL,
+  "disabledAt" timestamp(3) NULL,
+  "disabledByAdminId" text NULL,
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "bankVerificationProviderAccountId" text NULL,
+  "bankVerificationMode" "BankVerificationMode" NOT NULL DEFAULT 'PROVIDER',
+  PRIMARY KEY ("id"),
+  CONSTRAINT "CountryFinancialConfig_bankVerification_fkey" FOREIGN KEY ("bankVerificationProviderAccountId", "countryId") REFERENCES "CountryProviderAccount" ("id", "countryId") ON UPDATE NO ACTION ON DELETE NO ACTION,
+  CONSTRAINT "CountryFinancialConfig_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "CountryFinancialConfig_currencyCode_fkey" FOREIGN KEY ("currencyCode") REFERENCES "Currency" ("code") ON UPDATE CASCADE ON DELETE SET NULL
+);
+-- Create index "CountryFinancialConfig_bankVerificationProviderAccountId_idx" to table: "CountryFinancialConfig"
+CREATE INDEX "CountryFinancialConfig_bankVerificationProviderAccountId_idx" ON "CountryFinancialConfig" ("bankVerificationProviderAccountId");
+-- Create index "CountryFinancialConfig_countryId_key" to table: "CountryFinancialConfig"
+CREATE UNIQUE INDEX "CountryFinancialConfig_countryId_key" ON "CountryFinancialConfig" ("countryId");
+-- Create index "CountryFinancialConfig_currencyCode_idx" to table: "CountryFinancialConfig"
+CREATE INDEX "CountryFinancialConfig_currencyCode_idx" ON "CountryFinancialConfig" ("currencyCode");
+-- Create index "CountryFinancialConfig_status_idx" to table: "CountryFinancialConfig"
+CREATE INDEX "CountryFinancialConfig_status_idx" ON "CountryFinancialConfig" ("status");
+-- Create "PaymentMethod" table
+CREATE TABLE "PaymentMethod" (
+  "id" text NOT NULL,
+  "code" text NOT NULL,
+  "name" text NOT NULL,
+  "type" "PaymentMethodType" NOT NULL,
+  "direction" "PaymentDirection"[] NULL,
+  "logoUrl" text NULL,
+  "description" text NULL,
+  "createdByAdminId" text NULL,
+  "isActive" boolean NOT NULL DEFAULT true,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id")
+);
+-- Create index "PaymentMethod_code_key" to table: "PaymentMethod"
+CREATE UNIQUE INDEX "PaymentMethod_code_key" ON "PaymentMethod" ("code");
+-- Create "CountryPaymentMethod" table
+CREATE TABLE "CountryPaymentMethod" (
+  "id" text NOT NULL,
+  "countryId" text NOT NULL,
+  "paymentMethodId" text NOT NULL,
+  "direction" "PaymentDirection" NOT NULL,
+  "status" "CountryPaymentMethodStatus" NOT NULL DEFAULT 'ACTIVE',
+  "ourAccountDetails" jsonb NULL,
+  "verificationProvider" text NULL,
+  "verificationConfig" jsonb NULL,
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "displayOrder" integer NOT NULL DEFAULT 0,
+  "countryProviderAccountId" text NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "CountryPaymentMethod_countryProviderAccountId_countryId_fkey" FOREIGN KEY ("countryProviderAccountId", "countryId") REFERENCES "CountryProviderAccount" ("id", "countryId") ON UPDATE NO ACTION ON DELETE NO ACTION,
+  CONSTRAINT "CountryPaymentMethod_paymentMethodId_fkey" FOREIGN KEY ("paymentMethodId") REFERENCES "PaymentMethod" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create index "CountryPaymentMethod_countryId_idx" to table: "CountryPaymentMethod"
+CREATE INDEX "CountryPaymentMethod_countryId_idx" ON "CountryPaymentMethod" ("countryId");
+-- Create index "CountryPaymentMethod_countryId_paymentMethodId_direction_key" to table: "CountryPaymentMethod"
+CREATE UNIQUE INDEX "CountryPaymentMethod_countryId_paymentMethodId_direction_key" ON "CountryPaymentMethod" ("countryId", "paymentMethodId", "direction");
+-- Create index "CountryPaymentMethod_countryProviderAccountId_idx" to table: "CountryPaymentMethod"
+CREATE INDEX "CountryPaymentMethod_countryProviderAccountId_idx" ON "CountryPaymentMethod" ("countryProviderAccountId");
+-- Create index "CountryPaymentMethod_paymentMethodId_idx" to table: "CountryPaymentMethod"
+CREATE INDEX "CountryPaymentMethod_paymentMethodId_idx" ON "CountryPaymentMethod" ("paymentMethodId");
+-- Create index "CountryPaymentMethod_status_idx" to table: "CountryPaymentMethod"
+CREATE INDEX "CountryPaymentMethod_status_idx" ON "CountryPaymentMethod" ("status");
+-- Create "CountryTaxConfig" table
+CREATE TABLE "CountryTaxConfig" (
+  "id" text NOT NULL,
+  "countryId" text NOT NULL,
+  "pricesIncludeTax" boolean NOT NULL DEFAULT true,
+  "taxRemittedBy" "TaxRemitter" NOT NULL DEFAULT 'MERCHANT',
+  "taxName" text NULL,
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "CountryTaxConfig_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "CountryTaxConfig_countryId_key" to table: "CountryTaxConfig"
+CREATE UNIQUE INDEX "CountryTaxConfig_countryId_key" ON "CountryTaxConfig" ("countryId");
+-- Create "TaxCategory" table
+CREATE TABLE "TaxCategory" (
+  "id" text NOT NULL,
+  "code" text NOT NULL,
+  "slug" text NOT NULL,
+  "name" text NOT NULL,
+  "description" text NULL,
+  "status" "TaxonomyStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdByAdminId" text NULL,
+  "deletedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id")
+);
+-- Create index "TaxCategory_code_key" to table: "TaxCategory"
+CREATE UNIQUE INDEX "TaxCategory_code_key" ON "TaxCategory" ("code");
+-- Create index "TaxCategory_deletedAt_idx" to table: "TaxCategory"
+CREATE INDEX "TaxCategory_deletedAt_idx" ON "TaxCategory" ("deletedAt");
+-- Create index "TaxCategory_slug_key" to table: "TaxCategory"
+CREATE UNIQUE INDEX "TaxCategory_slug_key" ON "TaxCategory" ("slug");
+-- Create index "TaxCategory_status_idx" to table: "TaxCategory"
+CREATE INDEX "TaxCategory_status_idx" ON "TaxCategory" ("status");
+-- Create "CountryTaxRate" table
+CREATE TABLE "CountryTaxRate" (
+  "id" text NOT NULL,
+  "countryId" text NOT NULL,
+  "taxCategoryId" text NOT NULL,
+  "rateBps" integer NOT NULL,
+  "isStandard" boolean NOT NULL DEFAULT false,
+  "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "CountryTaxRate_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "CountryTaxRate_taxCategoryId_fkey" FOREIGN KEY ("taxCategoryId") REFERENCES "TaxCategory" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create index "CountryTaxRate_countryId_idx" to table: "CountryTaxRate"
+CREATE INDEX "CountryTaxRate_countryId_idx" ON "CountryTaxRate" ("countryId");
+-- Create index "CountryTaxRate_countryId_taxCategoryId_key" to table: "CountryTaxRate"
+CREATE UNIQUE INDEX "CountryTaxRate_countryId_taxCategoryId_key" ON "CountryTaxRate" ("countryId", "taxCategoryId");
+-- Create index "CountryTaxRate_one_standard_per_country" to table: "CountryTaxRate"
+CREATE UNIQUE INDEX "CountryTaxRate_one_standard_per_country" ON "CountryTaxRate" ("countryId") WHERE (("isStandard" = true) AND (status = 'ACTIVE'::"GeoStatus"));
+-- Create index "CountryTaxRate_status_idx" to table: "CountryTaxRate"
+CREATE INDEX "CountryTaxRate_status_idx" ON "CountryTaxRate" ("status");
+-- Create index "CountryTaxRate_taxCategoryId_idx" to table: "CountryTaxRate"
+CREATE INDEX "CountryTaxRate_taxCategoryId_idx" ON "CountryTaxRate" ("taxCategoryId");
+-- Create "Cuisine" table
+CREATE TABLE "Cuisine" (
+  "id" text NOT NULL,
+  "code" text NOT NULL,
+  "name" text NOT NULL,
+  "description" text NULL,
+  "status" "TaxonomyStatus" NOT NULL DEFAULT 'ACTIVE',
+  "deletedAt" timestamp(3) NULL,
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "slug" text NOT NULL,
+  "imageKey" text NULL,
+  "originalImageKey" text NULL,
+  "imageWidth" integer NULL,
+  "imageHeight" integer NULL,
+  "imageBlurDataUrl" text NULL,
+  "imageAlt" text NULL,
+  PRIMARY KEY ("id")
+);
+-- Create index "Cuisine_code_key" to table: "Cuisine"
+CREATE UNIQUE INDEX "Cuisine_code_key" ON "Cuisine" ("code");
+-- Create index "Cuisine_deletedAt_idx" to table: "Cuisine"
+CREATE INDEX "Cuisine_deletedAt_idx" ON "Cuisine" ("deletedAt");
+-- Create index "Cuisine_slug_key" to table: "Cuisine"
+CREATE UNIQUE INDEX "Cuisine_slug_key" ON "Cuisine" ("slug");
+-- Create index "Cuisine_status_idx" to table: "Cuisine"
+CREATE INDEX "Cuisine_status_idx" ON "Cuisine" ("status");
+-- Create "CuisineCountry" table
+CREATE TABLE "CuisineCountry" (
+  "id" text NOT NULL,
+  "countryId" text NOT NULL,
+  "cuisineId" text NOT NULL,
+  "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "CuisineCountry_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "CuisineCountry_cuisineId_fkey" FOREIGN KEY ("cuisineId") REFERENCES "Cuisine" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create index "CuisineCountry_countryId_cuisineId_key" to table: "CuisineCountry"
+CREATE UNIQUE INDEX "CuisineCountry_countryId_cuisineId_key" ON "CuisineCountry" ("countryId", "cuisineId");
+-- Create index "CuisineCountry_countryId_idx" to table: "CuisineCountry"
+CREATE INDEX "CuisineCountry_countryId_idx" ON "CuisineCountry" ("countryId");
+-- Create index "CuisineCountry_cuisineId_idx" to table: "CuisineCountry"
+CREATE INDEX "CuisineCountry_cuisineId_idx" ON "CuisineCountry" ("cuisineId");
+-- Create index "CuisineCountry_status_idx" to table: "CuisineCountry"
+CREATE INDEX "CuisineCountry_status_idx" ON "CuisineCountry" ("status");
+-- Create "DeliveryZone" table
+CREATE TABLE "DeliveryZone" (
+  "id" text NOT NULL,
+  "cityId" text NOT NULL,
+  "name" text NOT NULL,
+  "boundaries" jsonb NOT NULL,
+  "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
+  "maxCourierCount" integer NULL,
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "DeliveryZone_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "DeliveryZone_cityId_idx" to table: "DeliveryZone"
+CREATE INDEX "DeliveryZone_cityId_idx" ON "DeliveryZone" ("cityId");
+-- Create index "DeliveryZone_cityId_name_key" to table: "DeliveryZone"
+CREATE UNIQUE INDEX "DeliveryZone_cityId_name_key" ON "DeliveryZone" ("cityId", "name");
+-- Create index "DeliveryZone_status_idx" to table: "DeliveryZone"
+CREATE INDEX "DeliveryZone_status_idx" ON "DeliveryZone" ("status");
+-- Create "DietaryTag" table
+CREATE TABLE "DietaryTag" (
+  "id" text NOT NULL,
+  "code" text NOT NULL,
+  "slug" text NOT NULL,
+  "name" text NOT NULL,
+  "description" text NULL,
+  "status" "TaxonomyStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdByAdminId" text NULL,
+  "deletedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id")
+);
+-- Create index "DietaryTag_code_key" to table: "DietaryTag"
+CREATE UNIQUE INDEX "DietaryTag_code_key" ON "DietaryTag" ("code");
+-- Create index "DietaryTag_deletedAt_idx" to table: "DietaryTag"
+CREATE INDEX "DietaryTag_deletedAt_idx" ON "DietaryTag" ("deletedAt");
+-- Create index "DietaryTag_slug_key" to table: "DietaryTag"
+CREATE UNIQUE INDEX "DietaryTag_slug_key" ON "DietaryTag" ("slug");
+-- Create index "DietaryTag_status_idx" to table: "DietaryTag"
+CREATE INDEX "DietaryTag_status_idx" ON "DietaryTag" ("status");
+-- Create "DietaryTagCountry" table
+CREATE TABLE "DietaryTagCountry" (
+  "id" text NOT NULL,
+  "countryId" text NOT NULL,
+  "dietaryTagId" text NOT NULL,
+  "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "DietaryTagCountry_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "DietaryTagCountry_dietaryTagId_fkey" FOREIGN KEY ("dietaryTagId") REFERENCES "DietaryTag" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create index "DietaryTagCountry_countryId_dietaryTagId_key" to table: "DietaryTagCountry"
+CREATE UNIQUE INDEX "DietaryTagCountry_countryId_dietaryTagId_key" ON "DietaryTagCountry" ("countryId", "dietaryTagId");
+-- Create index "DietaryTagCountry_countryId_idx" to table: "DietaryTagCountry"
+CREATE INDEX "DietaryTagCountry_countryId_idx" ON "DietaryTagCountry" ("countryId");
+-- Create index "DietaryTagCountry_dietaryTagId_idx" to table: "DietaryTagCountry"
+CREATE INDEX "DietaryTagCountry_dietaryTagId_idx" ON "DietaryTagCountry" ("dietaryTagId");
+-- Create index "DietaryTagCountry_status_idx" to table: "DietaryTagCountry"
+CREATE INDEX "DietaryTagCountry_status_idx" ON "DietaryTagCountry" ("status");
+-- Create "MerchantType" table
+CREATE TABLE "MerchantType" (
+  "id" text NOT NULL,
+  "name" text NOT NULL,
+  "description" text NULL,
+  "status" "MerchantTypeStatus" NOT NULL DEFAULT 'ACTIVE',
+  "deletedAt" timestamp(3) NULL,
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "slug" text NOT NULL,
+  PRIMARY KEY ("id")
+);
+-- Create index "MerchantType_name_key" to table: "MerchantType"
+CREATE UNIQUE INDEX "MerchantType_name_key" ON "MerchantType" ("name");
+-- Create index "MerchantType_slug_key" to table: "MerchantType"
+CREATE UNIQUE INDEX "MerchantType_slug_key" ON "MerchantType" ("slug");
+-- Create index "MerchantType_status_idx" to table: "MerchantType"
+CREATE INDEX "MerchantType_status_idx" ON "MerchantType" ("status");
+-- Create "MerchantUser" table
+CREATE TABLE "MerchantUser" (
+  "id" text NOT NULL,
+  "externalAuthId" text NOT NULL,
+  "email" text NOT NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "isActive" boolean NOT NULL DEFAULT true,
+  "isDeleted" boolean NOT NULL DEFAULT false,
+  "updatedAt" timestamp(3) NOT NULL,
+  "banReason" text NULL,
+  "bannedAt" timestamp(3) NULL,
+  "isBanned" boolean NOT NULL DEFAULT false,
+  PRIMARY KEY ("id")
+);
+-- Create index "MerchantUser_email_idx" to table: "MerchantUser"
+CREATE INDEX "MerchantUser_email_idx" ON "MerchantUser" ("email");
+-- Create index "MerchantUser_email_key" to table: "MerchantUser"
+CREATE UNIQUE INDEX "MerchantUser_email_key" ON "MerchantUser" ("email");
+-- Create index "MerchantUser_externalAuthId_idx" to table: "MerchantUser"
+CREATE INDEX "MerchantUser_externalAuthId_idx" ON "MerchantUser" ("externalAuthId");
+-- Create index "MerchantUser_externalAuthId_key" to table: "MerchantUser"
+CREATE UNIQUE INDEX "MerchantUser_externalAuthId_key" ON "MerchantUser" ("externalAuthId");
+-- Create "MerchantApplication" table
+CREATE TABLE "MerchantApplication" (
+  "id" text NOT NULL,
+  "userId" text NULL,
+  "countryId" text NOT NULL,
+  "merchantTypeId" text NOT NULL,
+  "otherMerchantType" text NULL,
+  "legalBusinessName" text NULL,
+  "registrationNumber" text NULL,
+  "taxId" text NULL,
+  "businessEmail" text NULL,
+  "businessPhone" text NULL,
+  "ownerFirstName" text NULL,
+  "ownerLastName" text NULL,
+  "ownerPhone" text NULL,
+  "ownerEmail" text NULL,
+  "businessAddress" text NULL,
+  "addressLine2" text NULL,
+  "postalCode" text NULL,
+  "status" "MerchantApplicationStatus" NOT NULL DEFAULT 'DRAFT',
+  "submittedAt" timestamp(3) NULL,
+  "reviewedAt" timestamp(3) NULL,
+  "approvedAt" timestamp(3) NULL,
+  "revisionCount" integer NOT NULL DEFAULT 0,
+  "rejectionReason" text NULL,
+  "revisionNotes" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "reasonCode" text NULL,
+  "assignedReviewerId" text NULL,
+  "assignedAt" timestamp(3) NULL,
+  "reviewedById" text NULL,
+  "escalatedAt" timestamp(3) NULL,
+  "escalatedByAdminId" text NULL,
+  "escalationReason" text NULL,
+  "termsVersion" text NULL,
+  "termsAcceptedAt" timestamp(3) NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MerchantApplication_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantApplication_merchantTypeId_fkey" FOREIGN KEY ("merchantTypeId") REFERENCES "MerchantType" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantApplication_userId_fkey" FOREIGN KEY ("userId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+);
+-- Create index "MerchantApplication_assignedReviewerId_status_idx" to table: "MerchantApplication"
+CREATE INDEX "MerchantApplication_assignedReviewerId_status_idx" ON "MerchantApplication" ("assignedReviewerId", "status");
+-- Create index "MerchantApplication_countryId_idx" to table: "MerchantApplication"
+CREATE INDEX "MerchantApplication_countryId_idx" ON "MerchantApplication" ("countryId");
+-- Create index "MerchantApplication_status_idx" to table: "MerchantApplication"
+CREATE INDEX "MerchantApplication_status_idx" ON "MerchantApplication" ("status");
+-- Create index "MerchantApplication_userId_key" to table: "MerchantApplication"
+CREATE UNIQUE INDEX "MerchantApplication_userId_key" ON "MerchantApplication" ("userId");
+-- Create "MerchantAccount" table
+CREATE TABLE "MerchantAccount" (
+  "id" text NOT NULL,
+  "userId" text NULL,
+  "merchantTypeId" text NOT NULL,
+  "otherMerchantType" text NULL,
+  "status" "MerchantStatus" NOT NULL DEFAULT 'ACTIVE',
+  "applicationId" text NOT NULL,
+  "countryId" text NOT NULL,
+  "legalBusinessName" text NOT NULL,
+  "businessEmail" text NOT NULL,
+  "businessPhone" text NOT NULL,
+  "companyRegNumber" text NULL,
+  "taxRegistrationNumber" text NULL,
+  "taxIdType" text NULL,
+  "ownerFirstName" text NOT NULL,
+  "ownerLastName" text NOT NULL,
+  "ownerPhone" text NULL,
+  "ownerEmail" text NULL,
+  "businessAddress" text NOT NULL,
+  "addressLine2" text NULL,
+  "postalCode" text NULL,
+  "addressVerified" boolean NOT NULL DEFAULT false,
+  "suspensionReason" text NULL,
+  "deactivatedAt" timestamp(3) NULL,
+  "deletedAt" timestamp(3) NULL,
+  "suspendedAt" timestamp(3) NULL,
+  "suspensionUntil" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "nextPayoutDate" timestamp(3) NULL,
+  "payoutSchedule" "PayoutSchedule" NOT NULL DEFAULT 'BIWEEKLY',
+  "payoutHoldPlacedAt" timestamp(3) NULL,
+  "payoutHoldPlacedBy" text NULL,
+  "payoutHoldReason" text NULL,
+  "payoutHoldStatus" "PayoutHoldStatus" NOT NULL DEFAULT 'NONE',
+  "commissionRateBps" integer NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MerchantAccount_applicationId_fkey" FOREIGN KEY ("applicationId") REFERENCES "MerchantApplication" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantAccount_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantAccount_merchantTypeId_fkey" FOREIGN KEY ("merchantTypeId") REFERENCES "MerchantType" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantAccount_userId_fkey" FOREIGN KEY ("userId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+);
+-- Create index "MerchantAccount_applicationId_key" to table: "MerchantAccount"
+CREATE UNIQUE INDEX "MerchantAccount_applicationId_key" ON "MerchantAccount" ("applicationId");
+-- Create index "MerchantAccount_businessEmail_idx" to table: "MerchantAccount"
+CREATE INDEX "MerchantAccount_businessEmail_idx" ON "MerchantAccount" ("businessEmail");
+-- Create index "MerchantAccount_businessEmail_key" to table: "MerchantAccount"
+CREATE UNIQUE INDEX "MerchantAccount_businessEmail_key" ON "MerchantAccount" ("businessEmail");
+-- Create index "MerchantAccount_businessPhone_countryId_key" to table: "MerchantAccount"
+CREATE UNIQUE INDEX "MerchantAccount_businessPhone_countryId_key" ON "MerchantAccount" ("businessPhone", "countryId");
+-- Create index "MerchantAccount_companyRegNumber_countryId_key" to table: "MerchantAccount"
+CREATE UNIQUE INDEX "MerchantAccount_companyRegNumber_countryId_key" ON "MerchantAccount" ("companyRegNumber", "countryId");
+-- Create index "MerchantAccount_countryId_idx" to table: "MerchantAccount"
+CREATE INDEX "MerchantAccount_countryId_idx" ON "MerchantAccount" ("countryId");
+-- Create index "MerchantAccount_countryId_status_idx" to table: "MerchantAccount"
+CREATE INDEX "MerchantAccount_countryId_status_idx" ON "MerchantAccount" ("countryId", "status");
+-- Create index "MerchantAccount_createdAt_idx" to table: "MerchantAccount"
+CREATE INDEX "MerchantAccount_createdAt_idx" ON "MerchantAccount" ("createdAt");
+-- Create index "MerchantAccount_deletedAt_idx" to table: "MerchantAccount"
+CREATE INDEX "MerchantAccount_deletedAt_idx" ON "MerchantAccount" ("deletedAt");
+-- Create index "MerchantAccount_status_idx" to table: "MerchantAccount"
+CREATE INDEX "MerchantAccount_status_idx" ON "MerchantAccount" ("status");
+-- Create index "MerchantAccount_taxRegistrationNumber_countryId_key" to table: "MerchantAccount"
+CREATE UNIQUE INDEX "MerchantAccount_taxRegistrationNumber_countryId_key" ON "MerchantAccount" ("taxRegistrationNumber", "countryId");
+-- Create index "MerchantAccount_userId_idx" to table: "MerchantAccount"
+CREATE INDEX "MerchantAccount_userId_idx" ON "MerchantAccount" ("userId");
+-- Create index "MerchantAccount_userId_key" to table: "MerchantAccount"
+CREATE UNIQUE INDEX "MerchantAccount_userId_key" ON "MerchantAccount" ("userId");
+-- Create "Discount" table
+CREATE TABLE "Discount" (
+  "id" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "name" text NOT NULL,
+  "description" text NULL,
+  "type" "DiscountType" NOT NULL,
+  "fundingSource" "DiscountFunding" NOT NULL DEFAULT 'MERCHANT',
+  "percentBps" integer NULL,
+  "amountMinor" integer NULL,
+  "minSubtotalMinor" integer NULL,
+  "appliesToAllOutlets" boolean NOT NULL DEFAULT true,
+  "appliesToAllItems" boolean NOT NULL DEFAULT true,
+  "startsAt" timestamp(3) NOT NULL,
+  "endsAt" timestamp(3) NULL,
+  "daysOfWeek" "DayOfWeek"[] NULL,
+  "startTime" text NULL,
+  "endTime" text NULL,
+  "budgetMinor" integer NULL,
+  "spentMinor" integer NOT NULL DEFAULT 0,
+  "maxRedemptions" integer NULL,
+  "redemptionCount" integer NOT NULL DEFAULT 0,
+  "maxPerCustomer" integer NULL,
+  "isPaused" boolean NOT NULL DEFAULT false,
+  "suspendedAt" timestamp(3) NULL,
+  "suspendedByAdminId" text NULL,
+  "suspensionReason" text NULL,
+  "deletedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "Discount_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "Discount_deletedAt_idx" to table: "Discount"
+CREATE INDEX "Discount_deletedAt_idx" ON "Discount" ("deletedAt");
+-- Create index "Discount_endsAt_idx" to table: "Discount"
+CREATE INDEX "Discount_endsAt_idx" ON "Discount" ("endsAt");
+-- Create index "Discount_merchantId_idx" to table: "Discount"
+CREATE INDEX "Discount_merchantId_idx" ON "Discount" ("merchantId");
+-- Create index "Discount_merchantId_name_key" to table: "Discount"
+CREATE UNIQUE INDEX "Discount_merchantId_name_key" ON "Discount" ("merchantId", "name");
+-- Create index "Discount_startsAt_idx" to table: "Discount"
+CREATE INDEX "Discount_startsAt_idx" ON "Discount" ("startsAt");
+-- Create "MenuSection" table
+CREATE TABLE "MenuSection" (
+  "id" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "name" text NOT NULL,
+  "position" integer NOT NULL DEFAULT 0,
+  "status" "TaxonomyStatus" NOT NULL DEFAULT 'ACTIVE',
+  "deletedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MenuSection_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MenuSection_deletedAt_idx" to table: "MenuSection"
+CREATE INDEX "MenuSection_deletedAt_idx" ON "MenuSection" ("deletedAt");
+-- Create index "MenuSection_merchantId_idx" to table: "MenuSection"
+CREATE INDEX "MenuSection_merchantId_idx" ON "MenuSection" ("merchantId");
+-- Create index "MenuSection_merchantId_name_live_key" to table: "MenuSection"
+CREATE UNIQUE INDEX "MenuSection_merchantId_name_live_key" ON "MenuSection" ("merchantId", "name") WHERE ("deletedAt" IS NULL);
+-- Create "MenuItem" table
+CREATE TABLE "MenuItem" (
+  "id" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "sectionId" text NULL,
+  "name" text NOT NULL,
+  "description" text NULL,
+  "basePriceMinor" integer NOT NULL,
+  "portionSize" text NULL,
+  "isArchived" boolean NOT NULL DEFAULT false,
+  "reviewStatus" "ProfileReviewStatus" NOT NULL DEFAULT 'AUTO_APPROVED',
+  "flagReasons" text[] NULL,
+  "flaggedAt" timestamp(3) NULL,
+  "reviewedAt" timestamp(3) NULL,
+  "reviewedByAdminId" text NULL,
+  "rejectionReason" text NULL,
+  "adminStatus" "MealStatus" NOT NULL DEFAULT 'ACTIVE',
+  "adminSuspendedAt" timestamp(3) NULL,
+  "adminBannedAt" timestamp(3) NULL,
+  "deletedAt" timestamp(3) NULL,
+  "merchantUpdatedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "taxCategoryId" text NULL,
+  "position" integer NOT NULL DEFAULT 0,
+  "prepTimeMinutes" integer NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MenuItem_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MenuItem_sectionId_fkey" FOREIGN KEY ("sectionId") REFERENCES "MenuSection" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "MenuItem_taxCategoryId_fkey" FOREIGN KEY ("taxCategoryId") REFERENCES "TaxCategory" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create index "MenuItem_adminStatus_idx" to table: "MenuItem"
+CREATE INDEX "MenuItem_adminStatus_idx" ON "MenuItem" ("adminStatus");
+-- Create index "MenuItem_createdAt_idx" to table: "MenuItem"
+CREATE INDEX "MenuItem_createdAt_idx" ON "MenuItem" ("createdAt");
+-- Create index "MenuItem_deletedAt_idx" to table: "MenuItem"
+CREATE INDEX "MenuItem_deletedAt_idx" ON "MenuItem" ("deletedAt");
+-- Create index "MenuItem_merchantId_idx" to table: "MenuItem"
+CREATE INDEX "MenuItem_merchantId_idx" ON "MenuItem" ("merchantId");
+-- Create index "MenuItem_merchantId_name_live_key" to table: "MenuItem"
+CREATE UNIQUE INDEX "MenuItem_merchantId_name_live_key" ON "MenuItem" ("merchantId", "name") WHERE ("deletedAt" IS NULL);
+-- Create index "MenuItem_reviewStatus_idx" to table: "MenuItem"
+CREATE INDEX "MenuItem_reviewStatus_idx" ON "MenuItem" ("reviewStatus");
+-- Create index "MenuItem_sectionId_idx" to table: "MenuItem"
+CREATE INDEX "MenuItem_sectionId_idx" ON "MenuItem" ("sectionId");
+-- Create index "MenuItem_sectionId_position_idx" to table: "MenuItem"
+CREATE INDEX "MenuItem_sectionId_position_idx" ON "MenuItem" ("sectionId", "position");
+-- Create index "MenuItem_taxCategoryId_idx" to table: "MenuItem"
+CREATE INDEX "MenuItem_taxCategoryId_idx" ON "MenuItem" ("taxCategoryId");
+-- Create "DiscountMenuItem" table
+CREATE TABLE "DiscountMenuItem" (
+  "discountId" text NOT NULL,
+  "menuItemId" text NOT NULL,
+  PRIMARY KEY ("discountId", "menuItemId"),
+  CONSTRAINT "DiscountMenuItem_discountId_fkey" FOREIGN KEY ("discountId") REFERENCES "Discount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "DiscountMenuItem_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "DiscountMenuItem_menuItemId_idx" to table: "DiscountMenuItem"
+CREATE INDEX "DiscountMenuItem_menuItemId_idx" ON "DiscountMenuItem" ("menuItemId");
+-- Create "Zone" table
+CREATE TABLE "Zone" (
+  "id" text NOT NULL,
+  "cityId" text NOT NULL,
+  "name" text NOT NULL,
+  "boundaries" jsonb NOT NULL,
+  "level" "ZoneLevel" NOT NULL DEFAULT 'REGISTRATION_ONLY',
+  "levelChangedAt" timestamp(3) NULL,
+  "levelChangedByAdminId" text NULL,
+  "levelChangeReason" text NULL,
+  "operationalStatus" "ZoneOperationalStatus" NOT NULL DEFAULT 'ACTIVE',
+  "operationalStatusReason" text NULL,
+  "operationalStatusChangedAt" timestamp(3) NULL,
+  "operationalStatusChangedById" text NULL,
+  "pausedUntil" timestamp(3) NULL,
+  "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "publicName" text NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "Zone_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "Zone_cityId_idx" to table: "Zone"
+CREATE INDEX "Zone_cityId_idx" ON "Zone" ("cityId");
+-- Create index "Zone_cityId_name_key" to table: "Zone"
+CREATE UNIQUE INDEX "Zone_cityId_name_key" ON "Zone" ("cityId", "name");
+-- Create index "Zone_level_idx" to table: "Zone"
+CREATE INDEX "Zone_level_idx" ON "Zone" ("level");
+-- Create index "Zone_operationalStatus_idx" to table: "Zone"
+CREATE INDEX "Zone_operationalStatus_idx" ON "Zone" ("operationalStatus");
+-- Create index "Zone_status_idx" to table: "Zone"
+CREATE INDEX "Zone_status_idx" ON "Zone" ("status");
+-- Create "Outlet" table
+CREATE TABLE "Outlet" (
+  "id" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "name" text NOT NULL,
+  "slug" text NULL,
+  "avatar" text NULL,
+  "bio" text NULL,
+  "coverBanner" text NULL,
+  "images" text[] NULL,
+  "cityId" text NOT NULL,
+  "addressLine1" text NOT NULL,
+  "addressLine2" text NULL,
+  "postalCode" text NULL,
+  "neighborhood" text NULL,
+  "latitude" double precision NOT NULL,
+  "longitude" double precision NOT NULL,
+  "deliveryRadius" double precision NULL,
+  "deliveryZones" jsonb NULL,
+  "phone" text NULL,
+  "email" text NULL,
+  "ratings" double precision NOT NULL DEFAULT 0,
+  "totalReviews" integer NOT NULL DEFAULT 0,
+  "isFeatured" boolean NOT NULL DEFAULT false,
+  "adminStatus" "OutletAdminStatus" NOT NULL DEFAULT 'ACTIVE',
+  "adminSuspendedAt" timestamp(3) NULL,
+  "adminSuspendUntil" timestamp(3) NULL,
+  "adminBannedAt" timestamp(3) NULL,
+  "merchantDisabledAt" timestamp(3) NULL,
+  "deletedAt" timestamp(3) NULL,
+  "merchantUpdatedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "reviewStatus" "OutletReviewStatus" NOT NULL DEFAULT 'AUTO_APPROVED',
+  "adminReviewedBy" text NULL,
+  "flagReasons" text[] NULL,
+  "flaggedAt" timestamp(3) NULL,
+  "reviewedAt" timestamp(3) NULL,
+  "isMainOutlet" boolean NOT NULL DEFAULT false,
+  "temporarilyClosedUntil" timestamp(3) NULL,
+  "rejectionReason" text NULL,
+  "adminSuspensionReason" text NULL,
+  "adminBanReason" text NULL,
+  "zoneId" text NULL,
+  "clearanceStatus" "OutletClearanceStatus" NOT NULL DEFAULT 'CLEARED',
+  "clearanceUpdatedAt" timestamp(3) NULL,
+  "deliveryFeeMinor" integer NULL,
+  "minimumOrderMinor" integer NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "Outlet_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "Outlet_zoneId_fkey" FOREIGN KEY ("zoneId") REFERENCES "Zone" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+);
+-- Create index "Outlet_adminStatus_idx" to table: "Outlet"
+CREATE INDEX "Outlet_adminStatus_idx" ON "Outlet" ("adminStatus");
+-- Create index "Outlet_cityId_idx" to table: "Outlet"
+CREATE INDEX "Outlet_cityId_idx" ON "Outlet" ("cityId");
+-- Create index "Outlet_clearanceStatus_idx" to table: "Outlet"
+CREATE INDEX "Outlet_clearanceStatus_idx" ON "Outlet" ("clearanceStatus");
+-- Create index "Outlet_latitude_longitude_idx" to table: "Outlet"
+CREATE INDEX "Outlet_latitude_longitude_idx" ON "Outlet" ("latitude", "longitude");
+-- Create index "Outlet_merchantId_idx" to table: "Outlet"
+CREATE INDEX "Outlet_merchantId_idx" ON "Outlet" ("merchantId");
+-- Create index "Outlet_merchantId_name_key" to table: "Outlet"
+CREATE UNIQUE INDEX "Outlet_merchantId_name_key" ON "Outlet" ("merchantId", "name");
+-- Create index "Outlet_slug_idx" to table: "Outlet"
+CREATE INDEX "Outlet_slug_idx" ON "Outlet" ("slug");
+-- Create index "Outlet_slug_key" to table: "Outlet"
+CREATE UNIQUE INDEX "Outlet_slug_key" ON "Outlet" ("slug");
+-- Create index "Outlet_zoneId_idx" to table: "Outlet"
+CREATE INDEX "Outlet_zoneId_idx" ON "Outlet" ("zoneId");
+-- Create "DiscountOutlet" table
+CREATE TABLE "DiscountOutlet" (
+  "discountId" text NOT NULL,
+  "outletId" text NOT NULL,
+  PRIMARY KEY ("discountId", "outletId"),
+  CONSTRAINT "DiscountOutlet_discountId_fkey" FOREIGN KEY ("discountId") REFERENCES "Discount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "DiscountOutlet_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "DiscountOutlet_outletId_idx" to table: "DiscountOutlet"
+CREATE INDEX "DiscountOutlet_outletId_idx" ON "DiscountOutlet" ("outletId");
+-- Create "DocumentTypeConfig" table
+CREATE TABLE "DocumentTypeConfig" (
+  "id" text NOT NULL,
+  "name" text NOT NULL,
+  "code" text NOT NULL,
+  "description" text NULL,
+  "scope" "DocumentScope" NOT NULL,
+  "isInheritable" boolean NOT NULL DEFAULT false,
+  "countryId" text NOT NULL,
+  "cityId" text NULL,
+  "isRequired" boolean NOT NULL DEFAULT true,
+  "requiresExpiry" boolean NOT NULL DEFAULT true,
+  "expiryWarningDays" integer NOT NULL DEFAULT 30,
+  "instructions" text NULL,
+  "sampleUrl" text NULL,
+  "status" "DocumentTypeStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "deactivatedAt" timestamp(3) NULL,
+  "deactivatedByAdminId" text NULL,
+  "deactivationReason" text NULL,
+  "complianceSeverity" "DocumentComplianceSeverity" NOT NULL DEFAULT 'MEDIUM',
+  "gracePeriodDays" integer NOT NULL DEFAULT 0,
+  "enforcedFrom" timestamp(3) NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "DocumentTypeConfig_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "DocumentTypeConfig_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "DocumentTypeConfig_cityId_idx" to table: "DocumentTypeConfig"
+CREATE INDEX "DocumentTypeConfig_cityId_idx" ON "DocumentTypeConfig" ("cityId");
+-- Create index "DocumentTypeConfig_code_countryId_cityId_key" to table: "DocumentTypeConfig"
+CREATE UNIQUE INDEX "DocumentTypeConfig_code_countryId_cityId_key" ON "DocumentTypeConfig" ("code", "countryId", "cityId");
+-- Create index "DocumentTypeConfig_countryId_idx" to table: "DocumentTypeConfig"
+CREATE INDEX "DocumentTypeConfig_countryId_idx" ON "DocumentTypeConfig" ("countryId");
+-- Create index "DocumentTypeConfig_scope_countryId_cityId_idx" to table: "DocumentTypeConfig"
+CREATE INDEX "DocumentTypeConfig_scope_countryId_cityId_idx" ON "DocumentTypeConfig" ("scope", "countryId", "cityId");
+-- Create "DocumentTypeMerchantType" table
+CREATE TABLE "DocumentTypeMerchantType" (
+  "id" text NOT NULL,
+  "documentTypeId" text NOT NULL,
+  "merchantTypeId" text NOT NULL,
+  "isRequired" boolean NOT NULL DEFAULT true,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "DocumentTypeMerchantType_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "DocumentTypeMerchantType_merchantTypeId_fkey" FOREIGN KEY ("merchantTypeId") REFERENCES "MerchantType" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "DocumentTypeMerchantType_documentTypeId_idx" to table: "DocumentTypeMerchantType"
+CREATE INDEX "DocumentTypeMerchantType_documentTypeId_idx" ON "DocumentTypeMerchantType" ("documentTypeId");
+-- Create index "DocumentTypeMerchantType_documentTypeId_merchantTypeId_key" to table: "DocumentTypeMerchantType"
+CREATE UNIQUE INDEX "DocumentTypeMerchantType_documentTypeId_merchantTypeId_key" ON "DocumentTypeMerchantType" ("documentTypeId", "merchantTypeId");
+-- Create index "DocumentTypeMerchantType_merchantTypeId_idx" to table: "DocumentTypeMerchantType"
+CREATE INDEX "DocumentTypeMerchantType_merchantTypeId_idx" ON "DocumentTypeMerchantType" ("merchantTypeId");
+-- Create "HeroPromotion" table
+CREATE TABLE "HeroPromotion" (
+  "id" text NOT NULL,
+  "scope" "HeroPromotionScope" NOT NULL,
+  "cityId" text NULL,
+  "countryId" text NULL,
+  "eyebrow" text NULL,
+  "headline" text NOT NULL,
+  "subheadline" text NULL,
+  "ctaLabel" text NULL,
+  "ctaHref" text NULL,
+  "imageKey" text NULL,
+  "originalImageKey" text NULL,
+  "imageWidth" integer NULL,
+  "imageHeight" integer NULL,
+  "imageBlurDataUrl" text NULL,
+  "imageAlt" text NULL,
+  "status" "HeroPromotionStatus" NOT NULL DEFAULT 'DRAFT',
+  "priority" integer NOT NULL DEFAULT 0,
+  "startsAt" timestamp(3) NULL,
+  "endsAt" timestamp(3) NULL,
+  "publishedAt" timestamp(3) NULL,
+  "createdByAdminId" text NULL,
+  "updatedByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "deletedAt" timestamp(3) NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "HeroPromotion_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "HeroPromotion_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create index "HeroPromotion_cityId_status_idx" to table: "HeroPromotion"
+CREATE INDEX "HeroPromotion_cityId_status_idx" ON "HeroPromotion" ("cityId", "status");
+-- Create index "HeroPromotion_countryId_status_idx" to table: "HeroPromotion"
+CREATE INDEX "HeroPromotion_countryId_status_idx" ON "HeroPromotion" ("countryId", "status");
+-- Create index "HeroPromotion_deletedAt_idx" to table: "HeroPromotion"
+CREATE INDEX "HeroPromotion_deletedAt_idx" ON "HeroPromotion" ("deletedAt");
+-- Create index "HeroPromotion_status_scope_startsAt_endsAt_idx" to table: "HeroPromotion"
+CREATE INDEX "HeroPromotion_status_scope_startsAt_endsAt_idx" ON "HeroPromotion" ("status", "scope", "startsAt", "endsAt");
+-- Create "MarketSignal" table
+CREATE TABLE "MarketSignal" (
+  "id" text NOT NULL,
+  "type" "MarketSignalType" NOT NULL,
+  "cityId" text NOT NULL,
+  "zoneId" text NULL,
+  "latitude" double precision NOT NULL,
+  "longitude" double precision NOT NULL,
+  "withinCityBoundary" boolean NOT NULL DEFAULT false,
+  "merchantAccountId" text NULL,
+  "contactName" text NULL,
+  "contactEmail" text NULL,
+  "contactPhone" text NULL,
+  "note" text NULL,
+  "source" text NULL,
+  "status" "MarketSignalStatus" NOT NULL DEFAULT 'OPEN',
+  "reviewedByAdminId" text NULL,
+  "reviewedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MarketSignal_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MarketSignal_merchantAccountId_fkey" FOREIGN KEY ("merchantAccountId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "MarketSignal_zoneId_fkey" FOREIGN KEY ("zoneId") REFERENCES "Zone" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+);
+-- Create index "MarketSignal_cityId_type_status_idx" to table: "MarketSignal"
+CREATE INDEX "MarketSignal_cityId_type_status_idx" ON "MarketSignal" ("cityId", "type", "status");
+-- Create index "MarketSignal_status_idx" to table: "MarketSignal"
+CREATE INDEX "MarketSignal_status_idx" ON "MarketSignal" ("status");
+-- Create index "MarketSignal_zoneId_idx" to table: "MarketSignal"
+CREATE INDEX "MarketSignal_zoneId_idx" ON "MarketSignal" ("zoneId");
+-- Create "Meal" table
+CREATE TABLE "Meal" (
+  "id" text NOT NULL,
+  "outletId" text NOT NULL,
+  "adminStatus" "MealStatus" NOT NULL DEFAULT 'ACTIVE',
+  "adminSuspendedAt" timestamp(3) NULL,
+  "adminBannedAt" timestamp(3) NULL,
+  "deletedAt" timestamp(3) NULL,
+  "merchantUpdatedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "menuItemId" text NOT NULL,
+  "priceMinorOverride" integer NULL,
+  "isAvailable" boolean NOT NULL DEFAULT true,
+  "adminHiddenAt" timestamp(3) NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "Meal_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "Meal_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "Meal_adminStatus_idx" to table: "Meal"
+CREATE INDEX "Meal_adminStatus_idx" ON "Meal" ("adminStatus");
+-- Create index "Meal_createdAt_idx" to table: "Meal"
+CREATE INDEX "Meal_createdAt_idx" ON "Meal" ("createdAt");
+-- Create index "Meal_deletedAt_idx" to table: "Meal"
+CREATE INDEX "Meal_deletedAt_idx" ON "Meal" ("deletedAt");
+-- Create index "Meal_id_outletId_key" to table: "Meal"
+CREATE UNIQUE INDEX "Meal_id_outletId_key" ON "Meal" ("id", "outletId");
+-- Create index "Meal_menuItemId_idx" to table: "Meal"
+CREATE INDEX "Meal_menuItemId_idx" ON "Meal" ("menuItemId");
+-- Create index "Meal_outletId_idx" to table: "Meal"
+CREATE INDEX "Meal_outletId_idx" ON "Meal" ("outletId");
+-- Create index "Meal_outletId_menuItemId_key" to table: "Meal"
+CREATE UNIQUE INDEX "Meal_outletId_menuItemId_key" ON "Meal" ("outletId", "menuItemId");
+-- Create "MealEscalation" table
+CREATE TABLE "MealEscalation" (
+  "id" text NOT NULL,
+  "mealId" text NOT NULL,
+  "menuItemId" text NOT NULL,
+  "outletId" text NOT NULL,
+  "cityId" text NOT NULL,
+  "countryId" text NOT NULL,
+  "requestedAction" text NULL,
+  "note" text NOT NULL,
+  "status" "MealEscalationStatus" NOT NULL DEFAULT 'PENDING',
+  "createdById" text NOT NULL,
+  "assignedToId" text NOT NULL,
+  "resolvedById" text NULL,
+  "resolvedAt" timestamp(3) NULL,
+  "resolutionNote" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MealEscalation_assignedToId_fkey" FOREIGN KEY ("assignedToId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MealEscalation_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MealEscalation_mealId_fkey" FOREIGN KEY ("mealId") REFERENCES "Meal" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MealEscalation_resolvedById_fkey" FOREIGN KEY ("resolvedById") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+);
+-- Create index "MealEscalation_assignedToId_status_idx" to table: "MealEscalation"
+CREATE INDEX "MealEscalation_assignedToId_status_idx" ON "MealEscalation" ("assignedToId", "status");
+-- Create index "MealEscalation_cityId_status_idx" to table: "MealEscalation"
+CREATE INDEX "MealEscalation_cityId_status_idx" ON "MealEscalation" ("cityId", "status");
+-- Create index "MealEscalation_countryId_status_idx" to table: "MealEscalation"
+CREATE INDEX "MealEscalation_countryId_status_idx" ON "MealEscalation" ("countryId", "status");
+-- Create index "MealEscalation_mealId_idx" to table: "MealEscalation"
+CREATE INDEX "MealEscalation_mealId_idx" ON "MealEscalation" ("mealId");
+-- Create "MealPlan" table
+CREATE TABLE "MealPlan" (
+  "id" text NOT NULL,
+  "outletId" text NOT NULL,
+  "name" text NOT NULL,
+  "description" text NULL,
+  "images" text[] NULL,
+  "isPublished" boolean NOT NULL DEFAULT false,
+  "isFeatured" boolean NOT NULL DEFAULT false,
+  "adminStatus" "MealStatus" NOT NULL DEFAULT 'ACTIVE',
+  "adminSuspendedAt" timestamp(3) NULL,
+  "adminBannedAt" timestamp(3) NULL,
+  "deletedAt" timestamp(3) NULL,
+  "merchantUpdatedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "endsAt" timestamp(3) NULL,
+  "startsAt" timestamp(3) NULL,
+  "subscriptionWindowEnd" timestamp(3) NULL,
+  "priceMinor" integer NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MealPlan_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MealPlan_adminStatus_idx" to table: "MealPlan"
+CREATE INDEX "MealPlan_adminStatus_idx" ON "MealPlan" ("adminStatus");
+-- Create index "MealPlan_createdAt_idx" to table: "MealPlan"
+CREATE INDEX "MealPlan_createdAt_idx" ON "MealPlan" ("createdAt");
+-- Create index "MealPlan_deletedAt_idx" to table: "MealPlan"
+CREATE INDEX "MealPlan_deletedAt_idx" ON "MealPlan" ("deletedAt");
+-- Create index "MealPlan_outletId_idx" to table: "MealPlan"
+CREATE INDEX "MealPlan_outletId_idx" ON "MealPlan" ("outletId");
+-- Create index "MealPlan_outletId_name_key" to table: "MealPlan"
+CREATE UNIQUE INDEX "MealPlan_outletId_name_key" ON "MealPlan" ("outletId", "name");
+-- Create "MealPlanBatchZone" table
+CREATE TABLE "MealPlanBatchZone" (
+  "id" text NOT NULL,
+  "code" text NOT NULL,
+  "mealPlanId" text NOT NULL,
+  "deliveryZoneId" text NULL,
+  "cityId" text NOT NULL,
+  "boundaries" jsonb NOT NULL,
+  "windowStart" text NOT NULL,
+  "windowEnd" text NOT NULL,
+  "subscriberCount" integer NOT NULL DEFAULT 0,
+  "status" "BatchZoneStatus" NOT NULL DEFAULT 'PENDING',
+  "computedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "assignedAt" timestamp(3) NULL,
+  "completedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MealPlanBatchZone_deliveryZoneId_fkey" FOREIGN KEY ("deliveryZoneId") REFERENCES "DeliveryZone" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "MealPlanBatchZone_mealPlanId_fkey" FOREIGN KEY ("mealPlanId") REFERENCES "MealPlan" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MealPlanBatchZone_cityId_idx" to table: "MealPlanBatchZone"
+CREATE INDEX "MealPlanBatchZone_cityId_idx" ON "MealPlanBatchZone" ("cityId");
+-- Create index "MealPlanBatchZone_code_key" to table: "MealPlanBatchZone"
+CREATE UNIQUE INDEX "MealPlanBatchZone_code_key" ON "MealPlanBatchZone" ("code");
+-- Create index "MealPlanBatchZone_deliveryZoneId_idx" to table: "MealPlanBatchZone"
+CREATE INDEX "MealPlanBatchZone_deliveryZoneId_idx" ON "MealPlanBatchZone" ("deliveryZoneId");
+-- Create index "MealPlanBatchZone_mealPlanId_idx" to table: "MealPlanBatchZone"
+CREATE INDEX "MealPlanBatchZone_mealPlanId_idx" ON "MealPlanBatchZone" ("mealPlanId");
+-- Create index "MealPlanBatchZone_status_idx" to table: "MealPlanBatchZone"
+CREATE INDEX "MealPlanBatchZone_status_idx" ON "MealPlanBatchZone" ("status");
+-- Create "MealPlanMeal" table
+CREATE TABLE "MealPlanMeal" (
+  "mealPlanId" text NOT NULL,
+  "mealId" text NOT NULL,
+  PRIMARY KEY ("mealPlanId", "mealId"),
+  CONSTRAINT "MealPlanMeal_mealId_fkey" FOREIGN KEY ("mealId") REFERENCES "Meal" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MealPlanMeal_mealPlanId_fkey" FOREIGN KEY ("mealPlanId") REFERENCES "MealPlan" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MealPlanMeal_mealId_idx" to table: "MealPlanMeal"
+CREATE INDEX "MealPlanMeal_mealId_idx" ON "MealPlanMeal" ("mealId");
+-- Create "MealPlanSubscription" table
+CREATE TABLE "MealPlanSubscription" (
+  "id" text NOT NULL,
+  "mealPlanId" text NOT NULL,
+  "consumerId" text NOT NULL,
+  "batchZoneId" text NULL,
+  "addressLine1" text NOT NULL,
+  "addressLine2" text NULL,
+  "latitude" double precision NOT NULL,
+  "longitude" double precision NOT NULL,
+  "status" "MealPlanSubscriptionStatus" NOT NULL DEFAULT 'ACTIVE',
+  "subscribedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "cancelledAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MealPlanSubscription_mealPlanId_fkey" FOREIGN KEY ("mealPlanId") REFERENCES "MealPlan" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MealPlanSubscription_batchZoneId_idx" to table: "MealPlanSubscription"
+CREATE INDEX "MealPlanSubscription_batchZoneId_idx" ON "MealPlanSubscription" ("batchZoneId");
+-- Create index "MealPlanSubscription_consumerId_idx" to table: "MealPlanSubscription"
+CREATE INDEX "MealPlanSubscription_consumerId_idx" ON "MealPlanSubscription" ("consumerId");
+-- Create index "MealPlanSubscription_mealPlanId_consumerId_key" to table: "MealPlanSubscription"
+CREATE UNIQUE INDEX "MealPlanSubscription_mealPlanId_consumerId_key" ON "MealPlanSubscription" ("mealPlanId", "consumerId");
+-- Create index "MealPlanSubscription_mealPlanId_idx" to table: "MealPlanSubscription"
+CREATE INDEX "MealPlanSubscription_mealPlanId_idx" ON "MealPlanSubscription" ("mealPlanId");
+-- Create index "MealPlanSubscription_status_idx" to table: "MealPlanSubscription"
+CREATE INDEX "MealPlanSubscription_status_idx" ON "MealPlanSubscription" ("status");
+-- Create "Menu" table
+CREATE TABLE "Menu" (
+  "id" text NOT NULL,
+  "outletId" text NOT NULL,
+  "name" text NOT NULL,
+  "description" text NULL,
+  "imageOriginalKey" text NOT NULL,
+  "imageKey" text NOT NULL,
+  "imageWidth" integer NOT NULL,
+  "imageHeight" integer NOT NULL,
+  "imageBlurDataUrl" text NOT NULL,
+  "merchantUpdatedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "Menu_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "Menu_id_outletId_key" to table: "Menu"
+CREATE UNIQUE INDEX "Menu_id_outletId_key" ON "Menu" ("id", "outletId");
+-- Create index "Menu_imageKey_key" to table: "Menu"
+CREATE UNIQUE INDEX "Menu_imageKey_key" ON "Menu" ("imageKey");
+-- Create index "Menu_imageOriginalKey_key" to table: "Menu"
+CREATE UNIQUE INDEX "Menu_imageOriginalKey_key" ON "Menu" ("imageOriginalKey");
+-- Create index "Menu_outletId_idx" to table: "Menu"
+CREATE INDEX "Menu_outletId_idx" ON "Menu" ("outletId");
+-- Create "MenuItemCuisine" table
+CREATE TABLE "MenuItemCuisine" (
+  "menuItemId" text NOT NULL,
+  "cuisineId" text NOT NULL,
+  PRIMARY KEY ("menuItemId", "cuisineId"),
+  CONSTRAINT "MenuItemCuisine_cuisineId_fkey" FOREIGN KEY ("cuisineId") REFERENCES "Cuisine" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MenuItemCuisine_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MenuItemCuisine_cuisineId_idx" to table: "MenuItemCuisine"
+CREATE INDEX "MenuItemCuisine_cuisineId_idx" ON "MenuItemCuisine" ("cuisineId");
+-- Create "MenuItemDietaryTag" table
+CREATE TABLE "MenuItemDietaryTag" (
+  "menuItemId" text NOT NULL,
+  "dietaryTagId" text NOT NULL,
+  PRIMARY KEY ("menuItemId", "dietaryTagId"),
+  CONSTRAINT "MenuItemDietaryTag_dietaryTagId_fkey" FOREIGN KEY ("dietaryTagId") REFERENCES "DietaryTag" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MenuItemDietaryTag_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MenuItemDietaryTag_dietaryTagId_idx" to table: "MenuItemDietaryTag"
+CREATE INDEX "MenuItemDietaryTag_dietaryTagId_idx" ON "MenuItemDietaryTag" ("dietaryTagId");
+-- Create "MenuItemImage" table
+CREATE TABLE "MenuItemImage" (
+  "id" text NOT NULL,
+  "menuItemId" text NOT NULL,
+  "position" integer NOT NULL,
+  "originalKey" text NOT NULL,
+  "imageKey" text NOT NULL,
+  "width" integer NOT NULL,
+  "height" integer NOT NULL,
+  "blurDataUrl" text NOT NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MenuItemImage_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MenuItemImage_imageKey_key" to table: "MenuItemImage"
+CREATE UNIQUE INDEX "MenuItemImage_imageKey_key" ON "MenuItemImage" ("imageKey");
+-- Create index "MenuItemImage_menuItemId_position_key" to table: "MenuItemImage"
+CREATE UNIQUE INDEX "MenuItemImage_menuItemId_position_key" ON "MenuItemImage" ("menuItemId", "position");
+-- Create index "MenuItemImage_originalKey_key" to table: "MenuItemImage"
+CREATE UNIQUE INDEX "MenuItemImage_originalKey_key" ON "MenuItemImage" ("originalKey");
+-- Create "ModifierGroup" table
+CREATE TABLE "ModifierGroup" (
+  "id" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "name" text NOT NULL,
+  "description" text NULL,
+  "minSelect" integer NOT NULL DEFAULT 0,
+  "maxSelect" integer NOT NULL DEFAULT 1,
+  "reviewStatus" "ProfileReviewStatus" NOT NULL DEFAULT 'AUTO_APPROVED',
+  "flagReasons" text[] NULL,
+  "flaggedAt" timestamp(3) NULL,
+  "reviewedAt" timestamp(3) NULL,
+  "reviewedByAdminId" text NULL,
+  "rejectionReason" text NULL,
+  "deletedAt" timestamp(3) NULL,
+  "merchantUpdatedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "ModifierGroup_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "ModifierGroup_deletedAt_idx" to table: "ModifierGroup"
+CREATE INDEX "ModifierGroup_deletedAt_idx" ON "ModifierGroup" ("deletedAt");
+-- Create index "ModifierGroup_merchantId_idx" to table: "ModifierGroup"
+CREATE INDEX "ModifierGroup_merchantId_idx" ON "ModifierGroup" ("merchantId");
+-- Create index "ModifierGroup_reviewStatus_idx" to table: "ModifierGroup"
+CREATE INDEX "ModifierGroup_reviewStatus_idx" ON "ModifierGroup" ("reviewStatus");
+-- Create "MenuItemModifierGroup" table
+CREATE TABLE "MenuItemModifierGroup" (
+  "menuItemId" text NOT NULL,
+  "groupId" text NOT NULL,
+  "position" integer NOT NULL DEFAULT 0,
+  PRIMARY KEY ("menuItemId", "groupId"),
+  CONSTRAINT "MenuItemModifierGroup_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "ModifierGroup" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MenuItemModifierGroup_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MenuItemModifierGroup_groupId_key" to table: "MenuItemModifierGroup"
+CREATE UNIQUE INDEX "MenuItemModifierGroup_groupId_key" ON "MenuItemModifierGroup" ("groupId");
+-- Create "MenuMeal" table
+CREATE TABLE "MenuMeal" (
+  "menuId" text NOT NULL,
+  "mealId" text NOT NULL,
+  "outletId" text NOT NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("menuId", "mealId"),
+  CONSTRAINT "MenuMeal_mealId_outletId_fkey" FOREIGN KEY ("mealId", "outletId") REFERENCES "Meal" ("id", "outletId") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MenuMeal_menuId_outletId_fkey" FOREIGN KEY ("menuId", "outletId") REFERENCES "Menu" ("id", "outletId") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MenuMeal_mealId_idx" to table: "MenuMeal"
+CREATE INDEX "MenuMeal_mealId_idx" ON "MenuMeal" ("mealId");
+-- Create index "MenuMeal_outletId_idx" to table: "MenuMeal"
+CREATE INDEX "MenuMeal_outletId_idx" ON "MenuMeal" ("outletId");
+-- Create "MerchantAppeal" table
+CREATE TABLE "MerchantAppeal" (
+  "id" text NOT NULL,
+  "applicationId" text NULL,
+  "merchantId" text NULL,
+  "subjectType" "AppealSubjectType" NOT NULL,
+  "reason" text NOT NULL,
+  "status" "AppealStatus" NOT NULL DEFAULT 'OPEN',
+  "assignedReviewerId" text NULL,
+  "assignedAt" timestamp(3) NULL,
+  "resolvedAt" timestamp(3) NULL,
+  "resolvedByAdminId" text NULL,
+  "resolutionNote" text NULL,
+  "createdByAdminId" text NOT NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "escalatedByAdminId" text NULL,
+  "escalatedAt" timestamp(3) NULL,
+  "escalationReason" text NULL,
+  "claimedFromEscalation" boolean NOT NULL DEFAULT false,
+  "staleNotifiedAt" timestamp(3) NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MerchantAppeal_applicationId_fkey" FOREIGN KEY ("applicationId") REFERENCES "MerchantApplication" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MerchantAppeal_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MerchantAppeal_applicationId_idx" to table: "MerchantAppeal"
+CREATE INDEX "MerchantAppeal_applicationId_idx" ON "MerchantAppeal" ("applicationId");
+-- Create index "MerchantAppeal_assignedReviewerId_status_idx" to table: "MerchantAppeal"
+CREATE INDEX "MerchantAppeal_assignedReviewerId_status_idx" ON "MerchantAppeal" ("assignedReviewerId", "status");
+-- Create index "MerchantAppeal_escalatedByAdminId_status_idx" to table: "MerchantAppeal"
+CREATE INDEX "MerchantAppeal_escalatedByAdminId_status_idx" ON "MerchantAppeal" ("escalatedByAdminId", "status");
+-- Create index "MerchantAppeal_merchantId_idx" to table: "MerchantAppeal"
+CREATE INDEX "MerchantAppeal_merchantId_idx" ON "MerchantAppeal" ("merchantId");
+-- Create index "MerchantAppeal_status_idx" to table: "MerchantAppeal"
+CREATE INDEX "MerchantAppeal_status_idx" ON "MerchantAppeal" ("status");
+-- Create "MerchantCommissionRateHistory" table
+CREATE TABLE "MerchantCommissionRateHistory" (
+  "id" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "reason" text NULL,
+  "changedByAdminId" text NOT NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "previousRateBps" integer NULL,
+  "newRateBps" integer NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MerchantCommissionRateHistory_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MerchantCommissionRateHistory_createdAt_idx" to table: "MerchantCommissionRateHistory"
+CREATE INDEX "MerchantCommissionRateHistory_createdAt_idx" ON "MerchantCommissionRateHistory" ("createdAt");
+-- Create index "MerchantCommissionRateHistory_merchantId_idx" to table: "MerchantCommissionRateHistory"
+CREATE INDEX "MerchantCommissionRateHistory_merchantId_idx" ON "MerchantCommissionRateHistory" ("merchantId");
+-- Create "MerchantComplianceCase" table
+CREATE TABLE "MerchantComplianceCase" (
+  "id" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "documentTypeId" text NOT NULL,
+  "issueType" "ComplianceIssueKind" NOT NULL,
+  "severity" "DocumentComplianceSeverity" NOT NULL,
+  "status" "ComplianceCaseStatus" NOT NULL DEFAULT 'OPEN',
+  "assignedReviewerId" text NULL,
+  "assignedAt" timestamp(3) NULL,
+  "escalatedByAdminId" text NULL,
+  "escalatedAt" timestamp(3) NULL,
+  "escalationReason" text NULL,
+  "resolvedAt" timestamp(3) NULL,
+  "resolvedByAdminId" text NULL,
+  "resolutionNote" text NULL,
+  "notifiedCount" integer NOT NULL DEFAULT 0,
+  "lastNotifiedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "claimedFromEscalation" boolean NOT NULL DEFAULT false,
+  "staleNotifiedAt" timestamp(3) NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MerchantComplianceCase_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MerchantComplianceCase_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MerchantComplianceCase_assignedReviewerId_status_idx" to table: "MerchantComplianceCase"
+CREATE INDEX "MerchantComplianceCase_assignedReviewerId_status_idx" ON "MerchantComplianceCase" ("assignedReviewerId", "status");
+-- Create index "MerchantComplianceCase_documentTypeId_idx" to table: "MerchantComplianceCase"
+CREATE INDEX "MerchantComplianceCase_documentTypeId_idx" ON "MerchantComplianceCase" ("documentTypeId");
+-- Create index "MerchantComplianceCase_escalatedByAdminId_status_idx" to table: "MerchantComplianceCase"
+CREATE INDEX "MerchantComplianceCase_escalatedByAdminId_status_idx" ON "MerchantComplianceCase" ("escalatedByAdminId", "status");
+-- Create index "MerchantComplianceCase_merchantId_idx" to table: "MerchantComplianceCase"
+CREATE INDEX "MerchantComplianceCase_merchantId_idx" ON "MerchantComplianceCase" ("merchantId");
+-- Create index "MerchantComplianceCase_status_idx" to table: "MerchantComplianceCase"
+CREATE INDEX "MerchantComplianceCase_status_idx" ON "MerchantComplianceCase" ("status");
+-- Create "MerchantComplianceWaiver" table
+CREATE TABLE "MerchantComplianceWaiver" (
+  "id" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "documentTypeId" text NOT NULL,
+  "reason" text NOT NULL,
+  "expiresAt" timestamp(3) NOT NULL,
+  "grantedByAdminId" text NOT NULL,
+  "revokedAt" timestamp(3) NULL,
+  "revokedByAdminId" text NULL,
+  "revokedReason" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MerchantComplianceWaiver_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MerchantComplianceWaiver_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MerchantComplianceWaiver_documentTypeId_idx" to table: "MerchantComplianceWaiver"
+CREATE INDEX "MerchantComplianceWaiver_documentTypeId_idx" ON "MerchantComplianceWaiver" ("documentTypeId");
+-- Create index "MerchantComplianceWaiver_expiresAt_idx" to table: "MerchantComplianceWaiver"
+CREATE INDEX "MerchantComplianceWaiver_expiresAt_idx" ON "MerchantComplianceWaiver" ("expiresAt");
+-- Create index "MerchantComplianceWaiver_merchantId_idx" to table: "MerchantComplianceWaiver"
+CREATE INDEX "MerchantComplianceWaiver_merchantId_idx" ON "MerchantComplianceWaiver" ("merchantId");
+-- Create "MerchantPayoutAccount" table
+CREATE TABLE "MerchantPayoutAccount" (
+  "id" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "isDefault" boolean NOT NULL DEFAULT false,
+  "bankName" text NULL,
+  "branchName" text NULL,
+  "bankCode" text NULL,
+  "accountNumber" text NULL,
+  "swiftCode" text NULL,
+  "iban" text NULL,
+  "routingNumber" text NULL,
+  "mobileNetwork" text NULL,
+  "mobileNumber" text NULL,
+  "paypalEmail" text NULL,
+  "stripeAccountId" text NULL,
+  "verifiedAt" timestamp(3) NULL,
+  "isActive" boolean NOT NULL DEFAULT true,
+  "deletedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "accountHolderName" text NULL,
+  "countryPaymentMethodId" text NOT NULL,
+  "failureReason" text NULL,
+  "verificationMeta" jsonb NULL,
+  "verificationMethod" text NULL,
+  "verificationRef" text NULL,
+  "verificationStatus" "PayoutVerificationStatus" NOT NULL DEFAULT 'PENDING',
+  "verifiedBy" text NULL,
+  "accountNumberHash" text NULL,
+  "maskedDetails" jsonb NULL,
+  "mobileNumberHash" text NULL,
+  "nameMatchScore" double precision NULL,
+  "riskFlags" text[] NULL,
+  "branchCode" text NULL,
+  "verificationFailureCode" text NULL,
+  "reviewedById" text NULL,
+  "reviewedAt" timestamp(3) NULL,
+  "assignedReviewerId" text NULL,
+  "assignedAt" timestamp(3) NULL,
+  "escalatedByAdminId" text NULL,
+  "escalatedAt" timestamp(3) NULL,
+  "escalationReason" text NULL,
+  "claimedFromEscalation" boolean NOT NULL DEFAULT false,
+  "deactivatedAt" timestamp(3) NULL,
+  "deactivationReason" text NULL,
+  "deactivatedById" text NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MerchantPayoutAccount_countryPaymentMethodId_fkey" FOREIGN KEY ("countryPaymentMethodId") REFERENCES "CountryPaymentMethod" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantPayoutAccount_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MerchantPayoutAccount_accountNumberHash_idx" to table: "MerchantPayoutAccount"
+CREATE INDEX "MerchantPayoutAccount_accountNumberHash_idx" ON "MerchantPayoutAccount" ("accountNumberHash");
+-- Create index "MerchantPayoutAccount_assignedReviewerId_idx" to table: "MerchantPayoutAccount"
+CREATE INDEX "MerchantPayoutAccount_assignedReviewerId_idx" ON "MerchantPayoutAccount" ("assignedReviewerId");
+-- Create index "MerchantPayoutAccount_countryPaymentMethodId_idx" to table: "MerchantPayoutAccount"
+CREATE INDEX "MerchantPayoutAccount_countryPaymentMethodId_idx" ON "MerchantPayoutAccount" ("countryPaymentMethodId");
+-- Create index "MerchantPayoutAccount_isActive_idx" to table: "MerchantPayoutAccount"
+CREATE INDEX "MerchantPayoutAccount_isActive_idx" ON "MerchantPayoutAccount" ("isActive");
+-- Create index "MerchantPayoutAccount_merchantId_idx" to table: "MerchantPayoutAccount"
+CREATE INDEX "MerchantPayoutAccount_merchantId_idx" ON "MerchantPayoutAccount" ("merchantId");
+-- Create index "MerchantPayoutAccount_mobileNumberHash_idx" to table: "MerchantPayoutAccount"
+CREATE INDEX "MerchantPayoutAccount_mobileNumberHash_idx" ON "MerchantPayoutAccount" ("mobileNumberHash");
+-- Create index "MerchantPayoutAccount_verificationStatus_idx" to table: "MerchantPayoutAccount"
+CREATE INDEX "MerchantPayoutAccount_verificationStatus_idx" ON "MerchantPayoutAccount" ("verificationStatus");
+-- Create "MerchantDocument" table
+CREATE TABLE "MerchantDocument" (
+  "id" text NOT NULL,
+  "applicationId" text NULL,
+  "merchantId" text NULL,
+  "documentTypeId" text NOT NULL,
+  "documentNumber" text NULL,
+  "storageKey" text NOT NULL,
+  "documentName" text NULL,
+  "fileSize" integer NULL,
+  "mimeType" text NULL,
+  "status" "DocumentStatus" NOT NULL DEFAULT 'PENDING',
+  "issueDate" timestamp(3) NULL,
+  "expiryDate" timestamp(3) NULL,
+  "uploadedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "reviewedAt" timestamp(3) NULL,
+  "approvedAt" timestamp(3) NULL,
+  "rejectedAt" timestamp(3) NULL,
+  "rejectionReason" text NULL,
+  "revisionNotes" text NULL,
+  "supersededBy" text NULL,
+  "supersededAt" timestamp(3) NULL,
+  "version" integer NOT NULL DEFAULT 1,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "payoutAccountId" text NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MerchantDocument_applicationId_fkey" FOREIGN KEY ("applicationId") REFERENCES "MerchantApplication" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MerchantDocument_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantDocument_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MerchantDocument_payoutAccountId_fkey" FOREIGN KEY ("payoutAccountId") REFERENCES "MerchantPayoutAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MerchantDocument_applicationId_idx" to table: "MerchantDocument"
+CREATE INDEX "MerchantDocument_applicationId_idx" ON "MerchantDocument" ("applicationId");
+-- Create index "MerchantDocument_documentTypeId_idx" to table: "MerchantDocument"
+CREATE INDEX "MerchantDocument_documentTypeId_idx" ON "MerchantDocument" ("documentTypeId");
+-- Create index "MerchantDocument_expiryDate_idx" to table: "MerchantDocument"
+CREATE INDEX "MerchantDocument_expiryDate_idx" ON "MerchantDocument" ("expiryDate");
+-- Create index "MerchantDocument_merchantId_idx" to table: "MerchantDocument"
+CREATE INDEX "MerchantDocument_merchantId_idx" ON "MerchantDocument" ("merchantId");
+-- Create index "MerchantDocument_payoutAccountId_idx" to table: "MerchantDocument"
+CREATE INDEX "MerchantDocument_payoutAccountId_idx" ON "MerchantDocument" ("payoutAccountId");
+-- Create index "MerchantDocument_status_idx" to table: "MerchantDocument"
+CREATE INDEX "MerchantDocument_status_idx" ON "MerchantDocument" ("status");
+-- Create "MerchantNotification" table
+CREATE TABLE "MerchantNotification" (
+  "id" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "type" "MerchantNotificationType" NOT NULL,
+  "title" text NOT NULL,
+  "message" text NOT NULL,
+  "metadata" jsonb NULL,
+  "isRead" boolean NOT NULL DEFAULT false,
+  "readAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MerchantNotification_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MerchantNotification_createdAt_idx" to table: "MerchantNotification"
+CREATE INDEX "MerchantNotification_createdAt_idx" ON "MerchantNotification" ("createdAt");
+-- Create index "MerchantNotification_merchantId_idx" to table: "MerchantNotification"
+CREATE INDEX "MerchantNotification_merchantId_idx" ON "MerchantNotification" ("merchantId");
+-- Create index "MerchantNotification_merchantId_isRead_idx" to table: "MerchantNotification"
+CREATE INDEX "MerchantNotification_merchantId_isRead_idx" ON "MerchantNotification" ("merchantId", "isRead");
+-- Create "MerchantProfile" table
+CREATE TABLE "MerchantProfile" (
+  "id" text NOT NULL,
+  "merchantAccountId" text NOT NULL,
+  "displayName" text NOT NULL,
+  "tagline" text NULL,
+  "description" text NULL,
+  "story" text NULL,
+  "logoStorageKey" text NULL,
+  "coverStorageKey" text NULL,
+  "publicEmail" text NULL,
+  "publicPhone" text NULL,
+  "website" text NULL,
+  "socialLinks" jsonb NULL,
+  "primaryCuisineId" text NULL,
+  "foundedYear" integer NULL,
+  "totalReviews" integer NOT NULL DEFAULT 0,
+  "averageRating" double precision NOT NULL DEFAULT 0,
+  "isVerifiedBadge" boolean NOT NULL DEFAULT false,
+  "isTopRated" boolean NOT NULL DEFAULT false,
+  "isCommunityFavorite" boolean NOT NULL DEFAULT false,
+  "isPublished" boolean NOT NULL DEFAULT false,
+  "isFeatured" boolean NOT NULL DEFAULT false,
+  "videoUrls" text[] NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "publishedAt" timestamp(3) NULL,
+  "reviewStatus" "ProfileReviewStatus" NOT NULL DEFAULT 'AUTO_APPROVED',
+  "flagReasons" text[] NULL,
+  "flaggedAt" timestamp(3) NULL,
+  "reviewedAt" timestamp(3) NULL,
+  "reviewedByAdminId" text NULL,
+  "rejectionReason" text NULL,
+  "staleNotifiedAt" timestamp(3) NULL,
+  "flagDetails" jsonb NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MerchantProfile_merchantAccountId_fkey" FOREIGN KEY ("merchantAccountId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MerchantProfile_primaryCuisineId_fkey" FOREIGN KEY ("primaryCuisineId") REFERENCES "Cuisine" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+);
+-- Create index "MerchantProfile_averageRating_idx" to table: "MerchantProfile"
+CREATE INDEX "MerchantProfile_averageRating_idx" ON "MerchantProfile" ("averageRating");
+-- Create index "MerchantProfile_createdAt_idx" to table: "MerchantProfile"
+CREATE INDEX "MerchantProfile_createdAt_idx" ON "MerchantProfile" ("createdAt");
+-- Create index "MerchantProfile_displayName_idx" to table: "MerchantProfile"
+CREATE INDEX "MerchantProfile_displayName_idx" ON "MerchantProfile" ("displayName");
+-- Create index "MerchantProfile_isFeatured_idx" to table: "MerchantProfile"
+CREATE INDEX "MerchantProfile_isFeatured_idx" ON "MerchantProfile" ("isFeatured");
+-- Create index "MerchantProfile_isPublished_idx" to table: "MerchantProfile"
+CREATE INDEX "MerchantProfile_isPublished_idx" ON "MerchantProfile" ("isPublished");
+-- Create index "MerchantProfile_merchantAccountId_idx" to table: "MerchantProfile"
+CREATE INDEX "MerchantProfile_merchantAccountId_idx" ON "MerchantProfile" ("merchantAccountId");
+-- Create index "MerchantProfile_merchantAccountId_key" to table: "MerchantProfile"
+CREATE UNIQUE INDEX "MerchantProfile_merchantAccountId_key" ON "MerchantProfile" ("merchantAccountId");
+-- Create index "MerchantProfile_primaryCuisineId_idx" to table: "MerchantProfile"
+CREATE INDEX "MerchantProfile_primaryCuisineId_idx" ON "MerchantProfile" ("primaryCuisineId");
+-- Create index "MerchantProfile_reviewStatus_idx" to table: "MerchantProfile"
+CREATE INDEX "MerchantProfile_reviewStatus_idx" ON "MerchantProfile" ("reviewStatus");
+-- Create index "MerchantProfile_totalReviews_idx" to table: "MerchantProfile"
+CREATE INDEX "MerchantProfile_totalReviews_idx" ON "MerchantProfile" ("totalReviews");
+-- Create "MerchantProfileCuisine" table
+CREATE TABLE "MerchantProfileCuisine" (
+  "merchantProfileId" text NOT NULL,
+  "cuisineId" text NOT NULL,
+  PRIMARY KEY ("merchantProfileId", "cuisineId"),
+  CONSTRAINT "MerchantProfileCuisine_cuisineId_fkey" FOREIGN KEY ("cuisineId") REFERENCES "Cuisine" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantProfileCuisine_merchantProfileId_fkey" FOREIGN KEY ("merchantProfileId") REFERENCES "MerchantProfile" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MerchantProfileCuisine_cuisineId_idx" to table: "MerchantProfileCuisine"
+CREATE INDEX "MerchantProfileCuisine_cuisineId_idx" ON "MerchantProfileCuisine" ("cuisineId");
+-- Create "MerchantProfileDietaryTag" table
+CREATE TABLE "MerchantProfileDietaryTag" (
+  "merchantProfileId" text NOT NULL,
+  "dietaryTagId" text NOT NULL,
+  PRIMARY KEY ("merchantProfileId", "dietaryTagId"),
+  CONSTRAINT "MerchantProfileDietaryTag_dietaryTagId_fkey" FOREIGN KEY ("dietaryTagId") REFERENCES "DietaryTag" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantProfileDietaryTag_merchantProfileId_fkey" FOREIGN KEY ("merchantProfileId") REFERENCES "MerchantProfile" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MerchantProfileDietaryTag_dietaryTagId_idx" to table: "MerchantProfileDietaryTag"
+CREATE INDEX "MerchantProfileDietaryTag_dietaryTagId_idx" ON "MerchantProfileDietaryTag" ("dietaryTagId");
+-- Create "MerchantTypeCountry" table
+CREATE TABLE "MerchantTypeCountry" (
+  "id" text NOT NULL,
+  "countryId" text NOT NULL,
+  "merchantTypeId" text NOT NULL,
+  "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MerchantTypeCountry_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantTypeCountry_merchantTypeId_fkey" FOREIGN KEY ("merchantTypeId") REFERENCES "MerchantType" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create index "MerchantTypeCountry_countryId_idx" to table: "MerchantTypeCountry"
+CREATE INDEX "MerchantTypeCountry_countryId_idx" ON "MerchantTypeCountry" ("countryId");
+-- Create index "MerchantTypeCountry_countryId_merchantTypeId_key" to table: "MerchantTypeCountry"
+CREATE UNIQUE INDEX "MerchantTypeCountry_countryId_merchantTypeId_key" ON "MerchantTypeCountry" ("countryId", "merchantTypeId");
+-- Create index "MerchantTypeCountry_merchantTypeId_idx" to table: "MerchantTypeCountry"
+CREATE INDEX "MerchantTypeCountry_merchantTypeId_idx" ON "MerchantTypeCountry" ("merchantTypeId");
+-- Create index "MerchantTypeCountry_status_idx" to table: "MerchantTypeCountry"
+CREATE INDEX "MerchantTypeCountry_status_idx" ON "MerchantTypeCountry" ("status");
+-- Create "ModifierOption" table
+CREATE TABLE "ModifierOption" (
+  "id" text NOT NULL,
+  "groupId" text NOT NULL,
+  "name" text NOT NULL,
+  "priceDeltaMinor" integer NOT NULL DEFAULT 0,
+  "isAvailable" boolean NOT NULL DEFAULT true,
+  "position" integer NOT NULL DEFAULT 0,
+  "deletedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "ModifierOption_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "ModifierGroup" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "ModifierOption_deletedAt_idx" to table: "ModifierOption"
+CREATE INDEX "ModifierOption_deletedAt_idx" ON "ModifierOption" ("deletedAt");
+-- Create index "ModifierOption_groupId_idx" to table: "ModifierOption"
+CREATE INDEX "ModifierOption_groupId_idx" ON "ModifierOption" ("groupId");
+-- Create index "ModifierOption_groupId_name_key" to table: "ModifierOption"
+CREATE UNIQUE INDEX "ModifierOption_groupId_name_key" ON "ModifierOption" ("groupId", "name");
+-- Create "OutletDocument" table
+CREATE TABLE "OutletDocument" (
+  "id" text NOT NULL,
+  "outletId" text NOT NULL,
+  "documentTypeId" text NOT NULL,
+  "documentNumber" text NULL,
+  "storageKey" text NOT NULL,
+  "documentName" text NULL,
+  "fileSize" integer NULL,
+  "mimeType" text NULL,
+  "issueDate" timestamp(3) NULL,
+  "expiryDate" timestamp(3) NULL,
+  "status" "DocumentStatus" NOT NULL DEFAULT 'PENDING',
+  "submittedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "reviewedAt" timestamp(3) NULL,
+  "approvedAt" timestamp(3) NULL,
+  "rejectedAt" timestamp(3) NULL,
+  "rejectionReason" text NULL,
+  "revisionNotes" text NULL,
+  "supersededBy" text NULL,
+  "supersededAt" timestamp(3) NULL,
+  "version" integer NOT NULL DEFAULT 1,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "lastExpiryReminderDaysOut" integer NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "OutletDocument_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OutletDocument_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "OutletDocument_documentTypeId_idx" to table: "OutletDocument"
+CREATE INDEX "OutletDocument_documentTypeId_idx" ON "OutletDocument" ("documentTypeId");
+-- Create index "OutletDocument_expiryDate_idx" to table: "OutletDocument"
+CREATE INDEX "OutletDocument_expiryDate_idx" ON "OutletDocument" ("expiryDate");
+-- Create index "OutletDocument_outletId_documentTypeId_supersededAt_key" to table: "OutletDocument"
+CREATE UNIQUE INDEX "OutletDocument_outletId_documentTypeId_supersededAt_key" ON "OutletDocument" ("outletId", "documentTypeId", "supersededAt");
+-- Create index "OutletDocument_outletId_idx" to table: "OutletDocument"
+CREATE INDEX "OutletDocument_outletId_idx" ON "OutletDocument" ("outletId");
+-- Create index "OutletDocument_status_idx" to table: "OutletDocument"
+CREATE INDEX "OutletDocument_status_idx" ON "OutletDocument" ("status");
+-- Create "OutletDocumentInheritance" table
+CREATE TABLE "OutletDocumentInheritance" (
+  "id" text NOT NULL,
+  "outletId" text NOT NULL,
+  "merchantDocumentId" text NOT NULL,
+  "documentTypeId" text NOT NULL,
+  "inheritedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "isActive" boolean NOT NULL DEFAULT true,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "OutletDocumentInheritance_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OutletDocumentInheritance_merchantDocumentId_fkey" FOREIGN KEY ("merchantDocumentId") REFERENCES "MerchantDocument" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "OutletDocumentInheritance_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "OutletDocumentInheritance_documentTypeId_idx" to table: "OutletDocumentInheritance"
+CREATE INDEX "OutletDocumentInheritance_documentTypeId_idx" ON "OutletDocumentInheritance" ("documentTypeId");
+-- Create index "OutletDocumentInheritance_merchantDocumentId_idx" to table: "OutletDocumentInheritance"
+CREATE INDEX "OutletDocumentInheritance_merchantDocumentId_idx" ON "OutletDocumentInheritance" ("merchantDocumentId");
+-- Create index "OutletDocumentInheritance_outletId_documentTypeId_key" to table: "OutletDocumentInheritance"
+CREATE UNIQUE INDEX "OutletDocumentInheritance_outletId_documentTypeId_key" ON "OutletDocumentInheritance" ("outletId", "documentTypeId");
+-- Create index "OutletDocumentInheritance_outletId_idx" to table: "OutletDocumentInheritance"
+CREATE INDEX "OutletDocumentInheritance_outletId_idx" ON "OutletDocumentInheritance" ("outletId");
+-- Create "OutletInspection" table
+CREATE TABLE "OutletInspection" (
+  "id" text NOT NULL,
+  "outletId" text NOT NULL,
+  "status" "OutletInspectionStatus" NOT NULL DEFAULT 'SCHEDULED',
+  "scheduledFor" timestamp(3) NULL,
+  "scheduledByAdminId" text NULL,
+  "inspectorAdminId" text NULL,
+  "startedAt" timestamp(3) NULL,
+  "completedAt" timestamp(3) NULL,
+  "validUntil" timestamp(3) NULL,
+  "checklist" jsonb NULL,
+  "findings" text NULL,
+  "failureReasons" text[] NULL,
+  "waiveReason" text NULL,
+  "photos" text[] NULL,
+  "notes" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "OutletInspection_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "OutletInspection_outletId_idx" to table: "OutletInspection"
+CREATE INDEX "OutletInspection_outletId_idx" ON "OutletInspection" ("outletId");
+-- Create index "OutletInspection_scheduledFor_idx" to table: "OutletInspection"
+CREATE INDEX "OutletInspection_scheduledFor_idx" ON "OutletInspection" ("scheduledFor");
+-- Create index "OutletInspection_status_idx" to table: "OutletInspection"
+CREATE INDEX "OutletInspection_status_idx" ON "OutletInspection" ("status");
+-- Create "OutletOperatingHours" table
+CREATE TABLE "OutletOperatingHours" (
+  "id" text NOT NULL,
+  "outletId" text NOT NULL,
+  "dayOfWeek" "DayOfWeek" NOT NULL,
+  "openTime" text NOT NULL,
+  "closeTime" text NOT NULL,
+  "isClosed" boolean NOT NULL DEFAULT false,
+  "isActive" boolean NOT NULL DEFAULT true,
+  "validFrom" timestamp(3) NULL,
+  "validUntil" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "OutletOperatingHours_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "OutletOperatingHours_outletId_dayOfWeek_validFrom_key" to table: "OutletOperatingHours"
+CREATE UNIQUE INDEX "OutletOperatingHours_outletId_dayOfWeek_validFrom_key" ON "OutletOperatingHours" ("outletId", "dayOfWeek", "validFrom");
+-- Create index "OutletOperatingHours_outletId_idx" to table: "OutletOperatingHours"
+CREATE INDEX "OutletOperatingHours_outletId_idx" ON "OutletOperatingHours" ("outletId");
+-- Create "ServiceArea" table
+CREATE TABLE "ServiceArea" (
+  "id" text NOT NULL,
+  "cityId" text NOT NULL,
+  "name" text NOT NULL,
+  "boundaries" jsonb NOT NULL,
+  "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL,
+  "createdByAdminId" text NULL,
+  "mode" "ServiceAreaMode" NOT NULL DEFAULT 'WAITLIST',
+  PRIMARY KEY ("id"),
+  CONSTRAINT "ServiceArea_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "ServiceArea_cityId_idx" to table: "ServiceArea"
+CREATE INDEX "ServiceArea_cityId_idx" ON "ServiceArea" ("cityId");
+-- Create index "ServiceArea_cityId_name_key" to table: "ServiceArea"
+CREATE UNIQUE INDEX "ServiceArea_cityId_name_key" ON "ServiceArea" ("cityId", "name");
+-- Create index "ServiceArea_mode_idx" to table: "ServiceArea"
+CREATE INDEX "ServiceArea_mode_idx" ON "ServiceArea" ("mode");
+-- Create index "ServiceArea_status_idx" to table: "ServiceArea"
+CREATE INDEX "ServiceArea_status_idx" ON "ServiceArea" ("status");
