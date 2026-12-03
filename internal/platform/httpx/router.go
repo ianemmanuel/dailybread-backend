@@ -1,0 +1,161 @@
+package httpx
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/logger"
+)
+
+// HandlerFunc is a route handler. A returned error is mapped to the error
+// envelope (WriteError), as next(err) reaches the Express error handler.
+type HandlerFunc func(w http.ResponseWriter, r *http.Request) error
+
+// Route describes one registered route, for the policy test and for docs.
+type Route struct {
+	Method   string
+	Path     string
+	Audience auth.Audience // "" for root routes (/health, /ready, webhooks)
+	Policy   auth.Policy
+}
+
+// Router is a stdlib ServeMux plus a registry of every route and its policy.
+// Unmatched paths, and known paths with another method, answer the JSON
+// 404 NOT_FOUND envelope (never HTML, never 405).
+type Router struct {
+	mux    *http.ServeMux
+	routes []Route
+	groups map[auth.Audience]*Group
+}
+
+// NewRouter returns an empty router.
+func NewRouter() *Router {
+	rt := &Router{mux: http.NewServeMux(), groups: map[auth.Audience]*Group{}}
+	// "/" matches every method and path no other pattern matches, so it also
+	// absorbs what would otherwise be the mux's plain-text 405.
+	rt.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		WriteError(w, r, ErrRouteNotFound)
+	})
+	return rt
+}
+
+// Routes returns every registered route, sorted by path then method.
+func (rt *Router) Routes() []Route {
+	out := slices.Clone(rt.routes)
+	slices.SortFunc(out, func(a, b Route) int {
+		if c := strings.Compare(a.Path, b.Path); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Method, b.Method)
+	})
+	return out
+}
+
+// Root returns the group for routes outside the audience prefixes
+// (/health, /ready, webhooks). It has no Authenticator: a Required root
+// route always answers 401.
+func (rt *Router) Root() *Group { return &Group{rt: rt} }
+
+// Group returns the audience's group, creating it on first call. It owns the
+// given path prefixes (e.g. merchant: /api/merchant/v1 and /api/meta/v1); a
+// route outside them is a programming error.
+func (rt *Router) Group(a auth.Audience, authn auth.Authenticator, prefixes ...string) *Group {
+	if g, ok := rt.groups[a]; ok {
+		return g
+	}
+	if authn == nil || len(prefixes) == 0 {
+		panic(fmt.Sprintf("httpx: group %q needs an Authenticator and at least one prefix", a))
+	}
+	g := &Group{rt: rt, audience: a, authn: authn, prefixes: prefixes}
+	rt.groups[a] = g
+	return g
+}
+
+// Routes is what a module receives to mount its handlers: one group per
+// audience, plus Root for routes outside /api (webhooks).
+type Routes struct {
+	Root     *Group
+	Admin    *Group
+	Merchant *Group
+	Customer *Group
+	Courier  *Group
+}
+
+// Group is a set of routes sharing an audience, its Authenticator and its prefixes.
+type Group struct {
+	rt       *Router
+	audience auth.Audience
+	authn    auth.Authenticator
+	prefixes []string
+}
+
+// Audience returns the group's audience ("" for the root group).
+func (g *Group) Audience() auth.Audience { return g.audience }
+
+// Prefixes returns the path prefixes the group owns.
+func (g *Group) Prefixes() []string { return slices.Clone(g.prefixes) }
+
+// Handle registers pattern ("GET /api/admin/v1/users/{id}": method and the
+// FULL path, exactly as Express serves it) with a policy. Every route must
+// pass auth.Required or auth.Public; an unset policy is enforced as Required,
+// and the route test fails on it.
+func (g *Group) Handle(pattern string, policy auth.Policy, h HandlerFunc) {
+	method, path, ok := strings.Cut(pattern, " ")
+	if !ok || method == "" || !strings.HasPrefix(path, "/") {
+		panic(fmt.Sprintf("httpx: pattern %q must be \"METHOD /path\"", pattern))
+	}
+	if g.audience == "" {
+		if strings.HasPrefix(path, "/api/") {
+			panic(fmt.Sprintf("httpx: %q is an API route; register it on its audience group", pattern))
+		}
+	} else if !slices.ContainsFunc(g.prefixes, func(p string) bool { return path == p || strings.HasPrefix(path, p+"/") }) {
+		panic(fmt.Sprintf("httpx: %q is outside the %s group's prefixes %v", pattern, g.audience, g.prefixes))
+	}
+
+	g.rt.routes = append(g.rt.routes, Route{Method: method, Path: path, Audience: g.audience, Policy: policy})
+	g.rt.mux.Handle(pattern, g.wrap(policy, h))
+}
+
+// wrap identifies the caller (never refusing), then applies the policy.
+func (g *Group) wrap(policy auth.Policy, h HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		missing := true // no usable credentials (or no Authenticator at all)
+		if g.authn != nil {
+			p, err := g.authn.Authenticate(r)
+			missing = errors.Is(err, auth.ErrNoCredentials)
+			switch {
+			case err == nil && p.Audience == g.audience && p.ExternalAuthID != "":
+				r = r.WithContext(auth.WithPrincipal(r.Context(), p))
+			case err == nil:
+				logger.FromContext(r.Context()).Error("authenticator returned a principal for another audience",
+					slog.String("group", string(g.audience)), slog.String("principal", string(p.Audience)))
+			case !missing:
+				logger.FromContext(r.Context()).Debug("credentials did not verify", slog.Any("err", err))
+			}
+		}
+		if !policy.AllowsAnonymous() {
+			if _, ok := auth.PrincipalFrom(r.Context()); !ok {
+				if missing {
+					WriteError(w, r, ErrMissingToken)
+				} else {
+					WriteError(w, r, ErrUnauthorized)
+				}
+				return
+			}
+		}
+		if err := h(w, r); err != nil {
+			WriteError(w, r, err)
+		}
+	})
+}
+
+// Handler returns the router wrapped in the global middleware
+// (correlation id → access log → panic recovery).
+func (rt *Router) Handler() http.Handler {
+	return correlate(accessLog(recoverPanics(rt.mux)))
+}

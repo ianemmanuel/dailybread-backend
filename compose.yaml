@@ -44,5 +44,22 @@ services:
       timeout: 5s
       retries: 10
 
+  # Local API gateway (Go ADR-0001 rule 7): the ONE address the Next.js apps call
+  # (BACKEND_API_URL -> :8080). Everything goes to the Express backend on the host
+  # (:8000) except the path prefixes deploy/local/Caddyfile sends to Go (:8001).
+  # Moving a capability to Go = adding its prefix there; reverting = removing it.
+  gateway:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    environment:
+      EXPRESS_UPSTREAM: ${EXPRESS_UPSTREAM:-host.docker.internal:8000}
+      GO_UPSTREAM: ${GO_UPSTREAM:-host.docker.internal:8001}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./deploy/local/Caddyfile:/etc/caddy/Caddyfile:ro
+
 volumes:
   pgdata:

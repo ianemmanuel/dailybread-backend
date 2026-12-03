@@ -8,7 +8,7 @@
   - `errors/{ApiError,ZodError,PrismaError}.ts`, `middleware/error/error.middleware.ts`
   - `middleware/logger/requestLogger.ts`, `middleware/rateLimit/identifyCaller.ts`, `config/{cors,rateLimit}.ts`
   - `env.ts`, the admin, customer, merchant and meta route roots, and the webhook routers.
-  - Also the three Next.js apps' `.env.local` files and their `lib/api` clients.
+  - Also the three Next.js apps' `.env` files and their `lib/api` clients.
 
 ## 1. Context: what the Express backend actually does
 
@@ -53,7 +53,7 @@
 
 - `code` is in practice always present: `ApiError` defaults it to `"API_ERROR"`.
 - `errors[].field` is the Zod path joined with `.`. It is omitted for form-level issues.
-- The frontends branch on `code`: for example `UNAUTHENTICATED`, `AUTH_REQUIRED`, `CUSTOMER_ACCOUNT_PENDING`, `MERCHANT_USER_NOT_FOUND`, `SERVICE_UNAVAILABLE`. A `code` is therefore part of the API contract, exactly like a path.
+- The frontends branch on `code`: for example `MISSING_TOKEN`, `INVALID_TOKEN`, `AUTH_REQUIRED`, `CUSTOMER_ACCOUNT_PENDING`, `MERCHANT_USER_NOT_FOUND`, `SERVICE_UNAVAILABLE`. A `code` is therefore part of the API contract, exactly like a path.
 
 **Error mapping in `errorHandler`:**
 
@@ -93,7 +93,7 @@
 - All calls go **server-side** through `BACKEND_API_URL`. No `NEXT_PUBLIC_*` backend URL exists.
 - The values are inconsistent:
 
-| App | `BACKEND_API_URL` (`.env.local`) |
+| App | `BACKEND_API_URL` (`.env`) |
 |---|---|
 | customer-app (port 3003) | `http://localhost:8000` (the code appends `/api/…`) |
 | erp | `http://127.0.0.1:8000/api` |
@@ -157,7 +157,10 @@ The current `internal/db/{dbgen,paritycheck}` and `db/queries/parity_spike.sql` 
      - The group's middleware only *resolves* identity: Clerk token → `Principal{Audience, ExternalAuthID}`. It verifies the signature, issuer and `azp`, as the Express backend does.
      - It does **not** refuse the request; an invalid token simply leaves the caller anonymous. The **per-route policy** decides.
    - **Secure by default.** Every route carries a policy: `auth.Required` or `auth.Public`.
-     - `auth.Required` answers 401 `{message:"Unauthorized", code:"INVALID_TOKEN"}` to an anonymous caller, exactly what all three Express verify-token middlewares send for a missing or bad token.
+     - `auth.Required` refuses an anonymous caller with the same two 401s that all three Express verify-token middlewares send:
+       - no `Authorization: Bearer <token>` header (absent, empty or another scheme) → `{message:"Missing or malformed token", code:"MISSING_TOKEN"}`;
+       - a bearer token that does not verify → `{message:"Unauthorized", code:"INVALID_TOKEN"}`.
+       The customer app maps both codes to copy (`lib/api/error-copy.ts`). `auth.BearerToken` reads the header exactly as Express's `extractBearerToken` does.
      - A route registered **without** a policy is treated as `Required` at runtime.
      - A test walks every registered route and fails if any lacks an explicit policy, so "public" is always a visible, reviewed decision.
      - **This deliberately differs from the Express backend**, where a route is protected only if its router applies an auth chain, and the customer router applies none at its mount.
@@ -209,7 +212,7 @@ The current `internal/db/{dbgen,paritycheck}` and `db/queries/parity_spike.sql` 
 | "Each group gets its own Authenticator"; deny-all default | The customer group is mostly public. Deny-all at the group would also break public routes once they move. | The group *resolves* identity and never refuses; a per-route policy decides. **Amended on review:** secure by default, so a route is public only when marked `auth.Public` (rule 3). Deny-all means "never verifies". |
 | `/ready` = DB ping | The Express `/ready` is a lifecycle flag with no DB ping | Do both: 503 before startup completes and from the first shutdown signal, otherwise a `Ping` with a 1 s timeout. Same bodies as Express. |
 | "Request ID" middleware | The Express backend uses `x-correlation-id` / `correlationId` | Use those names so a log search finds both servers. |
-| Gateway on "a single port"; frontends point at it | The Express backend owns `:8000`, and that port is likely also where the Clerk/Flutterwave webhook tunnel points. `BACKEND_API_URL` differs between apps. | Gateway on **`:8080`**, Go on **`:8001`**, the Express backend stays on `:8000`. Each app's `.env.local` changes only host:port (keeping its own `/api` suffix or not). Going back is one line, and the webhook tunnel is untouched. |
+| Gateway on "a single port"; frontends point at it | The Express backend owns `:8000`, and that port is likely also where the Clerk/Flutterwave webhook tunnel points. `BACKEND_API_URL` differs between apps. | Gateway on **`:8080`**, Go on **`:8001`**, the Express backend stays on `:8000`. Each app's `.env` changes only host:port (keeping its own `/api` suffix or not). Going back is one line, and the webhook tunnel is untouched. |
 | `errors` and "envelope exactly" | The Express backend emits a 500 for CORS refusals, HTML 404s, and a code-less 429 | Mirror the envelope and codes; don't copy the HTML 404 (rule 4). Go has no CORS (all callers are server-side) and no rate limiter in stage 7; both are added when a module's routes need them. |
 | sqlc schema from `db/migrations`, one package per module | Without `omit_unused_structs`, every package duplicates every table and enum | Turn it on (rule 6). |
 | Enum registration (recon 02 §4.1) | 56 enums; a hard-coded list would drift | `AfterConnect` reads the enum names from `pg_type` (`typtype='e'` in `public`), then calls `LoadTypes` on the **unquoted** names plus `_<name>` arrays, and registers them. A test round-trips an enum array, and asserts that the registered type count equals the catalog's. |
