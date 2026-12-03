@@ -1,5 +1,6 @@
-# Local Postgres for the Go repository. Port 5442, so it never clashes with the
-# Turborepo's dev database on 5432. Local-only credentials; override via env.
+# THE dev database for DailyBread (Go and the Turborepo's Express API share it).
+# The schema is built only by `atlas migrate apply`. Credentials come from the
+# gitignored .env next to this file (see .env.example); the defaults are local-only.
 name: dailybread-backend
 
 services:
@@ -11,7 +12,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-dailybread}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dailybread_local}
     ports:
-      - "${POSTGRES_PORT:-5442}:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -20,6 +21,26 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  # Atlas's scratch database ("dev database"): an EMPTY Postgres of the same version
+  # that Atlas replays SQL into for `migrate diff` / `schema diff`. Never holds data:
+  # its data directory is a tmpfs, so every restart starts empty. Local-only password.
+  atlas-dev:
+    image: postgres:17.6
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dev
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: atlas-dev
+    ports:
+      - "5433:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
 volumes:
   pgdata:

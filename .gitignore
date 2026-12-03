@@ -6,3 +6,7 @@
 *.test
 *.out
 coverage/
+
+# Database dumps hold real data; they live in ../db-backups/ and are never committed
+*.dump
+/db-backups/
