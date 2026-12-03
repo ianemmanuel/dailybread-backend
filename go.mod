@@ -1,4 +1,4 @@
-module dailybread/backend
+module github.com/ianemmanuel/dailybread-backend
 
 go 1.27.1
 

@@ -53,7 +53,7 @@ The workspace `CLAUDE.md` was updated too; it is outside both repos, so it is no
 ## 3. Step 2 — Go repository ✅
 
 Commit `cd7ff39` in `backend/`:
-- `go.mod` (module `dailybread/backend`, a local placeholder path; tell me the real one);
+- `go.mod` (module `dailybread/backend`, a local placeholder path; set to `github.com/ianemmanuel/dailybread-backend` in stage 6 part 2);
 - `CLAUDE.md` with the requested rules;
 - `atlas.hcl`, `sqlc.yaml`;
 - `compose.yaml` (Postgres 17.6 on **5442**);

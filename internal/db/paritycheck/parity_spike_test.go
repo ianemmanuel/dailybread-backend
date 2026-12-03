@@ -18,7 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"dailybread/backend/internal/db/dbgen"
+	"github.com/ianemmanuel/dailybread-backend/internal/db/dbgen"
 )
 
 func begin(t *testing.T) (*dbgen.Queries, pgx.Tx) {
