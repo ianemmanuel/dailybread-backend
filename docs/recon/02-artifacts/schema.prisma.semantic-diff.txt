@@ -1,0 +1,77 @@
+models 79 -> 79 | enums 56 -> 56
+@default(uuid())   66 -> 66
+@updatedAt         46 -> 46
+@default(now())    73 -> 73
+@relation("…")     22 -> 22
+@relation(         130 -> 130
+dbgenerated        0 -> 0
+@@index            217 -> 217
+@@unique           33 -> 32
+@unique            74 -> 74
+map:               1 -> 1
+comments //: 1214 -> 0 | ///: 40 -> 43
+
+## fieldChanged (15)
+  AdminPermissionSetup.resolvedBy
+      before: AdminUser? @relation("PermissionSetupResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+      after:  AdminUser? @relation("PermissionSetupResolvedBy", fields: [resolvedById], references: [id])
+  MarketSignal.zone
+      before: Zone? @relation(fields: [zoneId], references: [id], onDelete: SetNull)
+      after:  Zone? @relation(fields: [zoneId], references: [id])
+  MarketSignal.merchantAccount
+      before: MerchantAccount? @relation(fields: [merchantAccountId], references: [id], onDelete: SetNull)
+      after:  MerchantAccount? @relation(fields: [merchantAccountId], references: [id])
+  CountryProviderAccount.bankVerificationForConfigs
+      before: CountryFinancialConfig[] @relation("BankVerificationProviderAccount")
+      after:  CountryFinancialConfig? @relation("BankVerificationProviderAccount")
+  CountryTaxRate.taxCategory
+      before: TaxCategory @relation(fields: [taxCategoryId], references: [id], onDelete: Restrict)
+      after:  TaxCategory @relation(fields: [taxCategoryId], references: [id])
+  MerchantAccount.application
+      before: MerchantApplication? @relation("ApplicationToAccount", fields: [applicationId], references: [id])
+      after:  MerchantApplication @relation("ApplicationToAccount", fields: [applicationId], references: [id])
+  Outlet.zone
+      before: Zone? @relation(fields: [zoneId], references: [id], onDelete: SetNull)
+      after:  Zone? @relation(fields: [zoneId], references: [id])
+  MerchantProfileCuisine.cuisine
+      before: Cuisine @relation(fields: [cuisineId], references: [id], onDelete: Restrict)
+      after:  Cuisine @relation(fields: [cuisineId], references: [id])
+  MerchantProfileDietaryTag.dietaryTag
+      before: DietaryTag @relation(fields: [dietaryTagId], references: [id], onDelete: Restrict)
+      after:  DietaryTag @relation(fields: [dietaryTagId], references: [id])
+  MenuItem.section
+      before: MenuSection? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+      after:  MenuSection? @relation(fields: [sectionId], references: [id])
+  MenuItemCuisine.cuisine
+      before: Cuisine @relation(fields: [cuisineId], references: [id], onDelete: Restrict)
+      after:  Cuisine @relation(fields: [cuisineId], references: [id])
+  MenuItemDietaryTag.dietaryTag
+      before: DietaryTag @relation(fields: [dietaryTagId], references: [id], onDelete: Restrict)
+      after:  DietaryTag @relation(fields: [dietaryTagId], references: [id])
+  ModifierGroup.menuItems
+      before: MenuItemModifierGroup[]
+      after:  MenuItemModifierGroup?
+  MenuItemModifierGroup.groupId
+      before: String
+      after:  String @unique
+  ConsumerMarket.defaultAddress
+      before: ConsumerAddress? @relation(fields: [defaultAddressId], references: [id], onDelete: SetNull)
+      after:  ConsumerAddress? @relation(fields: [defaultAddressId], references: [id])
+
+## fieldRemoved (0)
+
+## fieldAdded (0)
+
+## blockRemoved (1)
+  MenuItemModifierGroup: @@unique([groupId])
+
+## blockAdded (0)
+
+## enumChanged (5)
+  AdminNotificationType: ["COMPLIANCE_CASE_STALE","APPEAL_STALE_UNCLAIMED","APPEAL_ESCALATED","APPEAL_RESOLVED","PAYOUT_ACCOUNT_ESCALATED","PAYOUT_ACCOUNT_ASSIGNED","PROFILE_FLAGGED","PROFILE_STALE_FLAGGED","ZONE_STATUS_CHANGED","ZONE_CAPABILITY_CHANGED","OUTLET_AUTO_SUSPENDED","PAYOUT_ACCOUNT_NEEDS_REVIEW"] -> ["COMPLIANCE_CASE_STALE","APPEAL_STALE_UNCLAIMED","APPEAL_ESCALATED","APPEAL_RESOLVED","PROFILE_STALE_FLAGGED","ZONE_STATUS_CHANGED","ZONE_CAPABILITY_CHANGED","OUTLET_AUTO_SUSPENDED","PROFILE_FLAGGED","PAYOUT_ACCOUNT_NEEDS_REVIEW","PAYOUT_ACCOUNT_ESCALATED","PAYOUT_ACCOUNT_ASSIGNED"]
+  AppealStatus: ["OPEN","UNDER_REVIEW","ESCALATED","UPHELD","OVERTURNED"] -> ["OPEN","UNDER_REVIEW","UPHELD","OVERTURNED","ESCALATED"]
+  MerchantApplicationStatus: ["DRAFT","SUBMITTED","UNDER_REVIEW","NEEDS_REVISION","APPROVED","REJECTED"] -> ["DRAFT","SUBMITTED","UNDER_REVIEW","APPROVED","REJECTED","NEEDS_REVISION"]
+  OutletAdminStatus: ["ACTIVE","SUSPENDED","SUSPENDED_COMPLIANCE","BANNED"] -> ["ACTIVE","SUSPENDED","BANNED","SUSPENDED_COMPLIANCE"]
+  MerchantNotificationType: ["COMPLIANCE_MISSING_DOCUMENT","COMPLIANCE_EXPIRING_DOCUMENT","COMPLIANCE_EXPIRED_DOCUMENT","COMPLIANCE_CASE_RESOLVED","PROFILE_REJECTED","MEAL_REJECTED","MEAL_APPROVED","MEAL_SUSPENDED","MEAL_BANNED","MEAL_REINSTATED","MEAL_OPTIONS_APPROVED","MEAL_OPTIONS_REJECTED","PAYOUT_ACCOUNT_MISSING","ZONE_STATUS_CHANGED","ZONE_CAPABILITY_CHANGED","OUTLET_DOCUMENT_REJECTED","OUTLET_DOCUMENT_APPROVED","OUTLET_DOCUMENT_EXPIRING","OUTLET_SUSPENDED_COMPLIANCE","OUTLET_COMPLIANCE_RESOLVED","OUTLET_INSPECTION_SCHEDULED","OUTLET_INSPECTION_PASSED","OUTLET_INSPECTION_FAILED","OUTLET_INSPECTION_CANCELLED","PAYOUT_VERIFICATION_FAILED","PAYOUT_REVIEW_REQUIRED"] -> ["COMPLIANCE_MISSING_DOCUMENT","COMPLIANCE_EXPIRING_DOCUMENT","COMPLIANCE_EXPIRED_DOCUMENT","COMPLIANCE_CASE_RESOLVED","PROFILE_REJECTED","PAYOUT_ACCOUNT_MISSING","ZONE_STATUS_CHANGED","ZONE_CAPABILITY_CHANGED","OUTLET_DOCUMENT_REJECTED","OUTLET_DOCUMENT_APPROVED","OUTLET_DOCUMENT_EXPIRING","OUTLET_SUSPENDED_COMPLIANCE","OUTLET_COMPLIANCE_RESOLVED","OUTLET_INSPECTION_SCHEDULED","OUTLET_INSPECTION_PASSED","OUTLET_INSPECTION_FAILED","OUTLET_INSPECTION_CANCELLED","PAYOUT_VERIFICATION_FAILED","PAYOUT_REVIEW_REQUIRED","MEAL_REJECTED","MEAL_APPROVED","MEAL_SUSPENDED","MEAL_BANNED","MEAL_REINSTATED","MEAL_OPTIONS_APPROVED","MEAL_OPTIONS_REJECTED"]
+
+## modelsOnlyIn (0)

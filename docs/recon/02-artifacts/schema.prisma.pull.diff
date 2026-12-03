@@ -1,0 +1,4262 @@
+--- schema.before.prisma	2026-12-03 16:07:14.656177500 +0300
++++ schema.after.prisma	2026-12-03 16:07:14.731794800 +0300
+@@ -7,56 +7,46 @@
+   provider = "postgresql"
+ }
+ 
+-//* ==============ADMIN INFRASTRUCTURE====================
+-
+ model AdminUser {
+-  id                  String                  @id @default(uuid())
+-  //* The identity provider's subject for this person — a Clerk user id today.
+-  //* Named for the ROLE it plays, not the vendor that fills it: the provider is
+-  //* swappable (verification is plain JWT + JWKS), and a column called after
+-  //* one supplier is how a supplier quietly becomes part of the schema.
+-  externalAuthId      String?                 @unique
+-  roleId              String?
+-  email               String                  @unique
+-  firstName           String
+-  middleName          String?
+-  lastName            String
+-  employeeId          String?                 @unique
+-  status              AdminUserStatus         @default(pending)
+-  invitationExpiresAt DateTime?
+-  isActive            Boolean                 @default(false)
+-  //* Who created the database record. Distinct from who sent the invitation:
+-  //* an account may be created by one admin and invited by another, or never.
+-  createdById         String?
+-  invitationSentCount Int                     @default(0)
+-  invitationSentAt    DateTime?
+-  //* Who sent the LATEST invitation — paired with invitationSentAt, cleared with it.
+-  invitationSentById  String?
+-  lastSeenAt          DateTime?
+-  deactivatedAt       DateTime?
+-  deactivationReason  String?
+-  createdAt           DateTime                @default(now())
+-  updatedAt           DateTime                @updatedAt
+-  reviewAvailability  AdminReviewAvailability @default(AVAILABLE)
+-  unavailableFrom     DateTime?
+-  unavailableUntil    DateTime?
+-  unavailableReason   String?
+-
+-  role                     AdminRole?             @relation(fields: [roleId], references: [id])
+-  createdBy                AdminUser?             @relation("AdminCreatedBy", fields: [createdById], references: [id])
+-  createdAdmins            AdminUser[]            @relation("AdminCreatedBy")
+-  invitationSentBy         AdminUser?             @relation("AdminInvitationSentBy", fields: [invitationSentById], references: [id])
+-  invitationsSent          AdminUser[]            @relation("AdminInvitationSentBy")
++  id                       String                  @id @default(uuid())
++  email                    String                  @unique
++  createdAt                DateTime                @default(now())
++  externalAuthId           String?                 @unique
++  deactivatedAt            DateTime?
++  deactivationReason       String?
++  createdById              String?
++  isActive                 Boolean                 @default(false)
++  lastSeenAt               DateTime?
++  roleId                   String?
++  updatedAt                DateTime                @updatedAt
++  invitationSentAt         DateTime?
++  invitationSentCount      Int                     @default(0)
++  status                   AdminUserStatus         @default(pending)
++  employeeId               String?                 @unique
++  firstName                String
++  lastName                 String
++  middleName               String?
++  invitationExpiresAt      DateTime?
++  reviewAvailability       AdminReviewAvailability @default(AVAILABLE)
++  unavailableFrom          DateTime?
++  unavailableUntil         DateTime?
++  unavailableReason        String?
++  invitationSentById       String?
++  notifications            AdminNotification[]
++  permissionSetup          AdminPermissionSetup?   @relation("PermissionSetupSubject")
++  permissionSetupsResolved AdminPermissionSetup[]  @relation("PermissionSetupResolvedBy")
++  createdBy                AdminUser?              @relation("AdminCreatedBy", fields: [createdById], references: [id])
++  createdAdmins            AdminUser[]             @relation("AdminCreatedBy")
++  invitationSentBy         AdminUser?              @relation("AdminInvitationSentBy", fields: [invitationSentById], references: [id])
++  invitationsSent          AdminUser[]             @relation("AdminInvitationSentBy")
++  role                     AdminRole?              @relation(fields: [roleId], references: [id])
++  permissions              AdminUserPermission[]   @relation("UserPermissions")
++  granted                  AdminUserPermission[]   @relation("PermissionGrantedBy")
+   scopes                   AdminUserScope[]
+-  mealEscalationsCreated   MealEscalation[]       @relation("MealEscalationCreatedBy")
+-  mealEscalationsAssigned  MealEscalation[]       @relation("MealEscalationAssignedTo")
+-  mealEscalationsResolved  MealEscalation[]       @relation("MealEscalationResolvedBy")
+-  permissions              AdminUserPermission[]  @relation("UserPermissions")
+-  granted                  AdminUserPermission[]  @relation("PermissionGrantedBy")
+   auditLogs                AuditLog[]
+-  notifications            AdminNotification[]
+-  permissionSetup          AdminPermissionSetup?  @relation("PermissionSetupSubject")
+-  permissionSetupsResolved AdminPermissionSetup[] @relation("PermissionSetupResolvedBy")
++  mealEscalationsAssigned  MealEscalation[]        @relation("MealEscalationAssignedTo")
++  mealEscalationsCreated   MealEscalation[]        @relation("MealEscalationCreatedBy")
++  mealEscalationsResolved  MealEscalation[]        @relation("MealEscalationResolvedBy")
+ 
+   @@index([externalAuthId])
+   @@index([roleId])
+@@ -65,18 +55,6 @@
+   @@index([reviewAvailability])
+ }
+ 
+-enum AdminReviewAvailability {
+-  AVAILABLE
+-  UNAVAILABLE
+-}
+-
+-//* An invited administrator's INITIAL permission setup — one row per account,
+-//* shared by everyone who may complete it. Who may see or complete it is never
+-//* stored: it is derived from live roles, scopes and effective permissions on
+-//* every read (admin/lib/delegation/setup-audience.ts). Opened when an
+-//* invitation is actually sent to an account with no grants; completed by the
+-//* first non-empty grant; reopened when a role or scope change clears grants;
+-//* cancelled on deactivation; deleted on reactivation (a new cycle).
+ model AdminPermissionSetup {
+   adminUserId  String                     @id
+   status       AdminPermissionSetupStatus @default(PENDING)
+@@ -84,26 +62,12 @@
+   resolvedAt   DateTime?
+   resolvedById String?
+   updatedAt    DateTime                   @updatedAt
+-
+-  adminUser  AdminUser  @relation("PermissionSetupSubject", fields: [adminUserId], references: [id], onDelete: Cascade)
+-  resolvedBy AdminUser? @relation("PermissionSetupResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
++  adminUser    AdminUser                  @relation("PermissionSetupSubject", fields: [adminUserId], references: [id], onDelete: Cascade)
++  resolvedBy   AdminUser?                 @relation("PermissionSetupResolvedBy", fields: [resolvedById], references: [id])
+ 
+   @@index([status, openedAt])
+ }
+ 
+-enum AdminPermissionSetupStatus {
+-  PENDING
+-  COMPLETED
+-  CANCELLED
+-}
+-
+-//* Admin-facing in-app notification center — the AdminUser counterpart to
+-//* MerchantNotification. Starts with one type (a stale-unclaimed compliance
+-//* case nudge, see compliance-case-sync.job.ts); metadata carries enough
+-//* to deep-link (e.g. merchantId/documentTypeId) without needing per-type
+-//* columns. Deliberately no email/push here — this is the in-app-only
+-//* notification the user asked for; email escalation for admins, if ever
+-//* needed, is a separate future decision, not assumed here.
+ model AdminNotification {
+   id          String                @id @default(uuid())
+   adminUserId String
+@@ -114,134 +78,80 @@
+   isRead      Boolean               @default(false)
+   readAt      DateTime?
+   createdAt   DateTime              @default(now())
+-
+-  adminUser AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
++  adminUser   AdminUser             @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+ 
+   @@index([adminUserId])
+   @@index([adminUserId, isRead])
+   @@index([createdAt])
+ }
+ 
+-enum AdminNotificationType {
+-  COMPLIANCE_CASE_STALE
+-  //* Merchant-appeal workflow rework (2026-08-28) — same three-event shape
+-  //* as the compliance-case notifications, plus a resolution notice (an
+-  //* appeal is a formal dispute someone is waiting on the outcome of, so
+-  //* the admin who logged it is notified when it's decided).
+-  APPEAL_STALE_UNCLAIMED
+-  APPEAL_ESCALATED
+-  APPEAL_RESOLVED
+-  //* Payout-account review workflow (2026-09-09) — the same escalate/assign
+-  //* pair the appeal queue uses. ESCALATED goes to every in-country
+-  //* RECEIVE_ESCALATION holder (open pool); ASSIGNED goes to one named
+-  //* admin after a supervisory reassignment.
+-  PAYOUT_ACCOUNT_ESCALATED
+-  PAYOUT_ACCOUNT_ASSIGNED
+-  //* A merchant public profile was just flagged by the automated content
+-  //* checks (profanity / impersonation / duplicate name) — fired at flag
+-  //* time on both create and edit, to MERCHANTS_PROFILES_MODERATE holders
+-  //* scoped to the merchant's country. PROFILE_STALE_FLAGGED below is the
+-  //* separate 24h "still unreviewed" nudge.
+-  PROFILE_FLAGGED
+-  //* Merchant public-profile flag sitting unactioned too long — same
+-  //* stale-alert shape as COMPLIANCE_CASE_STALE, gated on
+-  //* MERCHANTS_PROFILES_MODERATE instead of a dedicated receive-alert
+-  //* permission (see PROFILE_STALE_NOTIFY_HOURS's doc comment for why).
+-  PROFILE_STALE_FLAGGED
+-  //* An operational zone was suspended/paused/retired/reactivated, or its
+-  //* capability level changed. Sent to SETTINGS_ZONES_RECEIVE_ALERT holders
+-  //* scoped to the zone's city or country (never global). title/message
+-  //* carry the specifics; the split is only for category grouping.
+-  ZONE_STATUS_CHANGED
+-  ZONE_CAPABILITY_CHANGED
+-  //* An outlet was automatically taken offline because a CRITICAL document
+-  //* expired past its grace window. Sent to MERCHANTS_OUTLETS_MODERATE holders
+-  //* scoped to the outlet's country/city (never global).
+-  OUTLET_AUTO_SUSPENDED
+-  //* A merchant's new payout account landed in FAILED / REQUIRES_REVIEW at
+-  //* creation. Sent to MERCHANTS_PAYOUT_ACCOUNTS_MANAGE holders who are
+-  //* GLOBAL-scoped or COUNTRY-scoped to the merchant's country. Deep-links to
+-  //* the Finance → Merchant Payout Accounts review page.
+-  PAYOUT_ACCOUNT_NEEDS_REVIEW
+-}
+-
+ model AdminRole {
+-  id          String   @id @default(uuid())
+-  name        String   @unique
++  id          String                @id @default(uuid())
++  name        String                @unique
+   displayName String
+   description String?
+-  createdAt   DateTime @default(now())
+-
+-  users       AdminUser[]
++  createdAt   DateTime              @default(now())
+   permissions AdminRolePermission[]
++  users       AdminUser[]
+ }
+ 
+ model AdminPermission {
+-  id          String  @id @default(uuid())
+-  key         String  @unique
++  id          String                @id @default(uuid())
++  key         String                @unique
+   module      String
+   description String?
+-  isActive    Boolean @default(true)
+-
+-  roles AdminRolePermission[]
+-  users AdminUserPermission[]
++  isActive    Boolean               @default(true)
++  roles       AdminRolePermission[]
++  users       AdminUserPermission[]
+ }
+ 
+ model AdminRolePermission {
+   roleId       String
+   permissionId String
+-
+-  role       AdminRole       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+-  permission AdminPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
++  permission   AdminPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
++  role         AdminRole       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+ 
+   @@id([roleId, permissionId])
+   @@index([permissionId])
+ }
+ 
+ model AdminUserPermission {
+-  id           String   @id @default(uuid())
++  id           String          @id @default(uuid())
+   adminUserId  String
+   permissionId String
+   grantedById  String
+-  grantedAt    DateTime @default(now())
+-
+-  adminUser  AdminUser       @relation("UserPermissions", fields: [adminUserId], references: [id], onDelete: Cascade)
+-  permission AdminPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+-  grantedBy  AdminUser       @relation("PermissionGrantedBy", fields: [grantedById], references: [id])
++  grantedAt    DateTime        @default(now())
++  adminUser    AdminUser       @relation("UserPermissions", fields: [adminUserId], references: [id], onDelete: Cascade)
++  grantedBy    AdminUser       @relation("PermissionGrantedBy", fields: [grantedById], references: [id])
++  permission   AdminPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+ 
+   @@unique([adminUserId, permissionId])
+   @@index([adminUserId])
+   @@index([permissionId])
+ }
+ 
+-///* Geographic scope for an admin user.
++/// * Geographic scope for an admin user.
+ /// scopeType = GLOBAL  → countryId and cityId are null
+ /// scopeType = COUNTRY → countryId set, cityId null
+ /// scopeType = CITY    → both set
+ ///
+-///* Valid scope types per role (enforced at service layer):
+-///   super_admin     → GLOBAL only
+-///   identity_admin  → COUNTRY or GLOBAL (GLOBAL requires super_admin grant)
+-///   finance         → COUNTRY
+-///   merchant_ops      → COUNTRY or CITY
+-///   customer_care   → CITY or COUNTRY (city preferred)
+-///   courier_ops     → CITY only
+-///   operations_admin→ GLOBAL only (temporary — every market shares the same launch process for now)
+-//* ONE row per admin — GLOBAL, exactly one country, or exactly one city.
+-//* Enforced in the database by migration 20261006090000_admin_single_scope
+-//* (a unique index on adminUserId, written partial so Prisma's drift check
+-//* leaves it alone, plus a shape CHECK). A CITY row's countryId is its city's
+-//* country, set from the city; readers derive it from the city, never trust it.
++/// * Valid scope types per role (enforced at service layer):
++/// super_admin     → GLOBAL only
++/// identity_admin  → COUNTRY or GLOBAL (GLOBAL requires super_admin grant)
++/// finance         → COUNTRY
++/// merchant_ops      → COUNTRY or CITY
++/// customer_care   → CITY or COUNTRY (city preferred)
++/// courier_ops     → CITY only
++/// operations_admin→ GLOBAL only (temporary — every market shares the same launch process for now)
+ model AdminUserScope {
+   id          String         @id @default(uuid())
+   adminUserId String
+   scopeType   AdminScopeType
+   countryId   String?
+   cityId      String?
+-
+-  adminUser AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+-  country   Country?  @relation(fields: [countryId], references: [id])
+-  city      City?     @relation(fields: [cityId], references: [id])
++  adminUser   AdminUser      @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
++  city        City?          @relation(fields: [cityId], references: [id])
++  country     Country?       @relation(fields: [countryId], references: [id])
+ 
+   @@unique([adminUserId, scopeType, countryId, cityId])
+   @@index([adminUserId])
+@@ -249,19 +159,16 @@
+   @@index([cityId])
+ }
+ 
+-//* Append-only audit log across all models. Written asynchronously — never blocks a request.
+-
+ model AuditLog {
+-  id          String   @id @default(uuid())
++  id          String     @id @default(uuid())
+   adminUserId String?
+   action      String
+   entityType  String
+   entityId    String?
+   changes     Json?
+   metadata    Json?
+-  createdAt   DateTime @default(now())
+-
+-  adminUser AdminUser? @relation(fields: [adminUserId], references: [id])
++  createdAt   DateTime   @default(now())
++  adminUser   AdminUser? @relation(fields: [adminUserId], references: [id])
+ 
+   @@index([adminUserId, createdAt])
+   @@index([action, createdAt])
+@@ -269,13 +176,11 @@
+   @@index([createdAt])
+ }
+ 
+-//* Long-term audit record storage.
+-/**
+- * Records are moved here from AuditLog after AUDIT_HOT_DAYS (90 days)
+- * /// by the monthly audit-archive cron job.
+- * /// Not shown in admin UI by default — accessible via export or direct query.
+- * /// Deleted after AUDIT_DELETE_DAYS (730 days) by the same job.
+- */
++/// *
++///  * Records are moved here from AuditLog after AUDIT_HOT_DAYS (90 days)
++///  * /// by the monthly audit-archive cron job.
++///  * /// Not shown in admin UI by default — accessible via export or direct query.
++///  * /// Deleted after AUDIT_DELETE_DAYS (730 days) by the same job.
+ model AuditLogArchive {
+   id          String   @id @default(uuid())
+   adminUserId String
+@@ -309,9 +214,9 @@
+   label       String
+   description String?
+   appliesTo   String[]
+-  countryId   String?
+   isActive    Boolean  @default(true)
+   createdAt   DateTime @default(now())
++  countryId   String?
+ 
+   @@unique([code, countryId])
+   @@index([isActive])
+@@ -326,82 +231,58 @@
+   metadata  Json?
+ }
+ 
+-//* =========GEOGRAPHY & CONFIGURATION=============
+-
+ model Region {
+   id               String    @id @default(uuid())
+-  name             String    @unique // "East Africa", "West Africa"
+-  slug             String    @unique // "east-africa", "west-africa"
+-  code             String    @unique // "EAF", "WAF", "SAF" — short display code
++  name             String    @unique
++  slug             String    @unique
++  code             String    @unique
+   description      String?
+   status           GeoStatus @default(ACTIVE)
+   createdByAdminId String?
+   createdAt        DateTime  @default(now())
+   updatedAt        DateTime  @updatedAt
+-
+-  countries Country[]
++  countries        Country[]
+ 
+   @@index([status])
+   @@index([slug])
+ }
+ 
+ model Country {
+-  id               String    @id @default(uuid())
+-  name             String    @unique
+-  code             String    @unique
+-  slug             String    @unique
+-  //* Legacy plain-string ISO code — retained for compatibility during the
+-  //* finance migration. New code should read `currencyCode` / `currencyRef`.
+-  currency         String
+-  currencySymbol   String?
+-  //* Finance Phase 1A — FK into the Currency reference table. Nullable
+-  //* while backfilling; the seed sets it for every country whose `currency`
+-  //* matches a seeded Currency row. Becomes the source of truth (and
+-  //* `currency` is dropped) in a later phase.
+-  currencyCode     String?
+-  currencyRef      Currency? @relation(fields: [currencyCode], references: [code])
+-  phoneCode        String
+-  timezones        String[]
+-  regionId         String?
+-  region           Region?   @relation(fields: [regionId], references: [id])
+-  status           GeoStatus @default(ACTIVE)
+-  createdByAdminId String?
+-  createdAt        DateTime  @default(now())
+-
+-  //* Go-live milestones, independent of `status`. Being ACTIVE means "we
+-  //* operate here" — it does NOT mean merchants can onboard or that customers
+-  //* should be advertised to yet. These flags cover the setup window
+-  //* (hiring, shop setup) between activation and actually opening up.
+-  //* readyForCustomerOperations is expected to only ever be set after
+-  //* readyForMerchantOnboarding (enforced at the service layer, not here).
+-  readyForMerchantOnboarding    Boolean   @default(false)
+-  merchantOnboardingReadyAt     DateTime?
+-  merchantOnboardingReadyById   String?
+-  readyForCustomerOperations  Boolean   @default(false)
++  id                          String                   @id @default(uuid())
++  name                        String                   @unique
++  code                        String                   @unique
++  currency                    String
++  phoneCode                   String
++  status                      GeoStatus                @default(ACTIVE)
++  createdByAdminId            String?
++  createdAt                   DateTime                 @default(now())
++  currencySymbol              String?
++  timezones                   String[]
++  slug                        String                   @unique
++  regionId                    String?
+   customerOperationsReadyAt   DateTime?
+   customerOperationsReadyById String?
+-
+-  //* Whether outlets in this country need a physical premises inspection,
+-  //* and when. See OutletInspectionPolicy. Admin-configurable; the default
+-  //* gates meal-plan eligibility only.
+-  outletInspectionPolicy OutletInspectionPolicy @default(MEAL_PLAN_ONLY)
+-
+-  cities             City[]
+-  documentTypes      DocumentTypeConfig[]
+-  merchants            MerchantAccount[]
+-  merchantApplications MerchantApplication[]
+-  merchantTypes        MerchantTypeCountry[]
+-  cuisines           CuisineCountry[]
+-  dietaryTags        DietaryTagCountry[]
+-  adminScopes        AdminUserScope[]
+-
+-  //* Finance Phase 1B — a country's financial operating configuration
+-  //* (1:1) and its provider-account wiring (1:N, only one ACTIVE).
+-  financialConfig  CountryFinancialConfig?
+-  providerAccounts CountryProviderAccount[]
+-  taxRates         CountryTaxRate[]
+-  taxConfig        CountryTaxConfig?
+-  heroPromotions   HeroPromotion[]
++  readyForCustomerOperations  Boolean                  @default(false)
++  readyForMerchantOnboarding  Boolean                  @default(false)
++  merchantOnboardingReadyAt   DateTime?
++  merchantOnboardingReadyById String?
++  outletInspectionPolicy      OutletInspectionPolicy   @default(MEAL_PLAN_ONLY)
++  currencyCode                String?
++  adminScopes                 AdminUserScope[]
++  cities                      City[]
++  currencyRef                 Currency?                @relation(fields: [currencyCode], references: [code])
++  region                      Region?                  @relation(fields: [regionId], references: [id])
++  financialConfig             CountryFinancialConfig?
++  providerAccounts            CountryProviderAccount[]
++  taxConfig                   CountryTaxConfig?
++  taxRates                    CountryTaxRate[]
++  cuisines                    CuisineCountry[]
++  dietaryTags                 DietaryTagCountry[]
++  documentTypes               DocumentTypeConfig[]
++  heroPromotions              HeroPromotion[]
++  merchants                   MerchantAccount[]
++  merchantApplications        MerchantApplication[]
++  merchantTypes               MerchantTypeCountry[]
+ 
+   @@index([status])
+   @@index([slug])
+@@ -410,42 +291,36 @@
+ }
+ 
+ model City {
+-  id               String    @id @default(uuid())
+-  countryId        String
+-  name             String
+-  code             String?   @unique // system-generated, e.g. "NAIROBI_KENYA" — see admin.city.service.ts
+-  slug             String    @unique
+-  timezone         String
+-  latitude         Float? // centroid — Mapbox fly-to only
+-  longitude        Float? // centroid — Mapbox fly-to only
+-  status           GeoStatus @default(ACTIVE)
+-  createdByAdminId String?
+-
+-  //* Deactivation audit trail — mirrors MerchantAccount's suspensionReason/
+-  //* suspendedAt convention. Cleared back to null on reactivation.
+-  deactivatedByAdminId String?
++  id                   String               @id @default(uuid())
++  countryId            String
++  name                 String
++  code                 String?              @unique
++  timezone             String
++  latitude             Float?
++  longitude            Float?
++  status               GeoStatus            @default(ACTIVE)
++  createdByAdminId     String?
++  createdAt            DateTime             @default(now())
++  updatedAt            DateTime             @updatedAt
++  boundary             Json?
++  boundarySetAt        DateTime?
++  boundarySetById      String?
++  boundarySource       String?
++  boundingBox          Json?
++  osmId                String?
++  slug                 String               @unique
+   deactivatedAt        DateTime?
++  deactivatedByAdminId String?
+   deactivationReason   String?
+-
+-  boundary        Json? // GeoJSON Polygon | MultiPolygon — city operational boundary
+-  boundingBox     Json? // { north, south, east, west }   — derived cache, never manual
+-  osmId           String? // OSM relation ID (numeric string) stored after OSM search
+-  boundarySource  String? // "OSM" | "MANUAL"
+-  boundarySetAt   DateTime?
+-  boundarySetById String?
+-
+-  createdAt DateTime @default(now())
+-  updatedAt DateTime @updatedAt
+-
+-  country         Country              @relation(fields: [countryId], references: [id])
+-  documentTypes   DocumentTypeConfig[]
+-  zones           Zone[]
+-  marketSignals   MarketSignal[]
+-  serviceAreas    ServiceArea[]
+-  deliveryZones   DeliveryZone[]
+-  adminScopes     AdminUserScope[]
+-  heroPromotions  HeroPromotion[]
+-  consumerMarkets ConsumerMarket[]
++  adminScopes          AdminUserScope[]
++  country              Country              @relation(fields: [countryId], references: [id])
++  consumerMarkets      ConsumerMarket[]
++  deliveryZones        DeliveryZone[]
++  documentTypes        DocumentTypeConfig[]
++  heroPromotions       HeroPromotion[]
++  marketSignals        MarketSignal[]
++  serviceAreas         ServiceArea[]
++  zones                Zone[]
+ 
+   @@unique([countryId, name])
+   @@index([countryId])
+@@ -453,84 +328,28 @@
+   @@index([slug])
+ }
+ 
+-//* =========OPERATIONAL ZONES=============
+-//
+-// Zone is the operational-policy container inside a City — the middle of the
+-// Merchant → Outlet → Zone → City hierarchy. Every outlet resolves to at most
+-// one zone (Outlet.zoneId). A location inside the city boundary that falls in
+-// no zone is treated as the REGISTRATION_ONLY floor by the resolver — no Zone
+-// row is required for that. Zones never exist outside the city boundary;
+-// everything outside is destination space only (see the geographic-operations
+-// review doc).
+-//
+-// Two orthogonal state axes, deliberately separate:
+-//   • `level`             — capability ladder (what is structurally possible
+-//                           here). Monotonic: each level includes every lower
+-//                           level's allowances. Changes ONLY by an explicit,
+-//                           audited admin decision. See ZONE_CAPABILITIES in
+-//                           @repo/geo for the level → flags mapping.
+-//   • `operationalStatus` — is the zone running right now. Suspending pauses
+-//                           orders/deliveries WITHOUT touching `level`;
+-//                           capability is preserved and restored by setting it
+-//                           back to ACTIVE.
+-// `status` (GeoStatus) is a third, structural axis matching ServiceArea/
+-// DeliveryZone/City: INACTIVE = the zone row has been retired/superseded and
+-// is excluded from point resolution entirely.
+-//
+-// Relationship to the legacy ServiceArea/ServiceAreaMode model below: Zone is
+-// its replacement, and Outlet has now fully moved across — Outlet.zoneId is
+-// the only geography an outlet carries. Outlet.serviceMode / isUnzoned and the
+-// OutletServiceArea join were dropped (2026-09-09) because nothing ever wrote
+-// them: every outlet sat at the INACTIVE default forever, so any code that had
+-// read them would have been reading a lie.
+-// ServiceArea itself is NOT dead and stays: DeliveryZone is validated against
+-// FULL_SERVICE areas, clearing a city boundary is blocked while any exist, and
+-// the country checklist counts them. Folding it into Zone is a real
+-// architectural decision about the courier layer, not a cleanup.
+-// DeliveryZone likewise stays — a distinct courier-capacity layer, not a
+-// capability container (a future rename to CourierZone is noted in the review
+-// doc, not done here).
+-
+ model Zone {
+-  id         String @id @default(uuid())
+-  cityId     String
+-  //* OPERATIONAL name. Written for and by ops, and never shown to a customer
+-  //* — "Karen-Langata-SouthC-Upperhill Area" is a real value here.
+-  name       String
+-  //* CUSTOMER-FACING name, and the only one the storefront ever renders.
+-  //* Required, because the alternative is an optional field that nobody fills
+-  //* in and a fallback to `name` that silently publishes ops vocabulary — the
+-  //* exact failure this column exists to end. Backfilled from `name` by the
+-  //* migration that added it, so every pre-existing zone needs one edit.
+-  publicName String
+-  boundaries Json // GeoJSON Polygon | MultiPolygon — must sit within the city boundary (enforced at the service layer, a later stage)
+-
+-  //* Capability ladder — see ZoneLevel. Monotonic. Promotion/demotion is an
+-  //* explicit admin decision informed by supply/demand data, never automatic.
+-  level                 ZoneLevel @default(REGISTRATION_ONLY)
+-  levelChangedAt        DateTime?
+-  levelChangedByAdminId String?
+-  levelChangeReason     String?
+-
+-  //* Operational status — orthogonal to `level`. See ZoneOperationalStatus.
+-  //* `pausedUntil` is a planned-maintenance auto-resume hint; the job that
+-  //* acts on it is a later stage.
++  id                           String                @id @default(uuid())
++  cityId                       String
++  name                         String
++  boundaries                   Json
++  level                        ZoneLevel             @default(REGISTRATION_ONLY)
++  levelChangedAt               DateTime?
++  levelChangedByAdminId        String?
++  levelChangeReason            String?
+   operationalStatus            ZoneOperationalStatus @default(ACTIVE)
+   operationalStatusReason      String?
+   operationalStatusChangedAt   DateTime?
+   operationalStatusChangedById String?
+   pausedUntil                  DateTime?
+-
+-  //* Record lifecycle (mirrors ServiceArea/DeliveryZone/City).
+-  status GeoStatus @default(ACTIVE)
+-
+-  createdByAdminId String?
+-  createdAt        DateTime @default(now())
+-  updatedAt        DateTime @updatedAt
+-
+-  city          City           @relation(fields: [cityId], references: [id], onDelete: Cascade)
+-  outlets       Outlet[]
+-  marketSignals MarketSignal[]
++  status                       GeoStatus             @default(ACTIVE)
++  createdByAdminId             String?
++  createdAt                    DateTime              @default(now())
++  updatedAt                    DateTime              @updatedAt
++  publicName                   String
++  marketSignals                MarketSignal[]
++  outlets                      Outlet[]
++  city                         City                  @relation(fields: [cityId], references: [id], onDelete: Cascade)
+ 
+   @@unique([cityId, name])
+   @@index([cityId])
+@@ -539,72 +358,45 @@
+   @@index([operationalStatus])
+ }
+ 
+-//* =========MARKET SIGNALS=============
+-//
+-// Supply and demand collected AHEAD of operating somewhere — the two
+-// independent launch inputs that inform (never auto-trigger) an admin's
+-// decision to create a zone or promote one's level. A signal is captured at
+-// a point; if that point is inside a zone it's tagged with it, otherwise it
+-// counts toward the unzoned-inside-boundary or outside-boundary bucket.
+-// See the geographic-operations review doc's "Registration philosophy".
+-//
+-// CUSTOMER_INTEREST is captured with contact fields only for now —
+-// consumerAccountId waits for the customer app / a ConsumerAccount to point
+-// at. MERCHANT_INTEREST may carry merchantAccountId when an existing merchant asks
+-// to expand.
+-
+ model MarketSignal {
+-  id                 String           @id @default(uuid())
++  id                 String             @id @default(uuid())
+   type               MarketSignalType
+   cityId             String
+   zoneId             String?
+   latitude           Float
+   longitude          Float
+-  withinCityBoundary Boolean          @default(false)
+-
+-  merchantAccountId String?
+-  contactName     String?
+-  contactEmail    String?
+-  contactPhone    String?
+-  note            String?
+-  source          String? // "merchant_dashboard" | "admin" | "landing_page" | "customer_app"
+-
+-  status            MarketSignalStatus @default(OPEN)
+-  reviewedByAdminId String?
+-  reviewedAt        DateTime?
+-  createdAt         DateTime           @default(now())
+-  updatedAt         DateTime           @updatedAt
+-
+-  city          City           @relation(fields: [cityId], references: [id], onDelete: Cascade)
+-  zone          Zone?          @relation(fields: [zoneId], references: [id], onDelete: SetNull)
+-  merchantAccount MerchantAccount? @relation(fields: [merchantAccountId], references: [id], onDelete: SetNull)
++  withinCityBoundary Boolean            @default(false)
++  merchantAccountId  String?
++  contactName        String?
++  contactEmail       String?
++  contactPhone       String?
++  note               String?
++  source             String?
++  status             MarketSignalStatus @default(OPEN)
++  reviewedByAdminId  String?
++  reviewedAt         DateTime?
++  createdAt          DateTime           @default(now())
++  updatedAt          DateTime           @updatedAt
++  city               City               @relation(fields: [cityId], references: [id], onDelete: Cascade)
++  merchantAccount    MerchantAccount?   @relation(fields: [merchantAccountId], references: [id])
++  zone               Zone?              @relation(fields: [zoneId], references: [id])
+ 
+   @@index([cityId, type, status])
+   @@index([zoneId])
+   @@index([status])
+ }
+ 
+-// Added: mode ServiceAreaMode — what level of service applies in this polygon.
+-//
+-// All four modes are stored as distinct ServiceArea records.
+-// The admin draws a polygon and assigns it a mode — all on the same page.
+-// EXCLUDED areas are stored but never returned by merchant/customer APIs.
+-//
+-// Any outlet location inside the city boundary but not covered by any
+-// ServiceArea polygon is treated as WAITLIST by the resolver (not UNZONED).
+-
+ model ServiceArea {
+   id               String          @id @default(uuid())
+   cityId           String
+   name             String
+-  boundaries       Json // GeoJSON Polygon | MultiPolygon
+-  mode             ServiceAreaMode @default(WAITLIST)
++  boundaries       Json
+   status           GeoStatus       @default(ACTIVE)
+-  createdByAdminId String?
+   createdAt        DateTime        @default(now())
+   updatedAt        DateTime        @updatedAt
+-
+-  city City @relation(fields: [cityId], references: [id], onDelete: Cascade)
++  createdByAdminId String?
++  mode             ServiceAreaMode @default(WAITLIST)
++  city             City            @relation(fields: [cityId], references: [id], onDelete: Cascade)
+ 
+   @@unique([cityId, name])
+   @@index([cityId])
+@@ -612,43 +404,33 @@
+   @@index([mode])
+ }
+ 
+-// Permanent logistics zones — drawn by courier_ops on a SEPARATE admin page.
+-// Only valid inside FULL_SERVICE areas.
+-// No overlaps allowed within a city (backend warns, does not block).
+-
+ model DeliveryZone {
+-  id               String    @id @default(uuid())
++  id               String              @id @default(uuid())
+   cityId           String
+   name             String
+-  boundaries       Json // GeoJSON Polygon | MultiPolygon
+-  status           GeoStatus @default(ACTIVE)
++  boundaries       Json
++  status           GeoStatus           @default(ACTIVE)
+   maxCourierCount  Int?
+   createdByAdminId String?
+-  createdAt        DateTime  @default(now())
+-  updatedAt        DateTime  @updatedAt
+-
+-  city       City                @relation(fields: [cityId], references: [id], onDelete: Cascade)
+-  batchZones MealPlanBatchZone[]
++  createdAt        DateTime            @default(now())
++  updatedAt        DateTime            @updatedAt
++  city             City                @relation(fields: [cityId], references: [id], onDelete: Cascade)
++  batchZones       MealPlanBatchZone[]
+ 
+   @@unique([cityId, name])
+   @@index([cityId])
+   @@index([status])
+ }
+ 
+-// Ephemeral zone — computed ONCE after subscription window closes.
+-// Groups geographically close subscribers of a single meal plan.
+-// The same courier covers this zone for the ENTIRE meal plan lifecycle,
+-// delivering a different meal each day in the same time window.
+-// Individual daily delivery records are tracked elsewhere (order/delivery layer).
+ model MealPlanBatchZone {
+   id              String          @id @default(uuid())
+-  code            String          @unique // auto-generated: "MP-{planId[:8]}-Z{n}"
++  code            String          @unique
+   mealPlanId      String
+-  deliveryZoneId  String? // nearest permanent zone — nullable, reference only
+-  cityId          String // denormalised for queries
+-  boundaries      Json // GeoJSON Polygon — convex hull of subscriber cluster
+-  windowStart     String // "18:00" HH:MM — same every delivery day
+-  windowEnd       String // "19:00" HH:MM
++  deliveryZoneId  String?
++  cityId          String
++  boundaries      Json
++  windowStart     String
++  windowEnd       String
+   subscriberCount Int             @default(0)
+   status          BatchZoneStatus @default(PENDING)
+   computedAt      DateTime        @default(now())
+@@ -656,9 +438,8 @@
+   completedAt     DateTime?
+   createdAt       DateTime        @default(now())
+   updatedAt       DateTime        @updatedAt
+-
+-  mealPlan     MealPlan      @relation(fields: [mealPlanId], references: [id], onDelete: Cascade)
+-  deliveryZone DeliveryZone? @relation(fields: [deliveryZoneId], references: [id])
++  deliveryZone    DeliveryZone?   @relation(fields: [deliveryZoneId], references: [id])
++  mealPlan        MealPlan        @relation(fields: [mealPlanId], references: [id], onDelete: Cascade)
+ 
+   @@index([mealPlanId])
+   @@index([deliveryZoneId])
+@@ -666,135 +447,62 @@
+   @@index([status])
+ }
+ 
+-//* =========FINANCE FOUNDATION (Phase 1A + 1B)==========
+-//* Platform-level financial reference data + per-country financial
+-//* configuration. DailyBread owns the financial source of truth; payment
+-//* providers (Flutterwave/Stripe/…) are rails. See
+-//* apps/backend/src/modules/finance. Phase 1A: Currency + PaymentProvider
+-//* catalog. Phase 1B: CountryFinancialConfig + CountryProviderAccount.
+-//* Still deliberately NOT here: ledger / payments / payouts / settlement /
+-//* reconciliation — later phases.
+-
+-//* ISO-4217 currency reference. Exists so the financial domain never
+-//* treats currency as an arbitrary string — an amount is always
+-//* (integer minor units + a currency that resolves here). `code` is the
+-//* natural key (e.g. "KES", "USD"). Country.currency (a plain string) is
+-//* kept during migration; Country.currencyCode is the new FK.
+ model Currency {
+-  code             String                 @id // ISO-4217, uppercase
+-  name             String // "Kenyan Shilling"
+-  symbol           String? // "KSh"
+-  //* Number of decimal places the currency's minor unit uses — 2 for most
+-  //* (KES/USD/EUR), 0 for JPY/UGX-style, 3 for BHD/KWD. Drives how an
+-  //* amountMinor integer maps to a human-facing value; never assumed to be 2.
+-  minorUnitDigits  Int                    @default(2)
+-  status           FinanceReferenceStatus @default(ACTIVE)
++  code             String                   @id
++  name             String
++  symbol           String?
++  minorUnitDigits  Int                      @default(2)
++  status           FinanceReferenceStatus   @default(ACTIVE)
+   createdByAdminId String?
+-  createdAt        DateTime               @default(now())
+-  updatedAt        DateTime               @updatedAt
+-
++  createdAt        DateTime                 @default(now())
++  updatedAt        DateTime                 @updatedAt
+   countries        Country[]
+   financialConfigs CountryFinancialConfig[]
+ 
+   @@index([status])
+ }
+ 
+-//* Platform catalog of payment-provider IMPLEMENTATIONS the system knows
+-//* how to talk to (Flutterwave, Stripe, …). This is NOT provider
+-//* credentials and NOT a per-country wiring — it only declares what a
+-//* provider IS and what it CAN do. Credentials stay outside the DB
+-//* (see ProviderSecretsResolver); per-country wiring
+-//* (CountryProviderAccount) is a later phase. `capabilities` is the
+-//* declared capability set the future adapter is expected to implement —
+-//* a country can only enable a financial operation whose provider
+-//* declares the matching capability here.
+ model PaymentProvider {
+   id                  String                      @id @default(uuid())
+-  code                String                      @unique // "FLUTTERWAVE", "STRIPE"
++  code                String                      @unique
+   name                String
+   status              FinanceReferenceStatus      @default(ACTIVE)
+-  capabilities        PaymentProviderCapability[] // declared; empty = nothing enabled
+-  //* Which PaymentMethod.type values this provider can handle at all —
+-  //* kept coherent with `capabilities` at the service layer
+-  //* (validateProviderCapabilityCoherence).
++  capabilities        PaymentProviderCapability[]
+   methodTypes         PaymentMethodType[]
+-  //* ISO-4217 codes the provider supports; empty = unrestricted / not yet declared.
+   supportedCurrencies String[]
+   description         String?
+   createdByAdminId    String?
+   createdAt           DateTime                    @default(now())
+   updatedAt           DateTime                    @updatedAt
+-
+-  countryAccounts CountryProviderAccount[]
++  countryAccounts     CountryProviderAccount[]
+ 
+   @@index([status])
+ }
+ 
+-//* A configured provider account belonging to one country. This is the
+-//* "Kenya uses THIS Flutterwave account, in THIS environment" layer —
+-//* distinct from PaymentProvider ("Flutterwave exists") and from
+-//* CountryFinancialConfig ("Kenya's financial settings").
+-//*
+-//* Append-only by policy: never hard-deleted (historical financial
+-//* records will attribute to a specific account id) — retired via
+-//* status = DISABLED only.
+-//*
+-//* A country may have MANY ACTIVE accounts at once — one per capability
+-//* domain (e.g. collection via Provider A, payout via Provider B,
+-//* bank-account verification via Provider C). There is no "the country's
+-//* active/primary account": every runtime provider call resolves a
+-//* specific account by explicit routing context —
+-//* CountryPaymentMethod.countryProviderAccountId for method-specific
+-//* business capabilities, CountryFinancialConfig.bankVerificationProviderAccountId
+-//* for the country-global bank-account-resolution/verification capability.
+-//* See finance.providerGateway.service.ts (resolveProviderGateway).
+-//*
+-//* Secrets (API keys, webhook signing secrets) are NEVER stored here.
+-//* `secretAlias` is a non-secret pointer resolved by ProviderSecretsResolver.
+ model CountryProviderAccount {
+-  id                  String                       @id @default(uuid())
+-  countryId           String
+-  paymentProviderId   String
+-  environment         PaymentEnvironment
+-  //* Non-secret reference, e.g. "flutterwave_ke_primary". The actual
+-  //* credentials live outside the DB (env / secret manager).
+-  secretAlias         String
+-  //* Which of the provider's declared capabilities this account turns on
+-  //* for this country. MUST be a subset of PaymentProvider.capabilities
+-  //* (validateProviderCapabilityCoherence + assertEnabledSubsetOfProvider).
+-  enabledCapabilities PaymentProviderCapability[]
+-  accountLabel        String?
+-  //* The provider's own merchant/account identifier — a non-secret id used
+-  //* for reconciliation, safe to store.
+-  externalAccountId   String?
+-  status              CountryProviderAccountStatus @default(DRAFT)
+-
+-  activatedAt        DateTime?
+-  activatedByAdminId String?
+-  suspendedAt        DateTime?
+-  suspendedByAdminId String?
+-  suspensionReason   String?
+-  disabledAt         DateTime?
+-  disabledByAdminId  String?
+-
+-  createdByAdminId String?
+-  createdAt        DateTime @default(now())
+-  updatedAt        DateTime @updatedAt
+-
+-  country                    Country                  @relation(fields: [countryId], references: [id], onDelete: Cascade)
+-  paymentProvider            PaymentProvider          @relation(fields: [paymentProviderId], references: [id])
+-  //* The country-global bank-account verification/resolution bindings that
+-  //* point at this account. Keyed on (id, countryId) — same DB-enforced
+-  //* same-country guarantee as paymentMethods below. Modelled as a list for
+-  //* Prisma's sake (many-to-one, like paymentMethods); in practice at most
+-  //* one row, since CountryFinancialConfig is 1:1 with Country and the FK is
+-  //* same-country.
+-  bankVerificationForConfigs CountryFinancialConfig[] @relation("BankVerificationProviderAccount")
+-  //* Finance Phase 1C — the country payment methods routed through this
+-  //* account. The relation is keyed on (id, countryId) so a method can
+-  //* NEVER be wired to another country's provider account (DB-enforced, not
+-  //* just service-checked) — see CountryPaymentMethod.countryProviderAccount.
++  id                         String                       @id @default(uuid())
++  countryId                  String
++  paymentProviderId          String
++  environment                PaymentEnvironment
++  secretAlias                String
++  enabledCapabilities        PaymentProviderCapability[]
++  accountLabel               String?
++  externalAccountId          String?
++  status                     CountryProviderAccountStatus @default(DRAFT)
++  activatedAt                DateTime?
++  activatedByAdminId         String?
++  suspendedAt                DateTime?
++  suspendedByAdminId         String?
++  suspensionReason           String?
++  disabledAt                 DateTime?
++  disabledByAdminId          String?
++  createdByAdminId           String?
++  createdAt                  DateTime                     @default(now())
++  updatedAt                  DateTime                     @updatedAt
++  bankVerificationForConfigs CountryFinancialConfig?      @relation("BankVerificationProviderAccount")
+   paymentMethods             CountryPaymentMethod[]
++  country                    Country                      @relation(fields: [countryId], references: [id], onDelete: Cascade)
++  paymentProvider            PaymentProvider              @relation(fields: [paymentProviderId], references: [id])
+ 
+   @@unique([id, countryId])
+   @@index([countryId, status])
+@@ -802,189 +510,76 @@
+   @@index([status])
+ }
+ 
+-//* A country's financial operating configuration (1:1 with Country).
+-//* One mutable row — NOT versioned; historical attribution is preserved
+-//* by transactions snapshotting the CountryProviderAccount id + currency
+-//* they occurred under, and by provider accounts never being deleted.
+-//*
+-//* "Config row exists" != "country is financially operational". Operational
+-//* requires status = ACTIVE, an ACTIVE currency, the relevant enabled
+-//* switch, and — per capability — a usable CountryProviderAccount reachable
+-//* through explicit routing (method wiring for collection/payout,
+-//* bankVerificationProviderAccountId for bank-account verification). See the
+-//* readiness predicates in finance.readiness.service.ts.
+-//*
+-//* Provider routing is capability-scoped and explicit — there is no single
+-//* "active provider account" for the country. Method-specific business
+-//* capabilities (collection/payout) route via
+-//* CountryPaymentMethod.countryProviderAccountId; the country-global
+-//* bank-account-resolution/verification capability routes via
+-//* bankVerificationProviderAccountId below. A country may use the same
+-//* provider for all of them, or a different provider for each.
+ model CountryFinancialConfig {
+   id                                String                       @id @default(uuid())
+   countryId                         String                       @unique
+   currencyCode                      String?
+-  //* Country-global routing binding for the BANK_ACCOUNT_RESOLUTION /
+-  //* BANK_LIST capability (automatic merchant payout-account verification +
+-  //* the bank directory the merchant picks from — one provider by nature).
+-  //* Independent of collection/payout routing: NEVER inferred from a
+-  //* payment method's provider account. Nullable — unset means the country
+-  //* has no automatic bank verification yet (merchant payout accounts fall to
+-  //* the offline structural-check + manual-review path, unchanged). The FK
+-  //* is composite — (id, countryId) → (id, countryId) — so it can NEVER
+-  //* point at another country's provider account (DB-enforced).
+-  bankVerificationProviderAccountId String?
+-  //* HOW this country verifies a merchant's bank payout account. Distinct from
+-  //* the routing binding above: that says WHO verifies, this says WHETHER an
+-  //* automated verifier is expected at all.
+-  //*   PROVIDER — a usable bankVerificationProviderAccount is required, and
+-  //*     readiness fails without one (e.g. Nigeria via dLocal).
+-  //*   MANUAL   — no provider can verify bank accounts in this market (e.g.
+-  //*     Kenya: no PSP offers KES name enquiry). The merchant uploads a proof
+-  //*     document (a PAYOUT_ACCOUNT-scoped DocumentTypeConfig) and an admin
+-  //*     verifies it by hand. A legitimate operating mode, not a gap —
+-  //*     readiness passes without a bound provider account.
+-  //* The two paths are deliberately SEPARATE: a PROVIDER-mode country never
+-  //* offers a manual document fallback, and a MANUAL-mode country never
+-  //* calls a provider. (A failure-driven fallback is a later decision.)
+-  bankVerificationMode              BankVerificationMode         @default(PROVIDER)
+-  //* Operational switches — the admin's deliberate "we are collecting /
+-  //* paying out here" decision, distinct from "the provider can technically
+-  //* do it". Mutable while ACTIVE (validated + audited).
+   collectionsEnabled                Boolean                      @default(false)
+   payoutsEnabled                    Boolean                      @default(false)
+   status                            CountryFinancialConfigStatus @default(DRAFT)
+-
+-  activatedAt        DateTime?
+-  activatedByAdminId String?
+-  suspendedAt        DateTime?
+-  suspendedByAdminId String?
+-  suspensionReason   String?
+-  disabledAt         DateTime?
+-  disabledByAdminId  String?
+-
+-  createdByAdminId String?
+-  createdAt        DateTime @default(now())
+-  updatedAt        DateTime @updatedAt
+-
+-  country                         Country                 @relation(fields: [countryId], references: [id], onDelete: Cascade)
+-  currency                        Currency?               @relation(fields: [currencyCode], references: [code])
+-  //* NoAction (not SetNull): Prisma forbids SetNull on a composite FK whose
+-  //* countryId leg is non-nullable — same reason CountryPaymentMethod uses
+-  //* NoAction. A provider account is never hard-deleted (retired via
+-  //* DISABLED), and disableProviderAccount explicitly nulls this pointer.
+-  bankVerificationProviderAccount CountryProviderAccount? @relation("BankVerificationProviderAccount", fields: [bankVerificationProviderAccountId, countryId], references: [id, countryId], onDelete: NoAction, onUpdate: NoAction, map: "CountryFinancialConfig_bankVerification_fkey")
++  activatedAt                       DateTime?
++  activatedByAdminId                String?
++  suspendedAt                       DateTime?
++  suspendedByAdminId                String?
++  suspensionReason                  String?
++  disabledAt                        DateTime?
++  disabledByAdminId                 String?
++  createdByAdminId                  String?
++  createdAt                         DateTime                     @default(now())
++  updatedAt                         DateTime                     @updatedAt
++  bankVerificationProviderAccountId String?
++  bankVerificationMode              BankVerificationMode         @default(PROVIDER)
++  bankVerificationProviderAccount   CountryProviderAccount?      @relation("BankVerificationProviderAccount", fields: [bankVerificationProviderAccountId, countryId], references: [id, countryId], onDelete: NoAction, onUpdate: NoAction, map: "CountryFinancialConfig_bankVerification_fkey")
++  country                           Country                      @relation(fields: [countryId], references: [id], onDelete: Cascade)
++  currency                          Currency?                    @relation(fields: [currencyCode], references: [code])
+ 
+   @@index([status])
+   @@index([currencyCode])
+   @@index([bankVerificationProviderAccountId])
+ }
+ 
+-//* =========CONSUMPTION TAX==========
+-//*
+-//* Tax is JURISDICTIONAL, and within one jurisdiction the rate depends on
+-//* WHAT the food is — in the UK a hot takeaway meal is standard-rated while
+-//* the same shop's cold sandwich is zero-rated, and several US states and
+-//* Canadian provinces draw comparable lines. A single rate per country is
+-//* therefore wrong in most markets, which is why Uber Eats carries a tax
+-//* category on the menu item rather than a store-wide rate.
+-//*
+-//* Shape is the global-catalog-plus-per-country-config pattern this schema
+-//* already uses four times (MerchantType/MerchantTypeCountry,
+-//* Cuisine/CuisineCountry, DietaryTag/DietaryTagCountry,
+-//* PaymentMethod/CountryPaymentMethod): TaxCategory is the platform's
+-//* vocabulary, CountryTaxRate is what ONE country charges for ONE category.
+-//* A flat-rate market configures exactly one category and its merchants never
+-//* meet the concept — MenuItem.taxCategoryId stays null and resolution falls
+-//* back to that country's standard rate.
+-//*
+-//* Deliberately NOT effective-dated, and deliberately no separate history
+-//* table. An order line snapshots the rate it was charged at, so "what rate
+-//* applied to this order" is answerable from the order; "when did this
+-//* country's rate change" is answerable from the append-only AuditLog, which
+-//* every mutation already writes. A third record of the same fact could only
+-//* disagree with the other two.
+-
+-//* One country's tax POSITION: how prices are quoted here, who is legally
+-//* the collector, and what the tax is called. Deliberately a table of its own
+-//* rather than columns on CountryFinancialConfig: the tax module owns its own
+-//* data so it stays independently extractable, and finance owns payment
+-//* rails, which is a different concern that merely sits adjacent. 1:1 with
+-//* Country, mirroring CountryFinancialConfig's shape.
+ model CountryTaxConfig {
+-  id        String @id @default(uuid())
+-  countryId String @unique
+-
+-  //* Whether a menu price already contains tax. Kenya, the UK, the EU and
+-  //* most of Africa quote tax-inclusive prices; the United States adds it at
+-  //* checkout. Default inclusive because it is the wider convention and the
+-  //* safer wrong answer: an inclusive price read as exclusive under-charges,
+-  //* while the reverse over-charges the customer.
++  id               String      @id @default(uuid())
++  countryId        String      @unique
+   pricesIncludeTax Boolean     @default(true)
+-  //* Who is legally the collector. MERCHANT is the default and the lighter
+-  //* model, but this is NOT a business preference everywhere: marketplace
+-  //* facilitator rules in several jurisdictions force the platform to collect
+-  //* and remit regardless. Hence a column, not a platform policy.
+   taxRemittedBy    TaxRemitter @default(MERCHANT)
+-  //* What this market calls it — "VAT", "GST", "Sales Tax". Shown to merchants
+-  //* and customers verbatim. Null falls back to a generic "Tax".
+   taxName          String?
+-
+   createdByAdminId String?
+-  createdAt        DateTime @default(now())
+-  updatedAt        DateTime @updatedAt
+-
+-  country Country @relation(fields: [countryId], references: [id], onDelete: Cascade)
++  createdAt        DateTime    @default(now())
++  updatedAt        DateTime    @updatedAt
++  country          Country     @relation(fields: [countryId], references: [id], onDelete: Cascade)
+ }
+ 
+ model TaxCategory {
+-  id          String  @id @default(uuid())
+-  //* Stable identifier. name and slug are both admin-editable, so keying
+-  //* seeds or code on either would duplicate on the first rename — same
+-  //* reasoning as the cuisine and dietary-tag catalogs.
+-  code        String  @unique // "STANDARD", "ZERO_RATED", "EXEMPT"
+-  slug        String  @unique
+-  name        String
+-  description String?
+-
+-  status           TaxonomyStatus @default(ACTIVE)
++  id               String           @id @default(uuid())
++  code             String           @unique
++  slug             String           @unique
++  name             String
++  description      String?
++  status           TaxonomyStatus   @default(ACTIVE)
+   createdByAdminId String?
+   deletedAt        DateTime?
+-  createdAt        DateTime       @default(now())
+-  updatedAt        DateTime       @updatedAt
+-
+-  countryRates CountryTaxRate[]
+-  menuItems    MenuItem[]
++  createdAt        DateTime         @default(now())
++  updatedAt        DateTime         @updatedAt
++  countryRates     CountryTaxRate[]
++  menuItems        MenuItem[]
+ 
+   @@index([status])
+   @@index([deletedAt])
+ }
+ 
+-//* What one country charges for one tax category.
+ model CountryTaxRate {
+-  id            String @id @default(uuid())
+-  countryId     String
+-  taxCategoryId String
+-
+-  //* BASIS POINTS, integer — 1600 is 16.00%. A rate multiplies money, so a
+-  //* float here reintroduces exactly the representation problem minor units
+-  //* were adopted to avoid; bps also expresses a fractional statutory rate
+-  //* (7.5% = 750) exactly.
+-  rateBps Int
+-
+-  //* The fallback for a dish that names no category. Exactly one ACTIVE row
+-  //* per country may set this, enforced by a partial unique index in the
+-  //* migration rather than by the service alone.
+-  isStandard Boolean   @default(false)
+-  status     GeoStatus @default(ACTIVE)
+-
++  id               String      @id @default(uuid())
++  countryId        String
++  taxCategoryId    String
++  rateBps          Int
++  isStandard       Boolean     @default(false)
++  status           GeoStatus   @default(ACTIVE)
+   createdByAdminId String?
+-  createdAt        DateTime @default(now())
+-  updatedAt        DateTime @updatedAt
+-
+-  country     Country     @relation(fields: [countryId], references: [id], onDelete: Cascade)
+-  taxCategory TaxCategory @relation(fields: [taxCategoryId], references: [id], onDelete: Restrict)
++  createdAt        DateTime    @default(now())
++  updatedAt        DateTime    @updatedAt
++  country          Country     @relation(fields: [countryId], references: [id], onDelete: Cascade)
++  taxCategory      TaxCategory @relation(fields: [taxCategoryId], references: [id])
+ 
+   @@unique([countryId, taxCategoryId])
+   @@index([countryId])
+@@ -992,55 +587,35 @@
+   @@index([status])
+ }
+ 
+-//* =========PAYMENT CONFIGURATION==========
+-
+ model PaymentMethod {
+-  id               String             @id @default(uuid())
+-  code             String             @unique // "MPESA", "BANK_TRANSFER", "PAYPAL", "AIRTEL_MONEY"
++  id               String                 @id @default(uuid())
++  code             String                 @unique
+   name             String
+-  type             PaymentMethodType // MOBILE_MONEY | BANK | DIGITAL_WALLET | CARD
+-  direction        PaymentDirection[] // [INBOUND, OUTBOUND] — can it collect? can it pay out?
++  type             PaymentMethodType
++  direction        PaymentDirection[]
+   logoUrl          String?
+   description      String?
+   createdByAdminId String?
+-  isActive         Boolean            @default(true)
+-  createdAt        DateTime           @default(now())
+-
+-  countryConfigs CountryPaymentMethod[]
++  isActive         Boolean                @default(true)
++  createdAt        DateTime               @default(now())
++  countryConfigs   CountryPaymentMethod[]
+ }
+ 
+ model CountryPaymentMethod {
+-  id              String                     @id @default(uuid())
+-  countryId       String
+-  paymentMethodId String
+-  direction       PaymentDirection // INBOUND or OUTBOUND
+-  status          CountryPaymentMethodStatus @default(ACTIVE)
+-
+-  //* Finance Phase 1C — which CountryProviderAccount actually executes this
+-  //* method for this country (the explicit answer to "which provider
+-  //* handles M-Pesa collection in Kenya", instead of inferring it from
+-  //* capability overlap). Nullable: a method can exist before it's wired.
+-  //* The FK is composite — (accountId, countryId) → (id, countryId) — so a
+-  //* method physically cannot reference another country's account.
++  id                       String                     @id @default(uuid())
++  countryId                String
++  paymentMethodId          String
++  direction                PaymentDirection
++  status                   CountryPaymentMethodStatus @default(ACTIVE)
++  ourAccountDetails        Json?
++  verificationProvider     String?
++  verificationConfig       Json?
++  createdByAdminId         String?
++  createdAt                DateTime                   @default(now())
++  displayOrder             Int                        @default(0)
+   countryProviderAccountId String?
+-
+-  // Our own collection/disbursement account details for this method in this country
+-  // Stored as JSON because M-Pesa needs a paybill, bank needs account+branch, PayPal needs email
+-  ourAccountDetails Json?
+-
+-  // Verification provider config for merchant account validation
+-  verificationProvider String? // "AFRICASTALKING", "SAFARICOM_DARAJA", "MANUAL"
+-  verificationConfig   Json? // provider-specific config, API keys stored in env but config here
+-  displayOrder         Int     @default(0)
+-
+-  createdByAdminId String?
+-  createdAt        DateTime @default(now())
+-
+-  paymentMethod          PaymentMethod           @relation(fields: [paymentMethodId], references: [id])
+-  //* NoAction: a provider account is never hard-deleted (retired via
+-  //* status = DISABLED), and the wiring service nulls this pointer when an
+-  //* account is disabled — so there's nothing for a cascade to do here.
+-  countryProviderAccount CountryProviderAccount? @relation(fields: [countryProviderAccountId, countryId], references: [id, countryId], onDelete: NoAction, onUpdate: NoAction)
++  countryProviderAccount   CountryProviderAccount?    @relation(fields: [countryProviderAccountId, countryId], references: [id, countryId], onDelete: NoAction, onUpdate: NoAction)
++  paymentMethod            PaymentMethod              @relation(fields: [paymentMethodId], references: [id])
+   merchantPayoutAccounts   MerchantPayoutAccount[]
+ 
+   @@unique([countryId, paymentMethodId, direction])
+@@ -1050,37 +625,14 @@
+   @@index([countryProviderAccountId])
+ }
+ 
+-//* Finance Phase 1C — the provider-event idempotency boundary. Every
+-//* payment-provider webhook that passes signature verification is recorded
+-//* here exactly once, keyed by the provider's own event id. This is NOT a
+-//* ledger, an event store, or a reconciliation engine — it exists solely so
+-//* "same provider event delivered twice => processed once" holds. In Phase
+-//* 1C nothing downstream consumes these rows (status stays RECEIVED); a
+-//* later phase adds the finance-event processor that flips them to
+-//* PROCESSED / SKIPPED. Invalid-signature requests are rejected at the edge
+-//* and never stored.
+ model ProviderWebhookEvent {
+   id                       String                     @id @default(uuid())
+-  //* PaymentProvider.code, e.g. "FLUTTERWAVE" — a plain string, not an FK,
+-  //* because a webhook is infrastructure that must record even for a
+-  //* provider row that was later removed from the catalog.
+   provider                 String
+-  //* The provider's own id for this event delivery (Flutterwave: payload
+-  //* `id`). Unique per provider — the idempotency key.
+   providerEventId          String
+-  //* Normalized NormalizedWebhookEventType ("PAYMENT_SUCCEEDED", …).
+   eventType                String
+-  //* Provider id of the affected transaction/payout/refund, when the
+-  //* payload carried one — lets a later processor find the local record.
+   providerRef              String?
+-  //* Which country provider account the verified signature matched — null
+-  //* only if the event verified against a provider-level (non-account)
+-  //* secret, which no current provider uses.
+   countryProviderAccountId String?
+   status                   ProviderWebhookEventStatus @default(RECEIVED)
+-  //* The exact provider payload as received (parsed JSON). Retained for
+-  //* audit / replay / support. Never read by business logic — a later
+-  //* processor works off the normalized fields above.
+   payload                  Json
+   receivedAt               DateTime                   @default(now())
+   processedAt              DateTime?
+@@ -1093,47 +645,41 @@
+ 
+ model MerchantCommissionConfig {
+   id               String   @id @default(uuid())
+-  countryId        String   @unique // country-level default
+-  //* BASIS POINTS — 1500 is 15%. Was a Float holding a fraction while
+-  //* MerchantAccount held a percentage; see the note there.
+-  rateBps          Int
++  countryId        String   @unique
+   effectiveFrom    DateTime @default(now())
+   createdByAdminId String?
+   createdAt        DateTime @default(now())
++  rateBps          Int
+ 
+   @@index([countryId])
+ }
+ 
+-//* ==========MERCHANTS==============
+-
+ model MerchantType {
+-  id               String           @id @default(uuid())
+-  name             String           @unique
+-  slug             String           @unique
+-  description      String?
+-  status           MerchantTypeStatus @default(ACTIVE)
+-  createdByAdminId String?
+-  deletedAt        DateTime?
+-  createdAt        DateTime         @default(now())
+-
+-  documentTypeConfigs DocumentTypeMerchantType[]
+-  merchantAccounts      MerchantAccount[]
+-  merchantApplications  MerchantApplication[]
+-  countries           MerchantTypeCountry[]
++  id                   String                     @id @default(uuid())
++  name                 String                     @unique
++  description          String?
++  status               MerchantTypeStatus         @default(ACTIVE)
++  deletedAt            DateTime?
++  createdByAdminId     String?
++  createdAt            DateTime                   @default(now())
++  slug                 String                     @unique
++  documentTypeConfigs  DocumentTypeMerchantType[]
++  merchantAccounts     MerchantAccount[]
++  merchantApplications MerchantApplication[]
++  countries            MerchantTypeCountry[]
+ 
+   @@index([status])
+ }
+ 
+ model MerchantTypeCountry {
+-  id               String    @id @default(uuid())
++  id               String       @id @default(uuid())
+   countryId        String
+-  merchantTypeId     String
+-  status           GeoStatus @default(ACTIVE)
++  merchantTypeId   String
++  status           GeoStatus    @default(ACTIVE)
+   createdByAdminId String?
+-  createdAt        DateTime  @default(now())
+-
+-  country    Country    @relation(fields: [countryId], references: [id])
+-  merchantType MerchantType @relation(fields: [merchantTypeId], references: [id])
++  createdAt        DateTime     @default(now())
++  country          Country      @relation(fields: [countryId], references: [id])
++  merchantType     MerchantType @relation(fields: [merchantTypeId], references: [id])
+ 
+   @@unique([countryId, merchantTypeId])
+   @@index([countryId])
+@@ -1142,53 +688,37 @@
+ }
+ 
+ model DocumentTypeConfig {
+-  id                 String                     @id @default(uuid())
+-  name               String
+-  code               String
+-  description        String?
+-  scope              DocumentScope
+-  isInheritable      Boolean                    @default(false)
+-  countryId          String
+-  cityId             String?
+-  isRequired         Boolean                    @default(true)
+-  requiresExpiry     Boolean                    @default(true)
+-  expiryWarningDays  Int                        @default(30)
+-  //* Compliance framework (phase 2) — see admin.merchant.compliance.service.ts.
+-  //* complianceSeverity: how urgent an issue on this document type is,
+-  //* shown/sorted on /merchants/compliance — purely informational today, no
+-  //* automatic enforcement reads it yet.
+-  //* gracePeriodDays: tolerance window after expiryDate before an expired
+-  //* document counts as a hard EXPIRED issue instead of the softer
+-  //* "in grace period" state.
+-  //* enforcedFrom: when set, a merchant missing this (now-required) document
+-  //* only becomes a MISSING compliance issue once this date has passed —
+-  //* lets a newly-added requirement roll out with a transition window
+-  //* instead of instantly flagging every existing merchant. Null = enforced
+-  //* immediately (the default for a type with no rollout need).
+-  complianceSeverity DocumentComplianceSeverity @default(MEDIUM)
+-  gracePeriodDays    Int                        @default(0)
+-  enforcedFrom       DateTime?
+-  instructions       String?
+-  sampleUrl          String?
+-  status             DocumentTypeStatus         @default(ACTIVE)
+-  createdByAdminId   String?
+-  createdAt          DateTime                   @default(now())
+-  updatedAt          DateTime                   @updatedAt
+-
+-  //* Deactivation audit trail — mirrors MerchantAccount's suspensionReason/
+-  //* suspendedAt convention. Cleared back to null on reactivation.
+-  deactivatedByAdminId String?
++  id                   String                      @id @default(uuid())
++  name                 String
++  code                 String
++  description          String?
++  scope                DocumentScope
++  isInheritable        Boolean                     @default(false)
++  countryId            String
++  cityId               String?
++  isRequired           Boolean                     @default(true)
++  requiresExpiry       Boolean                     @default(true)
++  expiryWarningDays    Int                         @default(30)
++  instructions         String?
++  sampleUrl            String?
++  status               DocumentTypeStatus          @default(ACTIVE)
++  createdByAdminId     String?
++  createdAt            DateTime                    @default(now())
++  updatedAt            DateTime                    @updatedAt
+   deactivatedAt        DateTime?
++  deactivatedByAdminId String?
+   deactivationReason   String?
+-
+-  city              City?                       @relation(fields: [cityId], references: [id], onDelete: Cascade)
+-  country           Country                     @relation(fields: [countryId], references: [id], onDelete: Cascade)
+-  merchantTypeConfigs DocumentTypeMerchantType[]
+-  storeDocuments    OutletDocument[]
+-  storeInheritances OutletDocumentInheritance[]
+-  merchantDocuments   MerchantDocument[]
+-  complianceWaivers MerchantComplianceWaiver[]
+-  complianceCases   MerchantComplianceCase[]
++  complianceSeverity   DocumentComplianceSeverity  @default(MEDIUM)
++  gracePeriodDays      Int                         @default(0)
++  enforcedFrom         DateTime?
++  city                 City?                       @relation(fields: [cityId], references: [id], onDelete: Cascade)
++  country              Country                     @relation(fields: [countryId], references: [id], onDelete: Cascade)
++  merchantTypeConfigs  DocumentTypeMerchantType[]
++  complianceCases      MerchantComplianceCase[]
++  complianceWaivers    MerchantComplianceWaiver[]
++  merchantDocuments    MerchantDocument[]
++  storeDocuments       OutletDocument[]
++  storeInheritances    OutletDocumentInheritance[]
+ 
+   @@unique([code, countryId, cityId])
+   @@index([countryId])
+@@ -1197,127 +727,62 @@
+ }
+ 
+ model DocumentTypeMerchantType {
+-  id             String   @id @default(uuid())
++  id             String             @id @default(uuid())
+   documentTypeId String
+-  merchantTypeId   String
+-  isRequired     Boolean  @default(true)
+-  createdAt      DateTime @default(now())
+-
+-  documentType DocumentTypeConfig @relation(fields: [documentTypeId], references: [id], onDelete: Cascade)
+-  merchantType   MerchantType         @relation(fields: [merchantTypeId], references: [id], onDelete: Cascade)
++  merchantTypeId String
++  isRequired     Boolean            @default(true)
++  createdAt      DateTime           @default(now())
++  documentType   DocumentTypeConfig @relation(fields: [documentTypeId], references: [id], onDelete: Cascade)
++  merchantType   MerchantType       @relation(fields: [merchantTypeId], references: [id], onDelete: Cascade)
+ 
+   @@unique([documentTypeId, merchantTypeId])
+   @@index([documentTypeId])
+   @@index([merchantTypeId])
+ }
+ 
+-//* Compliance framework (phase 3) — an admin-granted exception that
+-//* suppresses one merchant+documentType compliance issue (of any kind —
+-//* MISSING, EXPIRED, EXPIRING_SOON) from counting toward "open issues"
+-//* until it expires, without faking the underlying document as approved.
+-//* Merchant-scoped only for now (MerchantComplianceWaiver, not a generic
+-//* polymorphic waiver) — when outlet administration is built, an
+-//* analogous OutletComplianceWaiver is the expected shape, not a
+-//* migration of this model; see CLAUDE.md's compliance section.
+ model MerchantComplianceWaiver {
+-  id               String   @id @default(uuid())
+-  merchantId         String
++  id               String             @id @default(uuid())
++  merchantId       String
+   documentTypeId   String
+   reason           String
+   expiresAt        DateTime
+   grantedByAdminId String
+-
+-  //* Revocation, not deletion — an admin can end a waiver early, but the
+-  //* record (and who granted it) stays in the audit trail.
+   revokedAt        DateTime?
+   revokedByAdminId String?
+   revokedReason    String?
+-
+-  createdAt DateTime @default(now())
+-  updatedAt DateTime @updatedAt
+-
+-  merchant       MerchantAccount      @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+-  documentType DocumentTypeConfig @relation(fields: [documentTypeId], references: [id], onDelete: Cascade)
++  createdAt        DateTime           @default(now())
++  updatedAt        DateTime           @updatedAt
++  documentType     DocumentTypeConfig @relation(fields: [documentTypeId], references: [id], onDelete: Cascade)
++  merchant         MerchantAccount    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+ 
+   @@index([merchantId])
+   @@index([documentTypeId])
+   @@index([expiresAt])
+ }
+ 
+-//* Compliance case workflow (phase "claim/escalate", 2026-08-25) — a
+-//* persistent, claimable/escalatable record of one open compliance issue,
+-//* modeled deliberately close to MerchantApplication's review workflow
+-//* (assignedReviewerId/escalatedByAdminId/escalationReason) so the two
+-//* feel like siblings, not two different systems. Distinct from
+-//* MerchantComplianceWaiver (an exception on the underlying issue) — a case
+-//* can be OPEN/CLAIMED/ESCALATED while a waiver is separately granted or
+-//* not; when it is, the case moves to WAIVED too (see
+-//* admin.merchant.compliance-case.service.ts).
+-//*
+-//* Kept in sync with live detection (getComplianceOverview's candidate
+-//* list) by a periodic reconciliation job
+-//* (jobs/merchant/compliance-case-sync.job.ts), not synchronously on every
+-//* read — same "detect on a schedule, not instantly" philosophy as the
+-//* document-expiry cron. A case for an issue that no longer exists (the
+-//* merchant fixed it) is auto-marked RESOLVED by that same job.
+ model MerchantComplianceCase {
+-  id             String                     @id @default(uuid())
+-  merchantId       String
+-  documentTypeId String
+-  issueType      ComplianceIssueKind
+-  //* Snapshotted from DocumentTypeConfig.complianceSeverity at case-open
+-  //* time — a later severity edit on the document type shouldn't silently
+-  //* rewrite the urgency of a case already being worked.
+-  severity       DocumentComplianceSeverity
+-  status         ComplianceCaseStatus       @default(OPEN)
+-
+-  assignedReviewerId String?
+-  assignedAt         DateTime?
+-
+-  //* Escalation — permanent, non-clearing marker, same convention as
+-  //* MerchantApplication.escalatedByAdminId: the escalating admin is locked
+-  //* out of claiming this case again. Claimable from the open-escalation
+-  //* pool only by holders of MERCHANTS_COMPLIANCE_RECEIVE_ESCALATION who are
+-  //* ALSO country-scoped to the merchant's own country — deliberately
+-  //* excludes globally-scoped admins, unlike the applications escalation
+-  //* pool (see claimEscalatedComplianceCase). Compliance follow-up stays
+-  //* with the local country team.
+-  escalatedByAdminId String?
+-  escalatedAt        DateTime?
+-  escalationReason   String?
+-
+-  //* Roadmap "compliance case workflow refinement" (CLAUDE.md) — true only
+-  //* while the CURRENT assignment was obtained by self-service claiming
+-  //* out of the open escalation pool (claimComplianceCase's escalation
+-  //* branch). Distinct from escalatedByAdminId (which is permanent and
+-  //* tracks WHO escalated, for their own lock-out) — this tracks HOW the
+-  //* current holder got it, and gates whether THEY may escalate again:
+-  //* a self-service escalation claim is terminal (must resolve directly),
+-  //* but a reassignment (even one that lands on the same admin, or one
+-  //* that hands an already-escalated case to someone new) resets this to
+-  //* false, since reassignment is a deliberate supervisory hand-off, not
+-  //* the admin opting into being the end of the line.
+-  claimedFromEscalation Boolean @default(false)
+-
+-  resolvedAt        DateTime?
+-  resolvedByAdminId String?
+-  resolutionNote    String?
+-
+-  notifiedCount  Int       @default(0)
+-  lastNotifiedAt DateTime?
+-
+-  //* Set once the 24h-unclaimed stale alert has fired for this case (see
+-  //* COMPLIANCE_CASE_STALE_NOTIFY_HOURS, compliance-case-sync.job.ts) —
+-  //* prevents re-notifying every cron run. Independent of the separate
+-  //* 7-day auto-escalation threshold (COMPLIANCE_CASE_STALE_DAYS) — this
+-  //* is a softer, earlier nudge to designated staff, not an escalation.
+-  staleNotifiedAt DateTime?
+-
+-  createdAt DateTime @default(now())
+-  updatedAt DateTime @updatedAt
+-
+-  merchant       MerchantAccount      @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+-  documentType DocumentTypeConfig @relation(fields: [documentTypeId], references: [id], onDelete: Cascade)
++  id                    String                     @id @default(uuid())
++  merchantId            String
++  documentTypeId        String
++  issueType             ComplianceIssueKind
++  severity              DocumentComplianceSeverity
++  status                ComplianceCaseStatus       @default(OPEN)
++  assignedReviewerId    String?
++  assignedAt            DateTime?
++  escalatedByAdminId    String?
++  escalatedAt           DateTime?
++  escalationReason      String?
++  resolvedAt            DateTime?
++  resolvedByAdminId     String?
++  resolutionNote        String?
++  notifiedCount         Int                        @default(0)
++  lastNotifiedAt        DateTime?
++  createdAt             DateTime                   @default(now())
++  updatedAt             DateTime                   @updatedAt
++  claimedFromEscalation Boolean                    @default(false)
++  staleNotifiedAt       DateTime?
++  documentType          DocumentTypeConfig         @relation(fields: [documentTypeId], references: [id], onDelete: Cascade)
++  merchant              MerchantAccount            @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+ 
+   @@index([merchantId])
+   @@index([documentTypeId])
+@@ -1326,79 +791,65 @@
+   @@index([escalatedByAdminId, status])
+ }
+ 
+-//* Merchant-facing notifications (compliance for now — deliberately generic
+-//* enough to carry other types later). Backend-only for this pass: writes
+-//* here, plus the merchant-facing read/list route, exist so the data is
+-//* ready the moment merchant-dashboard work picks this up — no
+-//* merchant-dashboard UI reads it yet (see CLAUDE.md).
+ model MerchantNotification {
+-  id        String                 @id @default(uuid())
+-  merchantId  String
+-  type      MerchantNotificationType
+-  title     String
+-  message   String
+-  metadata  Json?
+-  isRead    Boolean                @default(false)
+-  readAt    DateTime?
+-  createdAt DateTime               @default(now())
+-
+-  merchant MerchantAccount @relation(fields: [merchantId], references: [id], onDelete: Cascade)
++  id         String                   @id @default(uuid())
++  merchantId String
++  type       MerchantNotificationType
++  title      String
++  message    String
++  metadata   Json?
++  isRead     Boolean                  @default(false)
++  readAt     DateTime?
++  createdAt  DateTime                 @default(now())
++  merchant   MerchantAccount          @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+ 
+   @@index([merchantId])
+   @@index([merchantId, isRead])
+   @@index([createdAt])
+ }
+ 
+-//* Roadmap Phase 2 (CLAUDE.md) — MerchantAccount.commissionRate was a
+-//* mutable field with no admin action to change it and no record of what
+-//* it was when. This is that record; admin.merchant.commission.service.ts
+-//* is what actually writes both this and the live commissionRate together.
+ model MerchantCommissionRateHistory {
+-  id               String   @id @default(uuid())
+-  merchantId         String
+-  //* BASIS POINTS, matching MerchantAccount.commissionRateBps.
+-  previousRateBps  Int?
+-  newRateBps       Int
++  id               String          @id @default(uuid())
++  merchantId       String
+   reason           String?
+   changedByAdminId String
+-  createdAt        DateTime @default(now())
+-
+-  merchant MerchantAccount @relation(fields: [merchantId], references: [id], onDelete: Cascade)
++  createdAt        DateTime        @default(now())
++  previousRateBps  Int?
++  newRateBps       Int
++  merchant         MerchantAccount @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+ 
+   @@index([merchantId])
+   @@index([createdAt])
+ }
+ 
+ model MerchantUser {
+-  id             String    @id @default(uuid())
+-  //* The identity provider's subject — see AdminUser.externalAuthId.
+-  externalAuthId String    @unique
+-  email          String    @unique
+-  isActive       Boolean   @default(true)
+-  isDeleted      Boolean   @default(false)
+-  isBanned       Boolean   @default(false)
+-  banReason      String?
+-  bannedAt       DateTime?
+-  createdAt      DateTime  @default(now())
+-  updatedAt      DateTime  @updatedAt
+-
++  id              String               @id @default(uuid())
++  externalAuthId  String               @unique
++  email           String               @unique
++  createdAt       DateTime             @default(now())
++  isActive        Boolean              @default(true)
++  isDeleted       Boolean              @default(false)
++  updatedAt       DateTime             @updatedAt
++  banReason       String?
++  bannedAt        DateTime?
++  isBanned        Boolean              @default(false)
+   merchantAccount MerchantAccount?
+-  application   MerchantApplication?
++  application     MerchantApplication?
+ 
+   @@index([externalAuthId])
+   @@index([email])
+ }
+ 
+ model MerchantAccount {
+-  id                    String         @id @default(uuid())
+-  userId                String?        @unique
+-  merchantTypeId          String
+-  otherMerchantType       String?
++  id                    String                          @id @default(uuid())
++  userId                String?                         @unique
++  merchantTypeId        String
++  otherMerchantType     String?
++  status                MerchantStatus                  @default(ACTIVE)
++  applicationId         String                          @unique
+   countryId             String
+-  applicationId         String         @unique
+-  status                MerchantStatus   @default(ACTIVE)
+   legalBusinessName     String
+-  businessEmail         String         @unique
++  businessEmail         String                          @unique
+   businessPhone         String
+   companyRegNumber      String?
+   taxRegistrationNumber String?
+@@ -1410,51 +861,39 @@
+   businessAddress       String
+   addressLine2          String?
+   postalCode            String?
+-  //* BASIS POINTS, integer — 1500 is 15.00%. A rate multiplies money, so a
+-  //* float reintroduces exactly the representation problem minor units exist
+-  //* to avoid, and bps expresses a negotiated 12.5% exactly. Same convention
+-  //* as CountryTaxRate.rateBps.
+-  //*
+-  //* This also settles a real ambiguity: the old Float here held a PERCENTAGE
+-  //* (15 meant 15%) while MerchantCommissionConfig.rate held a FRACTION (0.15
+-  //* meant the same thing). One concept, two scales, and nothing in the type
+-  //* system to catch a mix-up. There is now one scale.
+-  commissionRateBps     Int?
+-  payoutSchedule        PayoutSchedule @default(BIWEEKLY)
+-  nextPayoutDate        DateTime?
+-  addressVerified       Boolean        @default(false)
++  addressVerified       Boolean                         @default(false)
+   suspensionReason      String?
+-  suspendedAt           DateTime?
+-  suspensionUntil       DateTime?
+   deactivatedAt         DateTime?
+   deletedAt             DateTime?
+-
+-  //* Payout hold — designed, not enforced (no payout run to gate yet). See PayoutHoldStatus.
+-  payoutHoldStatus   PayoutHoldStatus @default(NONE)
+-  payoutHoldReason   String?
+-  payoutHoldPlacedAt DateTime?
+-  payoutHoldPlacedBy String? // adminUserId
+-  createdAt          DateTime         @default(now())
+-  updatedAt          DateTime         @updatedAt
+-
+-  country               Country                       @relation(fields: [countryId], references: [id])
++  suspendedAt           DateTime?
++  suspensionUntil       DateTime?
++  createdAt             DateTime                        @default(now())
++  updatedAt             DateTime                        @updatedAt
++  nextPayoutDate        DateTime?
++  payoutSchedule        PayoutSchedule                  @default(BIWEEKLY)
++  payoutHoldPlacedAt    DateTime?
++  payoutHoldPlacedBy    String?
++  payoutHoldReason      String?
++  payoutHoldStatus      PayoutHoldStatus                @default(NONE)
++  commissionRateBps     Int?
++  discounts             Discount[]
++  marketSignals         MarketSignal[]
++  menuItems             MenuItem[]
++  menuSections          MenuSection[]
++  application           MerchantApplication             @relation("ApplicationToAccount", fields: [applicationId], references: [id])
++  country               Country                         @relation(fields: [countryId], references: [id])
++  merchantType          MerchantType                    @relation(fields: [merchantTypeId], references: [id])
+   user                  MerchantUser?                   @relation(fields: [userId], references: [id])
+-  merchantType            MerchantType                    @relation(fields: [merchantTypeId], references: [id])
+-  application           MerchantApplication?            @relation("ApplicationToAccount", fields: [applicationId], references: [id])
+-  outlets               Outlet[]
+-  documents             MerchantDocument[]
+-  payoutAccounts        MerchantPayoutAccount[]
+-  merchantProfile         MerchantProfile?
+-  complianceWaivers     MerchantComplianceWaiver[]
++  appeals               MerchantAppeal[]
++  commissionRateHistory MerchantCommissionRateHistory[]
+   complianceCases       MerchantComplianceCase[]
++  complianceWaivers     MerchantComplianceWaiver[]
++  documents             MerchantDocument[]
+   notifications         MerchantNotification[]
+-  commissionRateHistory MerchantCommissionRateHistory[]
+-  appeals               MerchantAppeal[]
+-  marketSignals         MarketSignal[]
+-  menuSections          MenuSection[]
+-  menuItems             MenuItem[]
++  payoutAccounts        MerchantPayoutAccount[]
++  merchantProfile       MerchantProfile?
+   modifierGroups        ModifierGroup[]
+-  discounts             Discount[]
++  outlets               Outlet[]
+ 
+   @@unique([companyRegNumber, countryId])
+   @@unique([taxRegistrationNumber, countryId])
+@@ -1469,74 +908,43 @@
+ }
+ 
+ model MerchantProfile {
+-  id                  String    @id @default(uuid())
+-  merchantAccountId     String    @unique
++  id                  String                      @id @default(uuid())
++  merchantAccountId   String                      @unique
+   displayName         String
+   tagline             String?
+   description         String?
+   story               String?
+-  //* R2 storage KEYS, not public URLs — the bucket is private, so every read
+-  //* goes out as a short-lived signed URL generated at response time
+-  //* (presentMerchantProfile). Named ...StorageKey rather than ...Url precisely
+-  //* so nobody renders one directly into an <img src>.
+   logoStorageKey      String?
+   coverStorageKey     String?
+   publicEmail         String?
+   publicPhone         String?
+   website             String?
+   socialLinks         Json?
+-  //* No reservationLink and no photo gallery, deliberately — see the note on
+-  //* galleryStorageKeys' removal in the 2026-09-10 migration. Both point at a
+-  //* physical venue, which a delivery-only marketplace has no reason to
+-  //* publish. Uber Eats / DoorDash / Bolt Food carry neither.
+   primaryCuisineId    String?
+   foundedYear         Int?
+-  totalReviews        Int       @default(0)
+-  averageRating       Float     @default(0)
+-  isVerifiedBadge     Boolean   @default(false)
+-  isTopRated          Boolean   @default(false)
+-  isCommunityFavorite Boolean   @default(false)
+-  isPublished         Boolean   @default(false)
+-  isFeatured          Boolean   @default(false)
+-  //* Unused today, kept as-is: no merchant-facing writer and no admin surface.
++  totalReviews        Int                         @default(0)
++  averageRating       Float                       @default(0)
++  isVerifiedBadge     Boolean                     @default(false)
++  isTopRated          Boolean                     @default(false)
++  isCommunityFavorite Boolean                     @default(false)
++  isPublished         Boolean                     @default(false)
++  isFeatured          Boolean                     @default(false)
+   videoUrls           String[]
++  createdAt           DateTime                    @default(now())
++  updatedAt           DateTime                    @updatedAt
+   publishedAt         DateTime?
+-
+-  //* Profanity/impersonation flagging — mirrors Outlet's reviewStatus/
+-  //* flagReasons/flaggedAt convention exactly (see runFlagChecks in
+-  //* merchant.outlet.service.ts). A profile can only be published while
+-  //* reviewStatus is AUTO_APPROVED or MANUALLY_APPROVED — see
+-  //* publishMerchantProfile in merchant.profile.service.ts.
+-  reviewStatus      ProfileReviewStatus @default(AUTO_APPROVED)
+-  flagReasons       String[]
+-  //* Field-granular breakdown behind flagReasons — an array of
+-  //* { field, reason, match? } so a moderator sees which field tripped
+-  //* which check and the offending token/brand, not just a bare reason
+-  //* list. Recomputed alongside flagReasons whenever profile copy changes.
+-  flagDetails       Json?
+-  flaggedAt         DateTime?
+-  reviewedAt        DateTime?
+-  reviewedByAdminId String?
+-  //* Set on MANUALLY_REJECTED — shown to the merchant so they know what to
+-  //* fix. Cleared on the next edit (recomputed flags supersede it).
+-  rejectionReason   String?
+-
+-  //* Set once the stale-flagged alert has fired for this profile (see
+-  //* PROFILE_STALE_NOTIFY_HOURS, merchant-ops-notifications.job.ts) —
+-  //* prevents re-notifying every cron run. Cleared on the next edit that
+-  //* recomputes flags, same convention as rejectionReason above — a fresh
+-  //* edit deserves a fresh notification clock, not a suppressed one.
+-  staleNotifiedAt DateTime?
+-
+-  createdAt DateTime @default(now())
+-  updatedAt DateTime @updatedAt
+-
+-  primaryCuisine Cuisine?                  @relation(fields: [primaryCuisineId], references: [id])
+-  merchantAccount  MerchantAccount             @relation(fields: [merchantAccountId], references: [id], onDelete: Cascade)
+-  //* Replaced the free-text specialties[] / dietaryOptions[] columns — see the
+-  //* FOOD TAXONOMY block above for why.
+-  cuisines       MerchantProfileCuisine[]
+-  dietaryTags    MerchantProfileDietaryTag[]
++  reviewStatus        ProfileReviewStatus         @default(AUTO_APPROVED)
++  flagReasons         String[]
++  flaggedAt           DateTime?
++  reviewedAt          DateTime?
++  reviewedByAdminId   String?
++  rejectionReason     String?
++  staleNotifiedAt     DateTime?
++  flagDetails         Json?
++  merchantAccount     MerchantAccount             @relation(fields: [merchantAccountId], references: [id], onDelete: Cascade)
++  primaryCuisine      Cuisine?                    @relation(fields: [primaryCuisineId], references: [id])
++  cuisines            MerchantProfileCuisine[]
++  dietaryTags         MerchantProfileDietaryTag[]
+ 
+   @@index([merchantAccountId])
+   @@index([displayName])
+@@ -1549,19 +957,12 @@
+   @@index([reviewStatus])
+ }
+ 
+-enum ProfileReviewStatus {
+-  AUTO_APPROVED // Passed all coded checks — publishable immediately
+-  FLAGGED // Failed one or more coded checks — in admin queue, cannot be published
+-  MANUALLY_APPROVED // Admin reviewed and cleared it — publishable
+-  MANUALLY_REJECTED // Admin reviewed and rejected — cannot be published, force-unpublished if it already was
+-}
+-
+ model MerchantApplication {
+-  id                 String                  @id @default(uuid())
+-  userId             String?                 @unique
++  id                 String                    @id @default(uuid())
++  userId             String?                   @unique
+   countryId          String
+-  merchantTypeId       String
+-  otherMerchantType    String?
++  merchantTypeId     String
++  otherMerchantType  String?
+   legalBusinessName  String?
+   registrationNumber String?
+   taxId              String?
+@@ -1575,134 +976,57 @@
+   addressLine2       String?
+   postalCode         String?
+   status             MerchantApplicationStatus @default(DRAFT)
+-  revisionCount      Int                     @default(0)
+-  rejectionReason    String?
+-  revisionNotes      String?
+-  reasonCode         String?
+   submittedAt        DateTime?
+   reviewedAt         DateTime?
+   approvedAt         DateTime?
+-
+-  //* Roadmap Phase 2 (CLAUDE.md) — legal/audit trail for "did they agree
+-  //* to something, and which version." Set by submitApplication when the
+-  //* submitting client sends termsVersion (merchant-dashboard integration
+-  //* is a separate, later piece of work — these stay null until it sends
+-  //* one). Deliberately not required to submit yet — enforcing it before
+-  //* the client actually sends it would just break submission entirely.
+-  termsVersion    String?
+-  termsAcceptedAt DateTime?
+-  createdAt       DateTime  @default(now())
+-  updatedAt       DateTime  @updatedAt
+-
+-  //* Reviewer ownership — plain ids, not Prisma relations to AdminUser,
+-  //* matching this schema's existing convention for admin-actor
+-  //* references (see createdByAdminId on Country/City/MerchantType/...).
+-  //* assignedReviewerId = current owner (null = unclaimed). Persists
+-  //* through NEEDS_REVISION -> merchant resubmit -> back to review —
+-  //* never cleared except by explicit reassignment.
+-  //* reviewedById = who performed the latest substantive review action
+-  //* (may differ from assignedReviewerId after a reassignment).
++  revisionCount      Int                       @default(0)
++  rejectionReason    String?
++  revisionNotes      String?
++  createdAt          DateTime                  @default(now())
++  updatedAt          DateTime                  @updatedAt
++  reasonCode         String?
+   assignedReviewerId String?
+   assignedAt         DateTime?
+   reviewedById       String?
+-
+-  //* Escalation — a permanent, non-clearing marker (unlike assignedReviewerId,
+-  //* which reassignment happily overwrites). escalatedByAdminId is the one
+-  //* fact that must survive every future claim/reassign: the escalating
+-  //* admin is locked out of acting on this application again, forever, by
+-  //* assertReviewerOwnership. A null assignedReviewerId alongside a set
+-  //* escalatedByAdminId means "open pool" — only admins holding
+-  //* merchants:applications:receive_escalation may claim it from there,
+-  //* instead of the normal "anyone with review" rule for unclaimed apps.
+-  escalatedByAdminId String?
+   escalatedAt        DateTime?
++  escalatedByAdminId String?
+   escalationReason   String?
+-
+-  merchantAccount MerchantAccount?   @relation("ApplicationToAccount")
+-  country       Country          @relation(fields: [countryId], references: [id])
+-  user          MerchantUser?      @relation(fields: [userId], references: [id])
+-  merchantType    MerchantType       @relation(fields: [merchantTypeId], references: [id])
+-  documents     MerchantDocument[]
+-  appeals       MerchantAppeal[]
++  termsVersion       String?
++  termsAcceptedAt    DateTime?
++  merchantAccount    MerchantAccount?          @relation("ApplicationToAccount")
++  appeals            MerchantAppeal[]
++  country            Country                   @relation(fields: [countryId], references: [id])
++  merchantType       MerchantType              @relation(fields: [merchantTypeId], references: [id])
++  user               MerchantUser?             @relation(fields: [userId], references: [id])
++  documents          MerchantDocument[]
+ 
+   @@index([status])
+   @@index([countryId])
+   @@index([assignedReviewerId, status])
+ }
+ 
+-//* Roadmap VM-P1-04 (CLAUDE.md) — admin-side log/track/resolve of a
+-//* formal appeal against an adverse merchant decision (a rejected
+-//* application, an account suspension, or a ban). Merchant self-service
+-//* submission is deferred to the merchant-dashboard phase — every row here
+-//* is logged by an admin who received the appeal through another channel
+-//* (email, support ticket, etc.), same "record what happened" spirit as
+-//* MerchantComplianceCase, but deliberately simpler: no claim-race lockout,
+-//* no escalation pool — appeal volume doesn't justify that machinery, and
+-//* the roadmap explicitly calls for the simplest workable model.
+-//*
+-//* Exactly one of applicationId/merchantId is set, matching subjectType —
+-//* same "one row, two possible anchors" convention as MerchantDocument,
+-//* needed because a rejected MerchantApplication never becomes a
+-//* MerchantAccount, so there's no single FK that covers all three subject
+-//* types.
+-//*
+-//* Deliberately does NOT auto-reverse the underlying decision when
+-//* resolved OVERTURNED — reinstating a suspended account or unbanning a
+-//* merchant stays a separate, deliberate action via the existing
+-//* reinstateMerchant/unbanMerchant flows (same "human decision via the
+-//* existing action" pattern as compliance issues never auto-suspending).
+-//* Overturning a rejected APPLICATION currently has no reversal action
+-//* at all yet (no reopen-a-rejected-application transition exists in
+-//* admin.merchant.service.ts) — a known, documented gap, not silently
+-//* built around here.
+ model MerchantAppeal {
+-  id            String            @id @default(uuid())
+-  applicationId String?
+-  merchantId      String?
+-  subjectType   AppealSubjectType
+-  reason        String
+-  status        AppealStatus      @default(OPEN)
+-
+-  assignedReviewerId String?
+-  assignedAt         DateTime?
+-
+-  //* Claim/escalate workflow (2026-08-28 rework) — modeled directly on
+-  //* MerchantComplianceCase's own fields (see that model's comments for the
+-  //* full reasoning): escalatedByAdminId is a permanent, non-clearing
+-  //* marker (locks the escalator out of claiming this appeal again);
+-  //* claimedFromEscalation is true only while the CURRENT assignment was
+-  //* obtained by self-service claiming out of the open escalation pool
+-  //* (that admin is the terminal resolver — a reassignment resets this).
+-  //* Superseded the original "just READ/MANAGE, no claim/escalate" design
+-  //* — appeal volume was judged not to justify this machinery at the time
+-  //* VM-P1-04 shipped, but the user directed this be brought to parity
+-  //* with applications/compliance, matching how enterprise dispute queues
+-  //* (e.g. Uber Eats/DoorDash merchant-appeal review) route contested
+-  //* decisions through a claim → (optional escalate) → resolve pipeline
+-  //* rather than a bare assign/resolve.
++  id                    String               @id @default(uuid())
++  applicationId         String?
++  merchantId            String?
++  subjectType           AppealSubjectType
++  reason                String
++  status                AppealStatus         @default(OPEN)
++  assignedReviewerId    String?
++  assignedAt            DateTime?
++  resolvedAt            DateTime?
++  resolvedByAdminId     String?
++  resolutionNote        String?
++  createdByAdminId      String
++  createdAt             DateTime             @default(now())
++  updatedAt             DateTime             @updatedAt
+   escalatedByAdminId    String?
+   escalatedAt           DateTime?
+   escalationReason      String?
+-  claimedFromEscalation Boolean   @default(false)
+-
+-  //* Set once the stale-unclaimed alert has fired for this appeal (see
+-  //* APPEAL_STALE_NOTIFY_HOURS, merchant-ops-notifications.job.ts) —
+-  //* prevents re-notifying every cron run.
+-  staleNotifiedAt DateTime?
+-
+-  resolvedAt        DateTime?
+-  resolvedByAdminId String?
+-  resolutionNote    String?
+-
+-  //* Who logged this appeal — always an admin, since merchant self-service
+-  //* submission doesn't exist yet (see model comment above).
+-  createdByAdminId String
+-
+-  createdAt DateTime @default(now())
+-  updatedAt DateTime @updatedAt
+-
+-  application MerchantApplication? @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+-  merchant      MerchantAccount?     @relation(fields: [merchantId], references: [id], onDelete: Cascade)
++  claimedFromEscalation Boolean              @default(false)
++  staleNotifiedAt       DateTime?
++  application           MerchantApplication? @relation(fields: [applicationId], references: [id], onDelete: Cascade)
++  merchant              MerchantAccount?     @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+ 
+   @@index([applicationId])
+   @@index([merchantId])
+@@ -1711,58 +1035,35 @@
+   @@index([escalatedByAdminId, status])
+ }
+ 
+-enum AppealSubjectType {
+-  APPLICATION_REJECTION
+-  ACCOUNT_SUSPENSION
+-  ACCOUNT_BAN
+-}
+-
+-enum AppealStatus {
+-  OPEN
+-  UNDER_REVIEW
+-  ESCALATED
+-  UPHELD
+-  OVERTURNED
+-}
+-
+-//* One document model, several possible anchors — the same "one row, two
+-//* possible anchors" convention MerchantDocument already used for
+-//* application-time vs. account-time documents, extended with a third for
+-//* payout-account proof. Exactly one anchor is set per row:
+-//*   applicationId  — uploaded while applying (moves to merchantId on approval)
+-//*   merchantId       — an account-level merchant document
+-//*   payoutAccountId— proof of ownership for ONE bank payout account
+-//*                    (DocumentScope.PAYOUT_ACCOUNT, MANUAL-mode countries)
+ model MerchantDocument {
+-  id              String         @id @default(uuid())
+-  applicationId   String?
++  id                String                      @id @default(uuid())
++  applicationId     String?
+   merchantId        String?
+-  payoutAccountId String?
+-  documentTypeId  String
+-  documentNumber  String?
+-  storageKey      String
+-  documentName    String?
+-  fileSize        Int?
+-  mimeType        String?
+-  issueDate       DateTime?
+-  expiryDate      DateTime?
+-  status          DocumentStatus @default(PENDING)
+-  uploadedAt      DateTime       @default(now())
+-  reviewedAt      DateTime?
+-  approvedAt      DateTime?
+-  rejectedAt      DateTime?
+-  rejectionReason String?
+-  revisionNotes   String?
+-  supersededBy    String?
+-  supersededAt    DateTime?
+-  version         Int            @default(1)
+-  createdAt       DateTime       @default(now())
+-  updatedAt       DateTime       @updatedAt
+-
+-  application       MerchantApplication?          @relation(fields: [applicationId], references: [id], onDelete: Cascade)
++  documentTypeId    String
++  documentNumber    String?
++  storageKey        String
++  documentName      String?
++  fileSize          Int?
++  mimeType          String?
++  status            DocumentStatus              @default(PENDING)
++  issueDate         DateTime?
++  expiryDate        DateTime?
++  uploadedAt        DateTime                    @default(now())
++  reviewedAt        DateTime?
++  approvedAt        DateTime?
++  rejectedAt        DateTime?
++  rejectionReason   String?
++  revisionNotes     String?
++  supersededBy      String?
++  supersededAt      DateTime?
++  version           Int                         @default(1)
++  createdAt         DateTime                    @default(now())
++  updatedAt         DateTime                    @updatedAt
++  payoutAccountId   String?
++  application       MerchantApplication?        @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+   documentType      DocumentTypeConfig          @relation(fields: [documentTypeId], references: [id])
+-  merchant            MerchantAccount?              @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+-  payoutAccount     MerchantPayoutAccount?        @relation(fields: [payoutAccountId], references: [id], onDelete: Cascade)
++  merchant          MerchantAccount?            @relation(fields: [merchantId], references: [id], onDelete: Cascade)
++  payoutAccount     MerchantPayoutAccount?      @relation(fields: [payoutAccountId], references: [id], onDelete: Cascade)
+   inheritedByStores OutletDocumentInheritance[]
+ 
+   @@index([applicationId])
+@@ -1774,111 +1075,54 @@
+ }
+ 
+ model MerchantPayoutAccount {
+-  id                     String    @id @default(uuid())
+-  merchantId               String
+-  countryPaymentMethodId String // points to CountryPaymentMethod (OUTBOUND direction)
+-  isDefault              Boolean   @default(false)
+-  isActive               Boolean   @default(true)
+-  //* Admin deactivation trail. Distinct from a rejected verification: this is
+-  //* an account that WAS verified and has since been taken out of service, so
+-  //* it must not be recorded as a verification failure.
+-  deactivatedAt          DateTime?
+-  deactivationReason     String?
+-  deactivatedById        String?
+-
+-  // Account details — kept flat for query performance.
+-  // The sensitive banking identifiers (bankCode, accountNumber, swiftCode,
+-  // iban, routingNumber, mobileNumber) are stored as AES-256-GCM ciphertext
+-  // at rest — see apps/backend/src/lib/crypto/field-encryption.ts. The
+-  // service layer decrypts on read for internal use and never returns the
+-  // plaintext to any client (maskedDetails is what clients get).
+-  accountHolderName String?
+-  bankName          String?
+-  branchName        String?
+-  bankCode          String? // encrypted
+-  // Provider bank BRANCH code — required by some provider/country/bank
+-  // combinations (e.g. Ghana) for bank transfers, not by others (e.g.
+-  // Kenya). Nullable and encrypted, alongside bankCode. The data model is
+-  // branch-aware; branch DISCOVERY (listing a bank's branches) is deferred
+-  // to the payout-execution phase — see provider.types.ts / CLAUDE.md.
+-  branchCode        String? // encrypted
+-  accountNumber     String? // encrypted
+-  swiftCode         String? // encrypted
+-  iban              String? // encrypted
+-  routingNumber     String? // encrypted
+-  mobileNetwork     String?
+-  mobileNumber      String? // encrypted
+-  paypalEmail       String?
+-  stripeAccountId   String?
+-
+-  // Blind indexes (HMAC-SHA256, keyed) for cross-merchant duplicate detection
+-  // without decrypting — a deterministic hash of the normalised value.
+-  accountNumberHash String?
+-  mobileNumberHash  String?
+-  // Masked forms safe to return to any authorized viewer: { accountNumber: "••••1234", ... }
+-  maskedDetails     Json?
+-  // 0..1 similarity of accountHolderName vs the merchant's legal / owner name; null = not computed.
+-  nameMatchScore    Float?
+-  // Advisory risk signals set at creation / review — e.g. ["NAME_MISMATCH","ADD_VELOCITY","DUPLICATE_IDENTIFIER"].
+-  riskFlags         String[]
+-
+-  // Verification
+-  verificationStatus PayoutVerificationStatus @default(PENDING)
+-  verificationMethod String? // "FINANCE_BANK_RESOLUTION" | "MANUAL" | "FORMAT_CHECKS"
+-  verificationRef    String? // external reference from verification API
+-  verificationMeta   Json? // safe derived detail (never raw identifiers), for audit
+-  verifiedAt         DateTime?
+-  verifiedBy         String? // adminUserId if MANUAL
+-  //* Who performed the latest review action (approve OR reject) and when —
+-  //* same convention as MerchantApplication.reviewedById/reviewedAt. Distinct
+-  //* from verifiedBy/verifiedAt, which record the moment the account BECAME
+-  //* verified: a rejection previously left no reviewer on the row at all, so
+-  //* "who turned this down?" was only answerable from the audit log.
+-  //* Plain ids, not Prisma relations to AdminUser — same as every other
+-  //* reviewer field in this schema.
+-  reviewedById       String?
+-  reviewedAt         DateTime?
+-
+-  //* Review workflow — identical shape to MerchantAppeal / MerchantComplianceCase.
+-  //* A payout decision moves real money, so it gets the same claim ->
+-  //* escalate -> reassign ordering the application review has, rather than
+-  //* letting two admins act on one account at once.
+-  //*
+-  //* There is deliberately NO separate review-status enum: the workflow
+-  //* state is derived from these columns plus verificationStatus (see
+-  //* payoutReviewState) — adding one would give "is this resolved?" two
+-  //* sources of truth, since verificationStatus already answers it.
+-  //*
+-  //* assignedReviewerId    = current owner (null = unclaimed / in the pool)
+-  //* escalatedByAdminId    = permanent historical marker; also that admin's
+-  //*                         own lockout from acting on this account again
+-  //* claimedFromEscalation = true only while the CURRENT assignment came
+-  //*                         from self-claiming out of the open pool — that
+-  //*                         admin is the end of the line and cannot escalate
+-  //*                         again. A reassignment resets it to false.
++  id                      String                   @id @default(uuid())
++  merchantId              String
++  isDefault               Boolean                  @default(false)
++  bankName                String?
++  branchName              String?
++  bankCode                String?
++  accountNumber           String?
++  swiftCode               String?
++  iban                    String?
++  routingNumber           String?
++  mobileNetwork           String?
++  mobileNumber            String?
++  paypalEmail             String?
++  stripeAccountId         String?
++  verifiedAt              DateTime?
++  isActive                Boolean                  @default(true)
++  deletedAt               DateTime?
++  createdAt               DateTime                 @default(now())
++  updatedAt               DateTime                 @updatedAt
++  accountHolderName       String?
++  countryPaymentMethodId  String
++  failureReason           String?
++  verificationMeta        Json?
++  verificationMethod      String?
++  verificationRef         String?
++  verificationStatus      PayoutVerificationStatus @default(PENDING)
++  verifiedBy              String?
++  accountNumberHash       String?
++  maskedDetails           Json?
++  mobileNumberHash        String?
++  nameMatchScore          Float?
++  riskFlags               String[]
++  branchCode              String?
++  verificationFailureCode String?
++  reviewedById            String?
++  reviewedAt              DateTime?
+   assignedReviewerId      String?
+   assignedAt              DateTime?
+   escalatedByAdminId      String?
+   escalatedAt             DateTime?
+   escalationReason        String?
+-  claimedFromEscalation   Boolean   @default(false)
+-  failureReason           String? // human-readable, safe (never account data)
+-  // Safe internal code for the ERP review surface — see
+-  // PayoutVerificationFailureCode (lib/payout-verification/types.ts). Null
+-  // when VERIFIED, or a plain PENDING that just needs a look.
+-  verificationFailureCode String?
+-
+-  deletedAt DateTime?
+-  createdAt DateTime  @default(now())
+-  updatedAt DateTime  @updatedAt
+-
+-  merchant               MerchantAccount        @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+-  countryPaymentMethod CountryPaymentMethod @relation(fields: [countryPaymentMethodId], references: [id])
+-  //* Proof-of-ownership documents for THIS account (MANUAL-mode countries).
+-  //* A list because a rejected+resubmitted account supersedes its previous
+-  //* proof rather than overwriting it — same versioning convention as every
+-  //* other MerchantDocument.
+-  proofDocuments       MerchantDocument[]
++  claimedFromEscalation   Boolean                  @default(false)
++  deactivatedAt           DateTime?
++  deactivationReason      String?
++  deactivatedById         String?
++  proofDocuments          MerchantDocument[]
++  countryPaymentMethod    CountryPaymentMethod     @relation(fields: [countryPaymentMethodId], references: [id])
++  merchant                MerchantAccount          @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+ 
+   @@index([merchantId])
+   @@index([countryPaymentMethodId])
+@@ -1889,91 +1133,62 @@
+   @@index([mobileNumberHash])
+ }
+ 
+-//* ===================OUTLETS===================
+-
+ model Outlet {
+-  id                 String                @id @default(uuid())
+-  merchantId           String
+-  cityId             String
+-  //* Operational zone this outlet resolves to (point-in-polygon of lat/lng
+-  //* against the city's zones, recomputed when zone geometry changes).
+-  //* Nullable: inside the city boundary but in no zone = REGISTRATION_ONLY
+-  //* floor; the populate/recompute wiring is a later stage.
+-  zoneId             String?
+-  name               String
+-  slug               String?               @unique
+-  avatar             String?
+-  bio                String?
+-  coverBanner        String?
+-  images             String[]
+-  addressLine1       String
+-  addressLine2       String?
+-  postalCode         String?
+-  neighborhood       String?
+-  latitude           Float
+-  longitude          Float
+-  //* Kilometres. A genuine measurement, so a float is right here — unlike the
+-  //* two money columns below, which are not.
+-  deliveryRadius     Float?
+-  deliveryZones      Json?
+-  //* MINOR UNITS, always, and named so the unit cannot be mistaken. These were
+-  //* Float, which is wrong for money for exactly the reason MenuItem's price
+-  //* was changed: it cannot hold 0.10 exactly, and every payment provider takes
+-  //* an integer anyway. The scale comes from the outlet's country currency
+-  //* (Currency.minorUnitDigits) and is never assumed to be 2.
+-  //*
+-  //* Nullable, and null means "not set" rather than zero — a free delivery of 0
+-  //* and an unset fee are different statements, and the difference matters the
+-  //* moment a checkout has to decide whether to charge anything.
+-  deliveryFeeMinor   Int?
+-  minimumOrderMinor  Int?
+-  phone              String?
+-  email              String?
+-  reviewStatus       OutletReviewStatus    @default(AUTO_APPROVED)
+-  //* Go-live gate — see OutletClearanceStatus. Computed at creation from the
+-  //* outlet's required CRITICAL documents (a later stage wires that); until
+-  //* then every outlet is CLEARED, preserving today's "live immediately"
+-  //* behaviour for existing rows.
+-  clearanceStatus    OutletClearanceStatus @default(CLEARED)
+-  clearanceUpdatedAt DateTime?
+-  isMainOutlet       Boolean               @default(false)
+-  ratings            Float                 @default(0)
+-  totalReviews       Int                   @default(0)
+-  isFeatured         Boolean               @default(false)
+-  adminStatus        OutletAdminStatus     @default(ACTIVE)
+-  flagReasons        String[] // populated by the flagging checks on creation
+-  flaggedAt          DateTime?
+-  reviewedAt         DateTime?
+-
+-  //* A merchant's temporary closure. Closed while this is in the future; the
+-  //* closure ends by the clock alone (lib/outlet/temporaryClosure.ts).
+-  temporarilyClosedUntil DateTime?
+-
+-  adminReviewedBy       String?
+-  //* Set on MANUALLY_REJECTED — mirrors MerchantProfile.rejectionReason.
+-  //* Cleared on the next merchant edit that recomputes flags (same
+-  //* "a fresh edit supersedes a prior rejection" convention).
+-  rejectionReason       String?
+-  adminSuspendedAt      DateTime?
+-  adminSuspendUntil     DateTime?
+-  adminSuspensionReason String?
+-  adminBannedAt         DateTime?
+-  adminBanReason        String?
+-  merchantDisabledAt      DateTime?
+-  deletedAt             DateTime?
+-  merchantUpdatedAt       DateTime?
+-  createdAt             DateTime  @default(now())
+-
+-  merchant                   MerchantAccount               @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+-  zone                     Zone?                       @relation(fields: [zoneId], references: [id], onDelete: SetNull)
+-  meals                    Meal[]
+-  mealPlans                MealPlan[]
+-  menus                    Menu[]
+-  discounts                DiscountOutlet[]
+-  documents                OutletDocument[]
+-  inspections              OutletInspection[]
+-  operatingHours           OutletOperatingHours[]
++  id                         String                      @id @default(uuid())
++  merchantId                 String
++  name                       String
++  slug                       String?                     @unique
++  avatar                     String?
++  bio                        String?
++  coverBanner                String?
++  images                     String[]
++  cityId                     String
++  addressLine1               String
++  addressLine2               String?
++  postalCode                 String?
++  neighborhood               String?
++  latitude                   Float
++  longitude                  Float
++  deliveryRadius             Float?
++  deliveryZones              Json?
++  phone                      String?
++  email                      String?
++  ratings                    Float                       @default(0)
++  totalReviews               Int                         @default(0)
++  isFeatured                 Boolean                     @default(false)
++  adminStatus                OutletAdminStatus           @default(ACTIVE)
++  adminSuspendedAt           DateTime?
++  adminSuspendUntil          DateTime?
++  adminBannedAt              DateTime?
++  merchantDisabledAt         DateTime?
++  deletedAt                  DateTime?
++  merchantUpdatedAt          DateTime?
++  createdAt                  DateTime                    @default(now())
++  reviewStatus               OutletReviewStatus          @default(AUTO_APPROVED)
++  adminReviewedBy            String?
++  flagReasons                String[]
++  flaggedAt                  DateTime?
++  reviewedAt                 DateTime?
++  isMainOutlet               Boolean                     @default(false)
++  temporarilyClosedUntil     DateTime?
++  rejectionReason            String?
++  adminSuspensionReason      String?
++  adminBanReason             String?
++  zoneId                     String?
++  clearanceStatus            OutletClearanceStatus       @default(CLEARED)
++  clearanceUpdatedAt         DateTime?
++  deliveryFeeMinor           Int?
++  minimumOrderMinor          Int?
++  discounts                  DiscountOutlet[]
++  meals                      Meal[]
++  mealPlans                  MealPlan[]
++  menus                      Menu[]
++  merchant                   MerchantAccount             @relation(fields: [merchantId], references: [id], onDelete: Cascade)
++  zone                       Zone?                       @relation(fields: [zoneId], references: [id])
++  documents                  OutletDocument[]
+   inheritedMerchantDocuments OutletDocumentInheritance[]
++  inspections                OutletInspection[]
++  operatingHours             OutletOperatingHours[]
+ 
+   @@unique([merchantId, name])
+   @@index([merchantId])
+@@ -1997,15 +1212,14 @@
+   validUntil DateTime?
+   createdAt  DateTime  @default(now())
+   updatedAt  DateTime  @updatedAt
+-
+-  outlet Outlet @relation(fields: [outletId], references: [id], onDelete: Cascade)
++  outlet     Outlet    @relation(fields: [outletId], references: [id], onDelete: Cascade)
+ 
+   @@unique([outletId, dayOfWeek, validFrom])
+   @@index([outletId])
+ }
+ 
+ model OutletDocument {
+-  id                        String         @id @default(uuid())
++  id                        String             @id @default(uuid())
+   outletId                  String
+   documentTypeId            String
+   documentNumber            String?
+@@ -2015,8 +1229,8 @@
+   mimeType                  String?
+   issueDate                 DateTime?
+   expiryDate                DateTime?
+-  status                    DocumentStatus @default(PENDING)
+-  submittedAt               DateTime       @default(now())
++  status                    DocumentStatus     @default(PENDING)
++  submittedAt               DateTime           @default(now())
+   reviewedAt                DateTime?
+   approvedAt                DateTime?
+   rejectedAt                DateTime?
+@@ -2024,16 +1238,12 @@
+   revisionNotes             String?
+   supersededBy              String?
+   supersededAt              DateTime?
+-  version                   Int            @default(1)
+-  //* Escalating expiry-reminder dedup — the day-threshold (60/30/14/7/3/1/0)
+-  //* of the most recent reminder sent to the merchant for THIS document row.
+-  //* Null = no reminder yet. Reset naturally: a replacement is a new row.
++  version                   Int                @default(1)
++  createdAt                 DateTime           @default(now())
++  updatedAt                 DateTime           @updatedAt
+   lastExpiryReminderDaysOut Int?
+-  createdAt                 DateTime       @default(now())
+-  updatedAt                 DateTime       @updatedAt
+-
+-  documentType DocumentTypeConfig @relation(fields: [documentTypeId], references: [id])
+-  outlet       Outlet             @relation(fields: [outletId], references: [id], onDelete: Cascade)
++  documentType              DocumentTypeConfig @relation(fields: [documentTypeId], references: [id])
++  outlet                    Outlet             @relation(fields: [outletId], references: [id], onDelete: Cascade)
+ 
+   @@unique([outletId, documentTypeId, supersededAt])
+   @@index([outletId])
+@@ -2042,14 +1252,6 @@
+   @@index([expiryDate])
+ }
+ 
+-//* A physical premises inspection of an outlet. Required (per
+-//* Country.outletInspectionPolicy) before an outlet can offer meal plans —
+-//* the meal-plan-eligibility gate, deliberately NOT an on-demand gate (see
+-//* getOutletMealPlanReadiness). Deliberately simpler than the compliance-case
+-//* machinery: no claim/escalate/reassign — an admin schedules a visit,
+-//* conducts it, records PASS/FAIL with a checklist + photos, or waives the
+-//* requirement. A PASSED inspection may carry validUntil for a re-inspection
+-//* cadence, same idea as a document's expiryDate.
+ model OutletInspection {
+   id                 String                 @id @default(uuid())
+   outletId           String
+@@ -2060,16 +1262,15 @@
+   startedAt          DateTime?
+   completedAt        DateTime?
+   validUntil         DateTime?
+-  checklist          Json? // structured form responses — shape owned by the frontend, stored opaquely
++  checklist          Json?
+   findings           String?
+-  failureReasons     String[] // populated on FAILED, surfaced to the merchant
+-  waiveReason        String? // populated on WAIVED
+-  photos             String[] // R2 storage keys captured during the visit
+-  notes              String? // scheduling / cancellation context
++  failureReasons     String[]
++  waiveReason        String?
++  photos             String[]
++  notes              String?
+   createdAt          DateTime               @default(now())
+   updatedAt          DateTime               @updatedAt
+-
+-  outlet Outlet @relation(fields: [outletId], references: [id], onDelete: Cascade)
++  outlet             Outlet                 @relation(fields: [outletId], references: [id], onDelete: Cascade)
+ 
+   @@index([outletId])
+   @@index([status])
+@@ -2077,16 +1278,15 @@
+ }
+ 
+ model OutletDocumentInheritance {
+-  id               String   @id @default(uuid())
+-  outletId         String
++  id                 String             @id @default(uuid())
++  outletId           String
+   merchantDocumentId String
+-  documentTypeId   String
+-  inheritedAt      DateTime @default(now())
+-  isActive         Boolean  @default(true)
+-
+-  documentType   DocumentTypeConfig @relation(fields: [documentTypeId], references: [id])
+-  outlet         Outlet             @relation(fields: [outletId], references: [id], onDelete: Cascade)
+-  merchantDocument MerchantDocument     @relation(fields: [merchantDocumentId], references: [id], onDelete: Cascade)
++  documentTypeId     String
++  inheritedAt        DateTime           @default(now())
++  isActive           Boolean            @default(true)
++  documentType       DocumentTypeConfig @relation(fields: [documentTypeId], references: [id])
++  merchantDocument   MerchantDocument   @relation(fields: [merchantDocumentId], references: [id], onDelete: Cascade)
++  outlet             Outlet             @relation(fields: [outletId], references: [id], onDelete: Cascade)
+ 
+   @@unique([outletId, documentTypeId])
+   @@index([outletId])
+@@ -2094,71 +1294,32 @@
+   @@index([documentTypeId])
+ }
+ 
+-//* ==================MEALS & MENU =============================
+-
+-//* =========FOOD TAXONOMY=============
+-//
+-// Two admin-managed catalogs a merchant picks from: what kind of food they serve
+-// (Cuisine) and which diets they cater for (DietaryTag). Both follow the
+-// MerchantType / MerchantTypeCountry shape exactly:
+-//
+-//   global catalog  — created and edited only at GLOBAL scope
+-//   <X>Country      — which entries a given country has switched on
+-//
+-// The point is analysis: a controlled vocabulary can be aggregated across
+-// merchants and filtered on by customers; free text cannot. This replaced
+-// MerchantProfile.specialties / .dietaryOptions, which were exactly that free
+-// text. Uber Eats, DoorDash and Bolt Food all use a controlled cuisine
+-// taxonomy on a store for the same reason.
+-
+ model Cuisine {
+-  id          String         @id @default(uuid())
+-  code        String         @unique
+-  //* URL identity for the admin detail page, same convention as
+-  //* MerchantType.slug — regenerated on rename via ensureUniqueSlug.
+-  slug        String         @unique
+-  name        String
+-  description String?
+-  status      TaxonomyStatus @default(ACTIVE)
+-
+-  //* ── Imagery ──────────────────────────────────────────────────────────
+-  //* A cuisine tile is a photograph; a dietary tag is a badge. DietaryTag is
+-  //* deliberately NOT given these columns even though the two models are
+-  //* otherwise column-for-column identical — dormant columns on a model that
+-  //* will never use them mislead whoever reads this next. The shared
+-  //* CatalogDelegate in admin.foodTag.service.ts is structural and keeps
+-  //* working: it selects the common fields and ignores these.
+-  //*
+-  //* imageKey names an object in the PUBLIC bucket that THIS SERVER produced.
+-  //* originalImageKey names the admin's untouched upload in the PRIVATE
+-  //* bucket, kept so the crop can be redone, and never served.
++  id               String                   @id @default(uuid())
++  code             String                   @unique
++  name             String
++  description      String?
++  status           TaxonomyStatus           @default(ACTIVE)
++  deletedAt        DateTime?
++  createdByAdminId String?
++  createdAt        DateTime                 @default(now())
++  updatedAt        DateTime                 @updatedAt
++  slug             String                   @unique
+   imageKey         String?
+   originalImageKey String?
+   imageWidth       Int?
+   imageHeight      Int?
+   imageBlurDataUrl String?
+-  //* What a screen reader announces in place of the photo.
+   imageAlt         String?
+-  createdByAdminId String?
+-  deletedAt        DateTime?
+-  createdAt        DateTime  @default(now())
+-  updatedAt        DateTime  @updatedAt
+-
+-  menuItems      MenuItemCuisine[]
+-  //* Kept from the original model and still unused: a single "primary"
+-  //* category is a real Uber Eats concept, but the merchant form only sets the
+-  //* multi-select (merchantProfiles) today. Adopt or drop deliberately.
++  countries        CuisineCountry[]
++  menuItems        MenuItemCuisine[]
+   primaryMerchants MerchantProfile[]
+-  countries      CuisineCountry[]
+   merchantProfiles MerchantProfileCuisine[]
+ 
+   @@index([status])
+   @@index([deletedAt])
+ }
+ 
+-//* Which cuisines a country has switched on. Mirrors MerchantTypeCountry —
+-//* including using GeoStatus and soft-disabling rather than deleting, so
+-//* re-enabling later restores the same row instead of orphaning history.
+ model CuisineCountry {
+   id               String    @id @default(uuid())
+   countryId        String
+@@ -2166,9 +1327,8 @@
+   status           GeoStatus @default(ACTIVE)
+   createdByAdminId String?
+   createdAt        DateTime  @default(now())
+-
+-  country Country @relation(fields: [countryId], references: [id])
+-  cuisine Cuisine @relation(fields: [cuisineId], references: [id])
++  country          Country   @relation(fields: [countryId], references: [id])
++  cuisine          Cuisine   @relation(fields: [cuisineId], references: [id])
+ 
+   @@unique([countryId, cuisineId])
+   @@index([countryId])
+@@ -2177,35 +1337,33 @@
+ }
+ 
+ model DietaryTag {
+-  id               String         @id @default(uuid())
+-  code             String         @unique
+-  slug             String         @unique
++  id               String                      @id @default(uuid())
++  code             String                      @unique
++  slug             String                      @unique
+   name             String
+   description      String?
+-  status           TaxonomyStatus @default(ACTIVE)
++  status           TaxonomyStatus              @default(ACTIVE)
+   createdByAdminId String?
+   deletedAt        DateTime?
+-  createdAt        DateTime       @default(now())
+-  updatedAt        DateTime       @updatedAt
+-
+-  countries      DietaryTagCountry[]
++  createdAt        DateTime                    @default(now())
++  updatedAt        DateTime                    @updatedAt
++  countries        DietaryTagCountry[]
++  menuItems        MenuItemDietaryTag[]
+   merchantProfiles MerchantProfileDietaryTag[]
+-  menuItems      MenuItemDietaryTag[]
+ 
+   @@index([status])
+   @@index([deletedAt])
+ }
+ 
+ model DietaryTagCountry {
+-  id               String    @id @default(uuid())
++  id               String     @id @default(uuid())
+   countryId        String
+   dietaryTagId     String
+-  status           GeoStatus @default(ACTIVE)
++  status           GeoStatus  @default(ACTIVE)
+   createdByAdminId String?
+-  createdAt        DateTime  @default(now())
+-
+-  country    Country    @relation(fields: [countryId], references: [id])
+-  dietaryTag DietaryTag @relation(fields: [dietaryTagId], references: [id])
++  createdAt        DateTime   @default(now())
++  country          Country    @relation(fields: [countryId], references: [id])
++  dietaryTag       DietaryTag @relation(fields: [dietaryTagId], references: [id])
+ 
+   @@unique([countryId, dietaryTagId])
+   @@index([countryId])
+@@ -2213,15 +1371,11 @@
+   @@index([status])
+ }
+ 
+-//* A merchant's selections. Restrict on delete rather than cascade: a catalog
+-//* entry merchants are actively using must be suspended, never silently removed
+-//* from their profiles.
+ model MerchantProfileCuisine {
+   merchantProfileId String
+-  cuisineId       String
+-
+-  merchantProfile MerchantProfile @relation(fields: [merchantProfileId], references: [id], onDelete: Cascade)
+-  cuisine       Cuisine       @relation(fields: [cuisineId], references: [id], onDelete: Restrict)
++  cuisineId         String
++  cuisine           Cuisine         @relation(fields: [cuisineId], references: [id])
++  merchantProfile   MerchantProfile @relation(fields: [merchantProfileId], references: [id], onDelete: Cascade)
+ 
+   @@id([merchantProfileId, cuisineId])
+   @@index([cuisineId])
+@@ -2229,139 +1383,65 @@
+ 
+ model MerchantProfileDietaryTag {
+   merchantProfileId String
+-  dietaryTagId    String
+-
+-  merchantProfile MerchantProfile @relation(fields: [merchantProfileId], references: [id], onDelete: Cascade)
+-  dietaryTag    DietaryTag    @relation(fields: [dietaryTagId], references: [id], onDelete: Restrict)
++  dietaryTagId      String
++  dietaryTag        DietaryTag      @relation(fields: [dietaryTagId], references: [id])
++  merchantProfile   MerchantProfile @relation(fields: [merchantProfileId], references: [id], onDelete: Cascade)
+ 
+   @@id([merchantProfileId, dietaryTagId])
+   @@index([dietaryTagId])
+ }
+ 
+-//* ─── MENU ──────────────────────────────────────────────────────────────────
+-//*
+-//* A dish is authored ONCE by the merchant (MenuItem) and sold at one or more of
+-//* their outlets (Meal). This is the shape every multi-location food platform
+-//* converges on — Deliveroo assigns a menu to many sites with per-site price
+-//* overrides, and Toast/Square/Olo hold a master item catalog with per-location
+-//* overrides — because the three things that genuinely differ by location are
+-//* price, availability and being temporarily out of stock, and nothing else is.
+-//*
+-//* Duplicating the whole dish per outlet was the alternative. It was rejected
+-//* because it makes an intentional price difference indistinguishable from
+-//* drift, multiplies every future variant and addon by the outlet count, and
+-//* leaves "how is this dish doing across the business" unanswerable — there
+-//* would be no single row that IS the dish.
+-
+-//* A merchant's own menu grouping (Starters, Mains, Drinks). Merchant-owned rather
+-//* than outlet-owned so one business presents one menu structure everywhere;
+-//* which ITEMS appear at an outlet is the Meal rows' job, not the section's.
+-//* A heading on the merchant's menu: Starters, Mains, Drinks.
+-//*
+-//* Merchant-scoped, not outlet-scoped, deliberately: one business presents one
+-//* menu structure everywhere, and WHICH dishes appear at a given outlet is the
+-//* Meal rows' job. Deleting a section never deletes its dishes — they fall back
+-//* to unsectioned, which is why MenuItem.sectionId is nullable and SetNull.
+ model MenuSection {
+-  id        String         @id @default(uuid())
+-  merchantId  String
+-  name      String
+-  //* Menus are ordered by intent (starters before desserts), never
+-  //* alphabetically, so position is authored and not derived.
+-  position  Int            @default(0)
+-  status    TaxonomyStatus @default(ACTIVE)
+-  deletedAt DateTime?
+-  createdAt DateTime       @default(now())
+-  updatedAt DateTime       @updatedAt
+-
+-  merchant MerchantAccount @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+-  items  MenuItem[]
+-
+-  //* (merchantId, name) is unique among LIVE rows only — a partial unique index
+-  //* (WHERE "deletedAt" IS NULL) in the migration, since Prisma cannot express
+-  //* one. A deleted section no longer occupies its name.
++  id         String          @id @default(uuid())
++  merchantId String
++  name       String
++  position   Int             @default(0)
++  status     TaxonomyStatus  @default(ACTIVE)
++  deletedAt  DateTime?
++  createdAt  DateTime        @default(now())
++  updatedAt  DateTime        @updatedAt
++  items      MenuItem[]
++  merchant   MerchantAccount @relation(fields: [merchantId], references: [id], onDelete: Cascade)
++
+   @@index([merchantId])
+   @@index([deletedAt])
+ }
+ 
+-//* The dish itself — the merchant's catalog entry, and the thing a variant, an
+-//* addon or a discount will eventually hang off.
+ model MenuItem {
+-  id             String  @id @default(uuid())
+-  merchantId       String
+-  sectionId      String?
+-  name           String
+-  description    String?
+-  //* MINOR UNITS, always. Float was the previous representation and is wrong
+-  //* for money: it cannot hold 0.10 exactly, and every payment provider takes
+-  //* an integer anyway. The scale comes from the merchant's country currency
+-  //* (Currency.minorUnitDigits), which is never assumed to be 2.
+-  basePriceMinor Int
+-  //* Which tax rate this dish attracts in its country. NULL is the common
+-  //* case and is a real answer, not a missing one: it means "whatever this
+-  //* country taxes prepared food at", resolved via the country's standard
+-  //* CountryTaxRate. A merchant in a flat-rate market never sees this field.
+-  taxCategoryId  String?
+-  //* Photographs live in MenuItemImage — position 0 is the main image.
+-  //*
+-  //* Free-text description of how much ONE order of this dish is ("Serves 2",
+-  //* "500 g"), max 60 chars, shown to customers beside the price. Purely
+-  //* descriptive: it changes no price, stock or option rule, and it is the
+-  //* same at every outlet. A choice of sizes is a ModifierGroup, not this.
+-  portionSize    String?
+-
+-  //* Where this dish sits INSIDE its section. Authored, never alphabetical —
+-  //* a menu is ordered by intent, which is the same reason MenuSection.position
+-  //* exists. A dish with no section is ordered against the other unsectioned
+-  //* ones. New dishes go to the end of their section rather than the top: a
+-  //* merchant adding their fortieth dish did not ask for it to lead the menu.
+-  position Int @default(0)
+-
+-  //* Minutes from order accepted to ready for collection. Uber Eats and
+-  //* DoorDash both carry this per item, because a courier arrival time is only
+-  //* as good as the slowest dish on the ticket. Nullable — a merchant who has not
+-  //* said is different from one who said zero, and nothing consumes it yet
+-  //* (there is no order), so an invented default would be a lie with a number
+-  //* attached.
+-  prepTimeMinutes Int?
+-  //* The merchant's own switch: a dish they have stopped selling everywhere
+-  //* without deleting it (deleting is impossible once it is in a meal plan).
+-  isArchived      Boolean @default(false)
+-
+-  //* Content moderation, mirroring Outlet/MerchantProfile exactly.
+-  reviewStatus      ProfileReviewStatus @default(AUTO_APPROVED)
++  id                String                  @id @default(uuid())
++  merchantId        String
++  sectionId         String?
++  name              String
++  description       String?
++  basePriceMinor    Int
++  portionSize       String?
++  isArchived        Boolean                 @default(false)
++  reviewStatus      ProfileReviewStatus     @default(AUTO_APPROVED)
+   flagReasons       String[]
+   flaggedAt         DateTime?
+   reviewedAt        DateTime?
+   reviewedByAdminId String?
+   rejectionReason   String?
+-
+-  //* Platform-side lifecycle, independent of the merchant's own archive flag —
+-  //* same capability/health/moderation axis separation as Outlet.
+-  adminStatus      MealStatus @default(ACTIVE)
+-  adminSuspendedAt DateTime?
+-  adminBannedAt    DateTime?
+-
+-  deletedAt       DateTime?
++  adminStatus       MealStatus              @default(ACTIVE)
++  adminSuspendedAt  DateTime?
++  adminBannedAt     DateTime?
++  deletedAt         DateTime?
+   merchantUpdatedAt DateTime?
+-  createdAt       DateTime  @default(now())
+-  updatedAt       DateTime  @updatedAt
++  createdAt         DateTime                @default(now())
++  updatedAt         DateTime                @updatedAt
++  taxCategoryId     String?
++  position          Int                     @default(0)
++  prepTimeMinutes   Int?
++  discounts         DiscountMenuItem[]
++  outletMeals       Meal[]
++  merchant          MerchantAccount         @relation(fields: [merchantId], references: [id], onDelete: Cascade)
++  section           MenuSection?            @relation(fields: [sectionId], references: [id])
++  taxCategory       TaxCategory?            @relation(fields: [taxCategoryId], references: [id], onDelete: Restrict)
++  cuisines          MenuItemCuisine[]
++  dietaryTags       MenuItemDietaryTag[]
++  images            MenuItemImage[]
++  modifierGroups    MenuItemModifierGroup[]
+ 
+-  merchant         MerchantAccount           @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+-  section        MenuSection?            @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+-  //* Restrict, like cuisines: a category merchants have applied must be
+-  //* suspended rather than vanish and silently reprice their menu.
+-  taxCategory    TaxCategory?            @relation(fields: [taxCategoryId], references: [id], onDelete: Restrict)
+-  cuisines       MenuItemCuisine[]
+-  dietaryTags    MenuItemDietaryTag[]
+-  outletMeals    Meal[]
+-  modifierGroups MenuItemModifierGroup[]
+-  discounts      DiscountMenuItem[]
+-  images         MenuItemImage[]
+-
+-  //* (merchantId, name) is unique among LIVE rows only — a partial unique index
+-  //* (WHERE "deletedAt" IS NULL) in the migration, since Prisma cannot express
+-  //* one. A deleted dish no longer occupies its name.
+   @@index([merchantId])
+   @@index([sectionId])
+   @@index([sectionId, position])
+@@ -2372,37 +1452,17 @@
+   @@index([createdAt])
+ }
+ 
+-//* One photograph of a dish, in the merchant's order; position 0 is the main
+-//* image. Food photography, so none of the premises-disclosure reasoning that
+-//* removed the profile gallery applies here.
+-//*
+-//* TWO objects per photo, in two buckets, and the split is the security point:
+-//*   originalKey — the merchant's upload, PRIVATE bucket, never served. Kept so
+-//*                 a new master size or crop can be produced without asking
+-//*                 the merchant again. Still carries the camera's metadata.
+-//*   imageKey    — the master THIS SERVER produced (re-encoded WebP, metadata
+-//*                 stripped, ≤1600px), PUBLIC bucket, uuid-named, immutable.
+-//*                 The only one any client ever sees.
+-//* A replaced photo is a new row with new keys; bytes at a key never change,
+-//* which is what makes the year-long cache safe with no purge.
+-//*
+-//* Both keys are unique: a stored object belongs to exactly one row, so
+-//* removing a photo can delete its objects without asking who else uses them.
+ model MenuItemImage {
+   id          String   @id @default(uuid())
+   menuItemId  String
+   position    Int
+   originalKey String   @unique
+   imageKey    String   @unique
+-  //* The master's own dimensions, so a consumer can reserve the space.
+   width       Int
+   height      Int
+-  //* ~20px WebP data URI for placeholder="blur" — a remote image cannot be
+-  //* statically imported, so the blur-up has to be stored.
+   blurDataUrl String
+   createdAt   DateTime @default(now())
+-
+-  menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
++  menuItem    MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+ 
+   @@unique([menuItemId, position])
+ }
+@@ -2410,9 +1470,8 @@
+ model MenuItemCuisine {
+   menuItemId String
+   cuisineId  String
+-
+-  cuisine  Cuisine  @relation(fields: [cuisineId], references: [id], onDelete: Restrict)
+-  menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
++  cuisine    Cuisine  @relation(fields: [cuisineId], references: [id])
++  menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+ 
+   @@id([menuItemId, cuisineId])
+   @@index([cuisineId])
+@@ -2421,55 +1480,34 @@
+ model MenuItemDietaryTag {
+   menuItemId   String
+   dietaryTagId String
+-
+-  dietaryTag DietaryTag @relation(fields: [dietaryTagId], references: [id], onDelete: Restrict)
+-  menuItem   MenuItem   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
++  dietaryTag   DietaryTag @relation(fields: [dietaryTagId], references: [id])
++  menuItem     MenuItem   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+ 
+   @@id([menuItemId, dietaryTagId])
+   @@index([dietaryTagId])
+ }
+ 
+-//* One dish, sold at one outlet. Carries ONLY what genuinely varies by
+-//* location; everything descriptive lives on the MenuItem, so editing a photo
+-//* or a description is one write however many outlets sell it.
+ model Meal {
+-  id         String @id @default(uuid())
+-  outletId   String
+-  menuItemId String
+-
+-  //* Null means "use the catalog price". An explicit value is a deliberate
+-  //* local price, which is exactly the distinction duplicated rows lose.
+-  priceMinorOverride Int?
+-  //* 86-ing: off today, back tomorrow. Distinct from MenuItem.isArchived
+-  //* (withdrawn everywhere) and from adminStatus (a platform action).
+-  isAvailable        Boolean @default(true)
+-
+-  //* The platform's verdict on THIS listing only (the dish's own adminStatus
+-  //* covers every outlet). Written by the ERP: ACTIVE ⇄ SUSPENDED; a ban is
+-  //* dish-wide and never set here. Reason lives in the audit log.
+-  adminStatus      MealStatus @default(ACTIVE)
+-  adminSuspendedAt DateTime?
+-  adminBannedAt    DateTime?
+-  //* ERP marketplace visibility, ORTHOGONAL to adminStatus: a quiet,
+-  //* reversible delisting (no reason required, merchant not notified) — not a
+-  //* sanction. Non-null = hidden. Who and why are in the audit log. Never
+-  //* touched by any merchant write, so neither re-saving the dish nor toggling
+-  //* isAvailable can lift it.
+-  adminHiddenAt    DateTime?
+-  deletedAt        DateTime?
++  id                 String           @id @default(uuid())
++  outletId           String
++  adminStatus        MealStatus       @default(ACTIVE)
++  adminSuspendedAt   DateTime?
++  adminBannedAt      DateTime?
++  deletedAt          DateTime?
+   merchantUpdatedAt  DateTime?
+-  createdAt        DateTime   @default(now())
+-  updatedAt        DateTime   @updatedAt
+-
+-  outlet      Outlet           @relation(fields: [outletId], references: [id], onDelete: Cascade)
+-  menuItem    MenuItem         @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+-  mealPlans   MealPlanMeal[]
+-  menus       MenuMeal[]
+-  escalations MealEscalation[]
++  createdAt          DateTime         @default(now())
++  updatedAt          DateTime         @updatedAt
++  menuItemId         String
++  priceMinorOverride Int?
++  isAvailable        Boolean          @default(true)
++  adminHiddenAt      DateTime?
++  menuItem           MenuItem         @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
++  outlet             Outlet           @relation(fields: [outletId], references: [id], onDelete: Cascade)
++  escalations        MealEscalation[]
++  mealPlans          MealPlanMeal[]
++  menus              MenuMeal[]
+ 
+   @@unique([outletId, menuItemId])
+-  //* The target of MenuMeal's composite FK: a menu row names its OUTLET, and
+-  //* this is what makes a meal from another outlet structurally unlinkable.
+   @@unique([id, outletId])
+   @@index([outletId])
+   @@index([menuItemId])
+@@ -2478,17 +1516,6 @@
+   @@index([createdAt])
+ }
+ 
+-//* ─── MEAL ESCALATIONS ──────────────────────────────────────────────────────
+-//*
+-//* A CITY admin may only act with a PREDEFINED reason. When none fits, they
+-//* escalate the listing to ONE eligible COUNTRY admin of their own country
+-//* (meals:moderate, active, scoped to exactly that country) — who may use
+-//* "Other". Deliberately minimal (Phase 2.1): a durable record and
+-//* PENDING → RESOLVED. No queue, no notifications, no SLA, no reassignment;
+-//* those belong to the Phase 3 review system.
+-//*
+-//* city/country are SNAPSHOTS of the listing's outlet at the time, so the
+-//* record keeps its meaning if the outlet later moves; scoping reads use them.
+ model MealEscalation {
+   id              String               @id @default(uuid())
+   mealId          String
+@@ -2496,10 +1523,7 @@
+   outletId        String
+   cityId          String
+   countryId       String
+-  //* The action the city admin wanted to take, if they knew (a
+-  //* MealReasonAction key). Null = "please look at this".
+   requestedAction String?
+-  //* Why — the city admin's own words. Internal; never shown to a merchant.
+   note            String
+   status          MealEscalationStatus @default(PENDING)
+   createdById     String
+@@ -2509,11 +1533,10 @@
+   resolutionNote  String?
+   createdAt       DateTime             @default(now())
+   updatedAt       DateTime             @updatedAt
+-
+-  meal       Meal       @relation(fields: [mealId], references: [id], onDelete: Cascade)
+-  createdBy  AdminUser  @relation("MealEscalationCreatedBy", fields: [createdById], references: [id])
+-  assignedTo AdminUser  @relation("MealEscalationAssignedTo", fields: [assignedToId], references: [id])
+-  resolvedBy AdminUser? @relation("MealEscalationResolvedBy", fields: [resolvedById], references: [id])
++  assignedTo      AdminUser            @relation("MealEscalationAssignedTo", fields: [assignedToId], references: [id])
++  createdBy       AdminUser            @relation("MealEscalationCreatedBy", fields: [createdById], references: [id])
++  meal            Meal                 @relation(fields: [mealId], references: [id], onDelete: Cascade)
++  resolvedBy      AdminUser?           @relation("MealEscalationResolvedBy", fields: [resolvedById], references: [id])
+ 
+   @@index([countryId, status])
+   @@index([cityId, status])
+@@ -2521,280 +1544,124 @@
+   @@index([mealId])
+ }
+ 
+-enum MealEscalationStatus {
+-  PENDING
+-  RESOLVED
+-}
+-
+-//* ─── MENUS ─────────────────────────────────────────────────────────────────
+-//*
+-//* A Menu is ONE outlet's named, branded selection of the dishes that outlet
+-//* already sells ("Breakfast", "All day"). It owns nothing about a dish: it
+-//* REFERENCES that outlet's Meal rows, so price, availability, moderation and
+-//* options stay exactly where they are, and grouping comes from each dish's
+-//* existing MenuSection. An outlet may have several menus. (Not MenuSection,
+-//* which is a merchant-wide heading, and not MenuItem, which is the dish.)
+-//*
+-//* Merchant-facing and ERP-readable only. No customer read touches this table,
+-//* and nothing a customer sees changes because a menu exists. Scheduling,
+-//* publishing and deletion are deliberately not modelled yet.
+-//*
+-//* Ownership is the OUTLET's (outlet.merchantId) — not copied onto the menu, so
+-//* it cannot disagree. The logo is a single image on the meal-photo pipeline:
+-//* the original kept privately under menu-images/<merchantId>/, a re-encoded
+-//* public WebP master under menus/; keys only, never URLs.
+ model Menu {
+-  id          String  @id @default(uuid())
+-  outletId    String
+-  name        String
+-  description String?
+-
+-  imageOriginalKey String @unique
+-  imageKey         String @unique
+-  imageWidth       Int
+-  imageHeight      Int
+-  imageBlurDataUrl String
+-
++  id                String     @id @default(uuid())
++  outletId          String
++  name              String
++  description       String?
++  imageOriginalKey  String     @unique
++  imageKey          String     @unique
++  imageWidth        Int
++  imageHeight       Int
++  imageBlurDataUrl  String
+   merchantUpdatedAt DateTime?
+-  createdAt       DateTime  @default(now())
+-  updatedAt       DateTime  @updatedAt
+-
+-  outlet Outlet     @relation(fields: [outletId], references: [id], onDelete: Cascade)
+-  meals  MenuMeal[]
++  createdAt         DateTime   @default(now())
++  updatedAt         DateTime   @updatedAt
++  outlet            Outlet     @relation(fields: [outletId], references: [id], onDelete: Cascade)
++  meals             MenuMeal[]
+ 
+-  //* The target of MenuMeal's composite FK.
+   @@unique([id, outletId])
+   @@index([outletId])
+ }
+ 
+-//* Which of its outlet's meals a menu lists. `outletId` is carried on the row
+-//* and BOTH foreign keys include it, so the database itself refuses a meal
+-//* from a different outlet than the menu's — the same structural guarantee
+-//* the finance module uses to make cross-country routing impossible.
+ model MenuMeal {
+   menuId    String
+   mealId    String
+   outletId  String
+   createdAt DateTime @default(now())
+-
+-  menu Menu @relation(fields: [menuId, outletId], references: [id, outletId], onDelete: Cascade)
+-  meal Meal @relation(fields: [mealId, outletId], references: [id, outletId], onDelete: Cascade)
++  meal      Meal     @relation(fields: [mealId, outletId], references: [id, outletId], onDelete: Cascade)
++  menu      Menu     @relation(fields: [menuId, outletId], references: [id, outletId], onDelete: Cascade)
+ 
+   @@id([menuId, mealId])
+   @@index([mealId])
+   @@index([outletId])
+ }
+ 
+-//* ─── MODIFIERS ─────────────────────────────────────────────────────────────
+-//*
+-//* What a customer chooses ON a dish: size, flavour, a drink, sauces, extras.
+-//*
+-//* ONE primitive, not two. "Variants" and "addons" are the same thing with
+-//* different selection rules, and every serious platform models them that way —
+-//* Uber Eats calls them customizations, DoorDash option lists, Toast and Square
+-//* modifier groups. A size group is "pick exactly one", a sauce group is "pick
+-//* up to three", and that is the entire difference. Modelling them as separate
+-//* tables would mean two pricing paths, two forms and two order-line shapes,
+-//* and every future rule (a discount, a tax category) written twice.
+-//*
+-//* Groups belong to ONE dish (MenuItemModifierGroup.groupId is unique). They
+-//* used to be a merchant-wide library shared across dishes, and that made two
+-//* things impossible: a "Size" whose prices differ between two dishes, and
+-//* editing one dish's options without silently changing every other dish that
+-//* shared them (including pushing a cheaper dish's price below zero, which no
+-//* group-level save could see). Reuse is now COPYING: the dish form starts a
+-//* new group from an existing one, and the copy is independent from then on.
+-//* `merchantId` stays — it is the ownership and moderation-scope key — but group
+-//* names are unique only within a dish, which the service enforces.
+-//*
+-//* Deliberately NOT here, and each is a real decision rather than an oversight:
+-//*   - NESTED modifiers (an option opening its own group, DoorDash's
+-//*     half-and-half pizza). Roughly doubles cart-resolution complexity.
+-//*   - PER-OUTLET option pricing. Only price and availability vary by location
+-//*     on a Meal, and letting the option SET differ per outlet would mean the
+-//*     dish is no longer one dish.
+ model ModifierGroup {
+-  id          String  @id @default(uuid())
+-  merchantId    String
+-  name        String
+-  //* Shown under the group heading when the choice needs explaining
+-  //* ("Pick a side — the first one is included").
+-  description String?
+-
+-  //* The selection rule, and the ONLY thing separating a variant from an
+-  //* addon. `required` is deliberately NOT a column: it is exactly
+-  //* minSelect >= 1, and storing it as well would give one question two
+-  //* answers that can disagree.
+-  minSelect Int @default(0)
+-  maxSelect Int @default(1)
+-
+-  //* Content moderation, mirroring MenuItem/Outlet/MerchantProfile. Option names
+-  //* are screened into this too — they are customer-visible merchant free text
+-  //* exactly as the group name is. A flag here also re-flags every attached
+-  //* MenuItem, so a flagged modifier lands in the existing meal review queue
+-  //* rather than needing a queue of its own.
+-  reviewStatus      ProfileReviewStatus @default(AUTO_APPROVED)
++  id                String                 @id @default(uuid())
++  merchantId        String
++  name              String
++  description       String?
++  minSelect         Int                    @default(0)
++  maxSelect         Int                    @default(1)
++  reviewStatus      ProfileReviewStatus    @default(AUTO_APPROVED)
+   flagReasons       String[]
+   flaggedAt         DateTime?
+   reviewedAt        DateTime?
+   reviewedByAdminId String?
+   rejectionReason   String?
+-
+-  deletedAt       DateTime?
++  deletedAt         DateTime?
+   merchantUpdatedAt DateTime?
+-  createdAt       DateTime  @default(now())
+-  updatedAt       DateTime  @updatedAt
+-
+-  merchant    MerchantAccount           @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+-  options   ModifierOption[]
+-  menuItems MenuItemModifierGroup[]
++  createdAt         DateTime               @default(now())
++  updatedAt         DateTime               @updatedAt
++  menuItems         MenuItemModifierGroup?
++  merchant          MerchantAccount        @relation(fields: [merchantId], references: [id], onDelete: Cascade)
++  options           ModifierOption[]
+ 
+   @@index([merchantId])
+   @@index([reviewStatus])
+   @@index([deletedAt])
+ }
+ 
+-//* One choice inside a group.
+ model ModifierOption {
+-  id      String @id @default(uuid())
+-  groupId String
+-  name    String
+-
+-  //* A DELTA on the dish price, in minor units, never an absolute price.
+-  //* Small is +0 and Large is +200, so one dish has one price and the options
+-  //* move it. May be negative (a smaller portion that costs less) and is
+-  //* routinely zero, which is why there is no "above zero" rule here unlike
+-  //* MenuItem.basePriceMinor.
+-  priceDeltaMinor Int @default(0)
+-
+-  //* 86-ing at option granularity: out of tomatoes takes "extra tomato" off
+-  //* without taking the burger down. Merchant-level for now — per-outlet option
+-  //* availability is the same deferred decision as per-outlet option pricing.
+-  isAvailable Boolean @default(true)
+-
+-  //* Authored order, never alphabetical: Small/Medium/Large is the point.
+-  position Int @default(0)
+-
+-  deletedAt DateTime?
+-  createdAt DateTime  @default(now())
+-  updatedAt DateTime  @updatedAt
+-
+-  group ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
++  id              String        @id @default(uuid())
++  groupId         String
++  name            String
++  priceDeltaMinor Int           @default(0)
++  isAvailable     Boolean       @default(true)
++  position        Int           @default(0)
++  deletedAt       DateTime?
++  createdAt       DateTime      @default(now())
++  updatedAt       DateTime      @updatedAt
++  group           ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+ 
+   @@unique([groupId, name])
+   @@index([groupId])
+   @@index([deletedAt])
+ }
+ 
+-//* Which dish a group belongs to, and where on it. `groupId` is UNIQUE: a
+-//* group is owned by exactly one dish, so editing it can never reach another.
+-//* Kept as a join (rather than a menuItemId column on the group) so every
+-//* read path — storefront, cart, moderation — is unchanged. A group with no
+-//* row here is an orphan left from the shared-library era: never shown to a
+-//* customer, still offered to the merchant as something to copy.
+ model MenuItemModifierGroup {
+   menuItemId String
+-  groupId    String
+-  position   Int    @default(0)
+-
+-  menuItem MenuItem      @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+-  group    ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
++  groupId    String        @unique
++  position   Int           @default(0)
++  group      ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
++  menuItem   MenuItem      @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+ 
+   @@id([menuItemId, groupId])
+-  @@unique([groupId])
+ }
+ 
+-//* ─── DISCOUNTS ─────────────────────────────────────────────────────────────
+-//*
+-//* A discount is NEVER a mutation of a price. The menu price stays exactly as
+-//* the merchant set it and the discount applies at cart time, recording itself as
+-//* its own line. That is what lets gross sales, discounts and net be reported
+-//* separately, lets an offer expire without a data migration, and lets anyone
+-//* answer what a campaign actually cost. Uber Eats, DoorDash and Bolt Food all
+-//* work this way.
+-//*
+-//* Composition order, fixed in lib/pricing and not negotiable per-feature:
+-//*     base + selected option deltas = line subtotal
+-//*   - discount                      = taxable amount
+-//*   ± tax                           = what the customer pays
+-//* Commission is then charged on the DISCOUNTED amount (explicit product
+-//* decision, following Uber Eats): the platform takes no cut of a discount the
+-//* merchant funded.
+-//*
+-//* STATUS IS DERIVED, NOT STORED. Scheduled / running / expired / exhausted all
+-//* follow from the window, the caps and the clock, so only genuine state gets a
+-//* column here: a merchant's pause and an admin's suspension. This is the same
+-//* choice payoutReviewState and MerchantLifecycleState make, and it means no cron
+-//* flipping rows and no second answer to "is this offer running".
+-//*
+-//* A merchant may create and SCHEDULE a discount before their storefront is live
+-//* — building a launch promotion during onboarding is normal — and it simply
+-//* never reaches the running state until they publish. That needs no extra
+-//* column; it falls out of the derived state.
+ model Discount {
+-  id          String  @id @default(uuid())
+-  merchantId    String
+-  //* The merchant's own label for it. Not customer-facing copy.
+-  name        String
+-  description String?
+-
+-  type          DiscountType
+-  //* Who pays. Only MERCHANT is writable today; the column exists from the start
+-  //* because retrofitting attribution after real money has moved is the
+-  //* expensive version of this.
+-  fundingSource DiscountFunding @default(MERCHANT)
+-
+-  //* PERCENTAGE_OFF_ITEMS — basis points, 2000 is 20%. Same unit as
+-  //* CountryTaxRate.rateBps and MerchantAccount.commissionRateBps.
+-  percentBps       Int?
+-  //* AMOUNT_OFF_ORDER — minor units off, and the subtotal a basket must reach
+-  //* before it applies at all.
+-  amountMinor      Int?
+-  minSubtotalMinor Int?
+-
+-  //* Targeting is EXPLICIT, never inferred from an empty list. A merchant who
+-  //* deselects every item means "I have not chosen yet", not "discount my whole
+-  //* menu" — the same reasoning that makes a partial reorder an error rather
+-  //* than a guess.
+-  appliesToAllOutlets Boolean @default(true)
+-  appliesToAllItems   Boolean @default(true)
+-
+-  startsAt   DateTime
+-  endsAt     DateTime?
+-  //* Happy-hour windows. An EMPTY day list means no day restriction, which is
+-  //* different from the flags above: a day filter is an optional narrowing, and
+-  //* there is no such thing as an offer that runs on no days.
+-  daysOfWeek DayOfWeek[]
+-  //* "17:00" / "19:00", local to the outlet. Null means all day.
+-  startTime  String?
+-  endTime    String?
+-
+-  //* Caps. RECORDED BUT NOT YET ENFORCED — there is no order to redeem
+-  //* against, so nothing increments these. Same "designed, not enforced"
+-  //* honesty as MerchantAccount.payoutHoldStatus.
+-  budgetMinor     Int?
+-  spentMinor      Int  @default(0)
+-  maxRedemptions  Int?
+-  redemptionCount Int  @default(0)
+-  //* Needs a per-customer redemption record, which needs orders and a consumer.
+-  maxPerCustomer  Int?
+-
+-  //* The merchant's own switch. Genuine state, so it is stored.
+-  isPaused Boolean @default(false)
+-
+-  //* An admin stopping someone else's offer. Also genuine state, and kept
+-  //* apart from the merchant's pause so neither can silently undo the other.
+-  suspendedAt        DateTime?
+-  suspendedByAdminId String?
+-  suspensionReason   String?
+-
+-  deletedAt DateTime?
+-  createdAt DateTime  @default(now())
+-  updatedAt DateTime  @updatedAt
+-
+-  merchant  MerchantAccount      @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+-  outlets DiscountOutlet[]
+-  items   DiscountMenuItem[]
++  id                  String             @id @default(uuid())
++  merchantId          String
++  name                String
++  description         String?
++  type                DiscountType
++  fundingSource       DiscountFunding    @default(MERCHANT)
++  percentBps          Int?
++  amountMinor         Int?
++  minSubtotalMinor    Int?
++  appliesToAllOutlets Boolean            @default(true)
++  appliesToAllItems   Boolean            @default(true)
++  startsAt            DateTime
++  endsAt              DateTime?
++  daysOfWeek          DayOfWeek[]
++  startTime           String?
++  endTime             String?
++  budgetMinor         Int?
++  spentMinor          Int                @default(0)
++  maxRedemptions      Int?
++  redemptionCount     Int                @default(0)
++  maxPerCustomer      Int?
++  isPaused            Boolean            @default(false)
++  suspendedAt         DateTime?
++  suspendedByAdminId  String?
++  suspensionReason    String?
++  deletedAt           DateTime?
++  createdAt           DateTime           @default(now())
++  updatedAt           DateTime           @updatedAt
++  merchant            MerchantAccount    @relation(fields: [merchantId], references: [id], onDelete: Cascade)
++  items               DiscountMenuItem[]
++  outlets             DiscountOutlet[]
+ 
+   @@unique([merchantId, name])
+   @@index([merchantId])
+@@ -2803,28 +1670,21 @@
+   @@index([deletedAt])
+ }
+ 
+-//* Which of the merchant's outlets an offer runs at. Only consulted when
+-//* appliesToAllOutlets is false.
+ model DiscountOutlet {
+   discountId String
+   outletId   String
+-
+-  discount Discount @relation(fields: [discountId], references: [id], onDelete: Cascade)
+-  outlet   Outlet   @relation(fields: [outletId], references: [id], onDelete: Cascade)
++  discount   Discount @relation(fields: [discountId], references: [id], onDelete: Cascade)
++  outlet     Outlet   @relation(fields: [outletId], references: [id], onDelete: Cascade)
+ 
+   @@id([discountId, outletId])
+   @@index([outletId])
+ }
+ 
+-//* Which dishes a percentage offer covers. Only consulted when
+-//* appliesToAllItems is false. Cascade rather than Restrict: unlike a cuisine,
+-//* a discount target carries no history worth preserving once the dish is gone.
+ model DiscountMenuItem {
+   discountId String
+   menuItemId String
+-
+-  discount Discount @relation(fields: [discountId], references: [id], onDelete: Cascade)
+-  menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
++  discount   Discount @relation(fields: [discountId], references: [id], onDelete: Cascade)
++  menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+ 
+   @@id([discountId, menuItemId])
+   @@index([menuItemId])
+@@ -2835,8 +1695,6 @@
+   outletId              String
+   name                  String
+   description           String?
+-  //* Minor units, same reasoning as MenuItem.basePriceMinor.
+-  priceMinor            Int?
+   images                String[]
+   isPublished           Boolean                @default(false)
+   isFeatured            Boolean                @default(false)
+@@ -2844,17 +1702,17 @@
+   adminSuspendedAt      DateTime?
+   adminBannedAt         DateTime?
+   deletedAt             DateTime?
+-  subscriptionWindowEnd DateTime? // no new subs after this timestamp
+-  startsAt              DateTime? // first delivery day
+-  endsAt                DateTime? // last delivery day
+-  batchZones            MealPlanBatchZone[]
+-  subscriptions         MealPlanSubscription[]
+-  merchantUpdatedAt       DateTime?
++  merchantUpdatedAt     DateTime?
+   createdAt             DateTime               @default(now())
+   updatedAt             DateTime               @updatedAt
+-
+-  outlet Outlet         @relation(fields: [outletId], references: [id], onDelete: Cascade)
+-  meals  MealPlanMeal[]
++  endsAt                DateTime?
++  startsAt              DateTime?
++  subscriptionWindowEnd DateTime?
++  priceMinor            Int?
++  outlet                Outlet                 @relation(fields: [outletId], references: [id], onDelete: Cascade)
++  batchZones            MealPlanBatchZone[]
++  meals                 MealPlanMeal[]
++  subscriptions         MealPlanSubscription[]
+ 
+   @@unique([outletId, name])
+   @@index([outletId])
+@@ -2866,18 +1724,13 @@
+ model MealPlanMeal {
+   mealPlanId String
+   mealId     String
+-
+-  meal     Meal     @relation(fields: [mealId], references: [id], onDelete: Cascade)
+-  mealPlan MealPlan @relation(fields: [mealPlanId], references: [id], onDelete: Cascade)
++  meal       Meal     @relation(fields: [mealId], references: [id], onDelete: Cascade)
++  mealPlan   MealPlan @relation(fields: [mealPlanId], references: [id], onDelete: Cascade)
+ 
+   @@id([mealPlanId, mealId])
+   @@index([mealId])
+ }
+ 
+-// One record per subscriber per meal plan.
+-// Delivery address (lat/lng) is locked at subscription time — never changes.
+-// This is the source of truth for batch zone computation.
+-// batchZoneId is populated after the system computes zones post-window-close.
+ model MealPlanSubscription {
+   id           String                     @id @default(uuid())
+   mealPlanId   String
+@@ -2892,8 +1745,7 @@
+   cancelledAt  DateTime?
+   createdAt    DateTime                   @default(now())
+   updatedAt    DateTime                   @updatedAt
+-
+-  mealPlan MealPlan @relation(fields: [mealPlanId], references: [id], onDelete: Cascade)
++  mealPlan     MealPlan                   @relation(fields: [mealPlanId], references: [id], onDelete: Cascade)
+ 
+   @@unique([mealPlanId, consumerId])
+   @@index([mealPlanId])
+@@ -2902,64 +1754,41 @@
+   @@index([status])
+ }
+ 
+-//* ==================CUSTOMERS====================
+-
+ model ConsumerAccount {
+-  id               String         @id @default(uuid())
+-  //* The identity provider's subject — see AdminUser.externalAuthId.
+-  externalAuthId   String         @unique
+-  email            String         @unique
++  id               String            @id @default(uuid())
++  externalAuthId   String            @unique
++  email            String            @unique
++  createdAt        DateTime          @default(now())
++  countryId        String?
++  deletedAt        DateTime?
+   fullName         String?
+   phone            String?
+-  countryId        String?
+-  status           ConsumerStatus @default(ACTIVE)
++  status           ConsumerStatus    @default(ACTIVE)
+   suspendedAt      DateTime?
+   suspensionReason String?
+-  deletedAt        DateTime?
+-  createdAt        DateTime       @default(now())
+-  updatedAt        DateTime       @updatedAt
+-
+-  addresses ConsumerAddress[]
+-  markets   ConsumerMarket[]
++  updatedAt        DateTime          @updatedAt
++  addresses        ConsumerAddress[]
++  markets          ConsumerMarket[]
+ 
+   @@index([externalAuthId])
+   @@index([email])
+   @@index([status])
+ }
+ 
+-//* A saved DELIVERY DESTINATION, and the only durable customer location in the
+-//* system. Every address belongs to whichever country its PIN resolves into —
+-//* it is not the customer's home country, and a customer may keep addresses in
+-//* several cities and several countries at once. ConsumerAccount.countryId is
+-//* a first-address hint and is never delivery authority.
+ model ConsumerAddress {
+-  id                String   @id @default(uuid())
++  id                String           @id @default(uuid())
+   consumerAccountId String
+   label             String?
+   addressLine1      String
+   addressLine2      String?
+-  //* As the customer typed it, for printing an address label. NEVER
+-  //* authoritative: the real city is resolved from the pin on every read, so
+-  //* this column can say "Nairobi" over a pin in Mombasa and nothing downstream
+-  //* is misled. No cityId is stored — a boundary redraw would make a cached one
+-  //* wrong with nothing to refresh it (principle 4).
+   city              String
+   postalCode        String?
+-  //* DERIVED from the pin at write time, never taken from the client. A
+-  //* supplied country that disagrees with the coordinates is rejected outright
+-  //* rather than silently corrected.
+   countryId         String
+-  //* REQUIRED, and required together. An address with no pin cannot take part
+-  //* in serviceability, so it is not a deliverable destination and this model
+-  //* does not represent one.
+   latitude          Float
+   longitude         Float
+-  createdAt         DateTime @default(now())
+-  updatedAt         DateTime @updatedAt
+-
++  createdAt         DateTime         @default(now())
++  updatedAt         DateTime         @updatedAt
+   consumer          ConsumerAccount  @relation(fields: [consumerAccountId], references: [id], onDelete: Cascade)
+-  /// The markets that use this address as their default. Deleting the address
+-  /// clears those pointers (SetNull) rather than failing.
+   defaultForMarkets ConsumerMarket[]
+ 
+   @@index([consumerAccountId])
+@@ -2981,25 +1810,109 @@
+ /// At most one per customer, enforced by a partial unique index
+ /// (ConsumerMarket_one_default_per_customer) that Prisma cannot express.
+ model ConsumerMarket {
+-  id                String   @id @default(uuid())
++  id                String           @id @default(uuid())
+   consumerAccountId String
+   cityId            String
+-  isDefault         Boolean  @default(false)
++  isDefault         Boolean          @default(false)
+   defaultAddressId  String?
+-  lastSelectedAt    DateTime @default(now())
+-  createdAt         DateTime @default(now())
+-  updatedAt         DateTime @updatedAt
+-
+-  consumer       ConsumerAccount  @relation(fields: [consumerAccountId], references: [id], onDelete: Cascade)
+-  city           City             @relation(fields: [cityId], references: [id], onDelete: Cascade)
+-  defaultAddress ConsumerAddress? @relation(fields: [defaultAddressId], references: [id], onDelete: SetNull)
++  lastSelectedAt    DateTime         @default(now())
++  createdAt         DateTime         @default(now())
++  updatedAt         DateTime         @updatedAt
++  city              City             @relation(fields: [cityId], references: [id], onDelete: Cascade)
++  consumer          ConsumerAccount  @relation(fields: [consumerAccountId], references: [id], onDelete: Cascade)
++  defaultAddress    ConsumerAddress? @relation(fields: [defaultAddressId], references: [id])
+ 
+   @@unique([consumerAccountId, cityId])
+   @@index([cityId])
+   @@index([defaultAddressId])
+ }
+ 
+-//* ================ENUMS=====================
++model HeroPromotion {
++  id               String              @id @default(uuid())
++  scope            HeroPromotionScope
++  cityId           String?
++  countryId        String?
++  eyebrow          String?
++  headline         String
++  subheadline      String?
++  ctaLabel         String?
++  ctaHref          String?
++  imageKey         String?
++  originalImageKey String?
++  imageWidth       Int?
++  imageHeight      Int?
++  imageBlurDataUrl String?
++  imageAlt         String?
++  status           HeroPromotionStatus @default(DRAFT)
++  priority         Int                 @default(0)
++  startsAt         DateTime?
++  endsAt           DateTime?
++  publishedAt      DateTime?
++  createdByAdminId String?
++  updatedByAdminId String?
++  createdAt        DateTime            @default(now())
++  updatedAt        DateTime            @updatedAt
++  deletedAt        DateTime?
++  city             City?               @relation(fields: [cityId], references: [id], onDelete: Restrict)
++  country          Country?            @relation(fields: [countryId], references: [id], onDelete: Restrict)
++
++  @@index([status, scope, startsAt, endsAt])
++  @@index([cityId, status])
++  @@index([countryId, status])
++  @@index([deletedAt])
++}
++
++enum AdminReviewAvailability {
++  AVAILABLE
++  UNAVAILABLE
++}
++
++enum AdminPermissionSetupStatus {
++  PENDING
++  COMPLETED
++  CANCELLED
++}
++
++enum AdminNotificationType {
++  COMPLIANCE_CASE_STALE
++  APPEAL_STALE_UNCLAIMED
++  APPEAL_ESCALATED
++  APPEAL_RESOLVED
++  PROFILE_STALE_FLAGGED
++  ZONE_STATUS_CHANGED
++  ZONE_CAPABILITY_CHANGED
++  OUTLET_AUTO_SUSPENDED
++  PROFILE_FLAGGED
++  PAYOUT_ACCOUNT_NEEDS_REVIEW
++  PAYOUT_ACCOUNT_ESCALATED
++  PAYOUT_ACCOUNT_ASSIGNED
++}
++
++enum ProfileReviewStatus {
++  AUTO_APPROVED
++  FLAGGED
++  MANUALLY_APPROVED
++  MANUALLY_REJECTED
++}
++
++enum AppealSubjectType {
++  APPLICATION_REJECTION
++  ACCOUNT_SUSPENSION
++  ACCOUNT_BAN
++}
++
++enum AppealStatus {
++  OPEN
++  UNDER_REVIEW
++  UPHELD
++  OVERTURNED
++  ESCALATED
++}
++
++enum MealEscalationStatus {
++  PENDING
++  RESOLVED
++}
+ 
+ enum AdminScopeType {
+   GLOBAL
+@@ -3027,25 +1940,18 @@
+   DRAFT
+   SUBMITTED
+   UNDER_REVIEW
+-  NEEDS_REVISION
+   APPROVED
+   REJECTED
++  NEEDS_REVISION
+ }
+ 
+ enum OutletAdminStatus {
+   ACTIVE
+-  SUSPENDED // admin action — a policy/quality violation
+-  SUSPENDED_COMPLIANCE // automatic — a CRITICAL outlet document expired past its grace window (see admin.outlet compliance). Lifts automatically when the document is renewed and re-approved.
++  SUSPENDED
+   BANNED
++  SUSPENDED_COMPLIANCE
+ }
+ 
+-//* Whether an outlet has passed the gates required to accept on-demand orders
+-//* at all. Separate from adminStatus (operational health) and reviewStatus
+-//* (content moderation). Same "capability vs health vs lifecycle" split as
+-//* Zone.level / operationalStatus / status.
+-//*   CLEARED           — no outstanding gate; may go live
+-//*   PENDING_DOCUMENTS — a required CRITICAL-severity outlet document type
+-//*                       applies here and has not been uploaded + approved yet
+ enum OutletClearanceStatus {
+   PENDING_DOCUMENTS
+   CLEARED
+@@ -3057,19 +1963,12 @@
+   CRITICAL
+ }
+ 
+-//* Whether a country requires a physical premises inspection of an outlet,
+-//* and when. Default MEAL_PLAN_ONLY mirrors how Uber Eats / DoorDash gate:
+-//* on-demand marketplace listings never require a physical visit, meal-plan
+-//* (subscription kitchen) eligibility does. See getOutletMealPlanReadiness.
+ enum OutletInspectionPolicy {
+-  NONE // never require an inspection in this country
+-  MEAL_PLAN_ONLY // required before an outlet can offer meal plans (default)
+-  ALL // required before the outlet can operate at all
++  NONE
++  MEAL_PLAN_ONLY
++  ALL
+ }
+ 
+-//* Lifecycle of one OutletInspection record. PASSED/FAILED are terminal
+-//* outcomes of a conducted visit; WAIVED is an admin override of the
+-//* requirement; CANCELLED is a scheduled visit called off before it happened.
+ enum OutletInspectionStatus {
+   SCHEDULED
+   IN_PROGRESS
+@@ -3079,9 +1978,6 @@
+   CANCELLED
+ }
+ 
+-//* What triggered a MerchantComplianceCase — mirrors the detection-time
+-//* ComplianceIssueStatus in admin.merchant.compliance.service.ts minus
+-//* WAIVED (a resolution/exception, not a trigger kind).
+ enum ComplianceIssueKind {
+   MISSING
+   EXPIRED
+@@ -3102,78 +1998,36 @@
+   COMPLIANCE_EXPIRED_DOCUMENT
+   COMPLIANCE_CASE_RESOLVED
+   PROFILE_REJECTED
+-  //* An admin cleared or sent back a flagged meal. MEAL_* rather than
+-  //* MENU_ITEM_* because "meal" is the word the merchant sees throughout their
+-  //* dashboard; the model name is an internal detail.
+-  MEAL_REJECTED
+-  MEAL_APPROVED
+-  //* The platform's operational verdict on a meal — independent of the
+-  //* content review above. REINSTATED covers both lifting a suspension and
+-  //* lifting a ban: to the merchant both mean "it is back on your menu", and the
+-  //* audit log is where the two are told apart.
+-  MEAL_SUSPENDED
+-  MEAL_BANNED
+-  MEAL_REINSTATED
+-  //* An admin cleared or sent back a flagged option group (ModifierGroup).
+-  //* One group can sit on many dishes, so it gets its own verdict rather than
+-  //* riding on a dish's.
+-  MEAL_OPTIONS_APPROVED
+-  MEAL_OPTIONS_REJECTED
+-  // "Operational" compliance issue — not document-shaped, so it never
+-  // gets a MerchantComplianceCase row (see getMerchantOperationalIssues in
+-  // admin.merchant.compliance.service.ts). Notify is a one-off nudge, no
+-  // case/claim/waive workflow behind it.
+   PAYOUT_ACCOUNT_MISSING
+-  //* The operational zone one of the merchant's outlets sits in changed —
+-  //* ZONE_STATUS_CHANGED covers suspend/maintenance/emergency/resume/
+-  //* retire/reactivate; ZONE_CAPABILITY_CHANGED covers a level promotion
+-  //* or demotion. Sent to every merchant with a live outlet in that zone.
+   ZONE_STATUS_CHANGED
+   ZONE_CAPABILITY_CHANGED
+-  //* An admin sent an outlet document back for revision. The merchant sees
+-  //* the revision notes in their dashboard; this is the nudge to go look.
+   OUTLET_DOCUMENT_REJECTED
+   OUTLET_DOCUMENT_APPROVED
+-  //* Escalating pre-expiry reminder for an outlet document (60/30/14/7/3/1
+-  //* days out, then day-of, then during the grace window).
+   OUTLET_DOCUMENT_EXPIRING
+-  //* A CRITICAL outlet document expired past its grace window and the
+-  //* outlet was automatically taken offline.
+   OUTLET_SUSPENDED_COMPLIANCE
+-  //* The renewed document was approved and the outlet is live again.
+   OUTLET_COMPLIANCE_RESOLVED
+-  //* Physical premises inspection lifecycle (see OutletInspection). SCHEDULED
+-  //* tells the merchant a date is booked; PASSED / FAILED are the outcome;
+-  //* CANCELLED means a booked visit was called off.
+   OUTLET_INSPECTION_SCHEDULED
+   OUTLET_INSPECTION_PASSED
+   OUTLET_INSPECTION_FAILED
+   OUTLET_INSPECTION_CANCELLED
+-  //* Merchant 1D — payout verification (see merchant.payout.service.ts /
+-  //* lib/payout-verification). Fired only for the two "needs attention"
+-  //* outcomes of a verification attempt (PENDING/VERIFIED are visible
+-  //* immediately in /setup/payout and don't need a proactive nudge).
+   PAYOUT_VERIFICATION_FAILED
+   PAYOUT_REVIEW_REQUIRED
++  MEAL_REJECTED
++  MEAL_APPROVED
++  MEAL_SUSPENDED
++  MEAL_BANNED
++  MEAL_REINSTATED
++  MEAL_OPTIONS_APPROVED
++  MEAL_OPTIONS_REJECTED
+ }
+ 
+ enum DocumentScope {
+-  MERCHANT // required once per merchant account, countrywide (optionally restricted to specific merchant categories)
+-  OUTLET // required once per outlet, countrywide — every outlet in every city needs its own upload
+-  CITY // tied to one specific city (cityId required) — uploaded once per merchant per city, inherited by that merchant's outlets there
+-  //* Proof of bank-account ownership, uploaded once per PAYOUT ACCOUNT (not
+-  //* per merchant) — a stamped bank confirmation letter or recent statement
+-  //* showing the account holder's name and number. Only meaningful where
+-  //* CountryFinancialConfig.bankVerificationMode = MANUAL; a PROVIDER-mode
+-  //* country configures no type of this scope and never asks for one.
+-  //* Never part of merchant onboarding requirements (getAllowedDocumentTypes
+-  //* excludes it) — it belongs to a payout account, which only exists after
+-  //* approval.
++  MERCHANT
++  OUTLET
++  CITY
+   PAYOUT_ACCOUNT
+ }
+ 
+-//* How a country verifies merchant bank payout accounts. See
+-//* CountryFinancialConfig.bankVerificationMode.
+ enum BankVerificationMode {
+   PROVIDER
+   MANUAL
+@@ -3188,22 +2042,11 @@
+   WITHDRAWN
+ }
+ 
+-//* Two types only, deliberately. These cover most of what a merchant actually
+-//* wants and both are easy to reason about. Buy-one-get-one is the highest
+-//* engagement offer and has the most intricate resolution logic, so it is
+-//* third rather than first.
+ enum DiscountType {
+-  //* A percentage off each covered line, applied to base + selected options —
+-  //* 20% off a pizza discounts the large upcharge and the extra cheese too,
+-  //* because that is what the customer is paying for the dish.
+   PERCENTAGE_OFF_ITEMS
+-  //* A flat amount off the basket once it reaches minSubtotalMinor.
+   AMOUNT_OFF_ORDER
+ }
+ 
+-//* Who pays for the discount. Merchant-funded is the common case and the only
+-//* one writable today; the platform-funded and split flows need a platform
+-//* budget and payout attribution, which are deferred.
+ enum DiscountFunding {
+   MERCHANT
+   PLATFORM
+@@ -3225,32 +2068,24 @@
+   INACTIVE
+ }
+ 
+-//* Zone capability ladder. Monotonic — each level allows everything the level
+-//* above it in this list allows, plus its own additions. The level → boolean
+-//* capability flags mapping lives in ONE place: ZONE_CAPABILITIES (@repo/geo).
+ enum ZoneLevel {
+-  REGISTRATION_ONLY // L0 — merchant/outlet registration, documents, verification, inspections, interest capture. No orders, deliveries, or meal plans.
+-  MARKETPLACE // L1 — + on-demand meals with merchant self-delivery. No platform delivery, no meal plans.
+-  PLATFORM_DELIVERY // L2 — + optional platform delivery for on-demand meals. Still no meal plans.
+-  FULL_OPERATIONS // L3 — + meal plans (always platform-delivered; merchants never self-deliver meal plans).
++  REGISTRATION_ONLY
++  MARKETPLACE
++  PLATFORM_DELIVERY
++  FULL_OPERATIONS
+ }
+ 
+ enum MarketSignalType {
+-  MERCHANT_INTEREST // a business wants to operate here
+-  CUSTOMER_INTEREST // a customer wants service here
++  MERCHANT_INTEREST
++  CUSTOMER_INTEREST
+ }
+ 
+ enum MarketSignalStatus {
+-  OPEN // still counted toward demand/supply
+-  ACTIONED // an admin acted on it (e.g. promoted the zone, created one)
+-  DISMISSED // not relevant / duplicate / spam
++  OPEN
++  ACTIONED
++  DISMISSED
+ }
+ 
+-//* Zone operational status — orthogonal to ZoneLevel. Never changes the level.
+-//* SUSPENDED/MAINTENANCE/EMERGENCY all pause new orders and meal-plan
+-//* deliveries; they differ in intent/messaging (and, later, in scheduling —
+-//* MAINTENANCE is the time-boxed one, see Zone.pausedUntil). The precise
+-//* per-status effect matrix is defined in the geographic-operations review doc.
+ enum ZoneOperationalStatus {
+   ACTIVE
+   SUSPENDED
+@@ -3258,10 +2093,6 @@
+   EMERGENCY
+ }
+ 
+-//* Lifecycle shared by every admin-managed food-taxonomy catalog (Cuisine,
+-//* DietaryTag). One enum rather than one per catalog — they are created,
+-//* suspended and retired by the same admin, in the same screen, for the same
+-//* reasons. Mirrors MerchantTypeStatus's role for the merchant-type catalog.
+ enum TaxonomyStatus {
+   ACTIVE
+   SUSPENDED
+@@ -3276,8 +2107,8 @@
+ }
+ 
+ enum PaymentDirection {
+-  INBOUND // customer pays us via this method
+-  OUTBOUND // we pay merchant via this method
++  INBOUND
++  OUTBOUND
+ }
+ 
+ enum CountryPaymentMethodStatus {
+@@ -3286,21 +2117,11 @@
+   DEPRECATED
+ }
+ 
+-//* Finance Phase 1A — lifecycle for financial reference data (Currency,
+-//* PaymentProvider). Deliberately just ACTIVE/INACTIVE: reference rows are
+-//* never hard-deleted (historical financial records will point at them),
+-//* they're only retired from being selectable for NEW configuration.
+ enum FinanceReferenceStatus {
+   ACTIVE
+   INACTIVE
+ }
+ 
+-//* Finance Phase 1A — the discrete financial operations a PaymentProvider
+-//* implementation can support. A country may only enable an operation
+-//* whose configured provider declares the matching capability. Segregated
+-//* by operation (not one "supportsPayments" blob) because providers
+-//* genuinely differ — one may do card collection + bank payout only,
+-//* another mobile-money end to end.
+ enum PaymentProviderCapability {
+   COLLECTION_CARD
+   COLLECTION_MOBILE_MONEY
+@@ -3310,28 +2131,14 @@
+   PAYOUT_BANK
+   PAYOUT_MOBILE_MONEY
+   WEBHOOKS
+-  //* Merchant 1E — list the banks a provider supports for a given country, so
+-  //* the merchant payout form can offer a bank picker instead of free-text
+-  //* bank code entry. Auxiliary/reference, not an "acts on a payment"
+-  //* capability — deliberately not added to METHOD_TYPE_REQUIRES.
+   BANK_LIST
+ }
+ 
+-//* Finance Phase 1B — which set of provider credentials an account uses.
+-//* NOT a deployment environment. The application's NODE_ENV decides which
+-//* is activatable: production => LIVE only, non-production => TEST only
+-//* (assertEnvironmentActivatable).
+ enum PaymentEnvironment {
+   TEST
+   LIVE
+ }
+ 
+-//* Finance Phase 1B — lifecycle of a country's financial configuration and
+-//* of each provider account. DRAFT = being set up, not operational.
+-//* ACTIVE = validated + explicitly activated. SUSPENDED = temporary halt,
+-//* reversible, blocks NEW operations only. DISABLED = retired, terminal,
+-//* existing records preserved. Raw status writes are never exposed — only
+-//* explicit activate/suspend/disable actions.
+ enum CountryFinancialConfigStatus {
+   DRAFT
+   ACTIVE
+@@ -3346,11 +2153,6 @@
+   DISABLED
+ }
+ 
+-//* Finance Phase 1C — lifecycle of a recorded provider webhook event.
+-//* RECEIVED = verified + stored, not yet handed to a processor (where
+-//* Phase 1C stops). PROCESSED = a later finance-event processor acted on
+-//* it. SKIPPED = verified but intentionally not acted on (unknown/unmapped
+-//* event type, or a duplicate that lost the idempotency race).
+ enum ProviderWebhookEventStatus {
+   RECEIVED
+   PROCESSED
+@@ -3364,10 +2166,6 @@
+   REQUIRES_REVIEW
+ }
+ 
+-// Merchant-level payout hold. Designed, not enforced — there is no payout run
+-// in the system yet to gate on. An admin can place/release a hold and it is
+-// surfaced on the merchant detail page; the actual "skip this merchant in the
+-// payout batch" check belongs to the money-movement work (see CLAUDE.md).
+ enum PayoutHoldStatus {
+   NONE
+   HELD
+@@ -3378,15 +2176,8 @@
+   SUSPENDED
+ }
+ 
+-//* Who is legally the collector of consumption tax on the food itself.
+-//* Per country, because marketplace facilitator rules in some jurisdictions
+-//* remove the choice.
+ enum TaxRemitter {
+-  //* The merchant is the seller of record and remits tax on food themselves;
+-  //* DailyBread remits only on its own commission.
+   MERCHANT
+-  //* DailyBread is the marketplace facilitator: it collects tax on the sale
+-  //* and remits it, paying the merchant net.
+   PLATFORM
+ }
+ 
+@@ -3426,24 +2217,24 @@
+ }
+ 
+ enum OutletReviewStatus {
+-  AUTO_APPROVED // Passed all coded checks — live immediately
+-  FLAGGED // Failed one or more coded checks — in admin queue
+-  MANUALLY_APPROVED // Admin reviewed and approved
+-  MANUALLY_REJECTED // Admin reviewed and rejected
++  AUTO_APPROVED
++  FLAGGED
++  MANUALLY_APPROVED
++  MANUALLY_REJECTED
+ }
+ 
+ enum ServiceAreaMode {
+-  FULL_SERVICE // platform dispatches couriers
+-  SELF_DELIVERY // merchant handles own delivery
+-  WAITLIST // pre-onboarding; not yet live
+-  EXCLUDED // not serviceable — never surfaced to merchants or customers
++  FULL_SERVICE
++  SELF_DELIVERY
++  WAITLIST
++  EXCLUDED
+ }
+ 
+ enum BatchZoneStatus {
+-  PENDING // computed, awaiting courier assignment
+-  ACTIVE // courier assigned, deliveries ongoing for the plan's full duration
+-  COMPLETED // meal plan ended successfully
+-  CANCELLED // meal plan or zone cancelled
++  PENDING
++  ACTIVE
++  COMPLETED
++  CANCELLED
+ }
+ 
+ enum MealPlanSubscriptionStatus {
+@@ -3452,100 +2243,14 @@
+   PAUSED
+ }
+ 
+-//* =========MARKETING — STOREFRONT HERO PROMOTIONS=============
+-//
+-// What the customer storefront shows in its hero card, chosen by where the
+-// visitor is: CITY -> COUNTRY -> GLOBAL. Perth sees Perth's; with none,
+-// Australia's; with none, the global default. Perth must never see Berlin's,
+-// and two cities in one country may differ.
+-//
+-// Named HeroPromotion, not HeroOffer, deliberately. "Offer" already means
+-// something precise here — a merchant-funded Discount with redemption rules and
+-// caps. This is a MARKETING SLOT: an image, a line of copy and a link. Today
+-// admins fill it; the planned next use is merchants paying to have a meal
+-// featured, which is a promotion and not a discount.
+-//
+-// Extension point for that, when it lands: nullable merchantId / menuItemId plus
+-// a funding column, alongside whatever the payments module needs. Nothing
+-// speculative is modelled now.
+-model HeroPromotion {
+-  id String @id @default(uuid())
+-
+-  //* WHERE this applies. The scope and the ids must agree — a CITY row with no
+-  //* city would never match, a GLOBAL row naming a country would match too
+-  //* widely. assertScopeShape() in the marketing module is the one rule, and it
+-  //* runs before every write.
+-  scope     HeroPromotionScope
+-  cityId    String?
+-  countryId String?
+-
+-  //* Copy. Only the headline is required: a promotion with no image and no
+-  //* call to action is still a legitimate seasonal message.
+-  eyebrow     String?
+-  headline    String
+-  subheadline String?
+-  ctaLabel    String?
+-  ctaHref     String?
+-
+-  //* ── Imagery ─────────────────────────────────────────────────────────────
+-  //* imageKey is a key in the PUBLIC bucket and names an object this server
+-  //* produced — never the admin's file byte-for-byte. It is a KEY and not a
+-  //* URL on purpose: the URL is built at one exit point, so changing storage
+-  //* provider or CDN domain is a config change and not a data migration.
+-  //*
+-  //* originalImageKey points at the untouched upload in the PRIVATE bucket,
+-  //* kept so the crop can be redone later without asking the admin to
+-  //* re-upload. It must never be served.
+-  //*
+-  //* width/height prevent the page shifting while the image loads, and
+-  //* imageBlurDataUrl is a ~20px placeholder — a remote image cannot be
+-  //* statically imported, so this is the only way to blur up.
+-  imageKey         String?
+-  originalImageKey String?
+-  imageWidth       Int?
+-  imageHeight      Int?
+-  imageBlurDataUrl String?
+-  imageAlt         String?
+-
+-  status      HeroPromotionStatus @default(DRAFT)
+-  //* Ties inside one scope: higher wins, then newest publishedAt.
+-  priority    Int                 @default(0)
+-  //* Optional run window. Null start = live as soon as published; null end =
+-  //* until withdrawn. Resolution filters on these in SQL and the pure rule
+-  //* re-checks the ordering, so the two cannot drift.
+-  startsAt    DateTime?
+-  endsAt      DateTime?
+-  publishedAt DateTime?
+-
+-  createdByAdminId String?
+-  updatedByAdminId String?
+-  createdAt        DateTime  @default(now())
+-  updatedAt        DateTime  @updatedAt
+-  deletedAt        DateTime?
+-
+-  //* Restrict, not Prisma's default SET NULL for an optional relation:
+-  //* nulling a live CITY promotion's city would leave a row that resolves to
+-  //* nothing rather than failing loudly. Geography is withdrawn by status in
+-  //* this system and never deleted, so this should never fire.
+-  city    City?    @relation(fields: [cityId], references: [id], onDelete: Restrict)
+-  country Country? @relation(fields: [countryId], references: [id], onDelete: Restrict)
+-
+-  //* Resolution reads "published, in window, for this city/country/global",
+-  //* ordered by scope then priority then publishedAt.
+-  @@index([status, scope, startsAt, endsAt])
+-  @@index([cityId, status])
+-  @@index([countryId, status])
+-  @@index([deletedAt])
+-}
+-
+ enum HeroPromotionScope {
+-  CITY //* one city
+-  COUNTRY //* every city in one country
+-  GLOBAL //* the default when nothing more specific exists
++  CITY
++  COUNTRY
++  GLOBAL
+ }
+ 
+ enum HeroPromotionStatus {
+-  DRAFT //* being written; never resolved to a visitor
+-  PUBLISHED //* eligible, subject to its run window
+-  ARCHIVED //* withdrawn, kept for history — the catalog pattern, no delete
++  DRAFT
++  PUBLISHED
++  ARCHIVED
+ }
