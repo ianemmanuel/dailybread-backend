@@ -177,11 +177,16 @@ func (r *runner) identity() error {
 	type targetSpec struct {
 		name, role, status  string
 		tier, country, city string
-		created             int    // minutes after base; equal values are ties
-		setup               string // "" none, PENDING, COMPLETED, CANCELLED
-		opened              int
-		grants              []string // nil = none; "pool" = the whole pool
-		extra               map[string]any
+		// minutes after base. No two are equal: Postgres orders rows that tie
+		// on the ORDER BY key by where they sit in the heap, and Express's own
+		// lastSeenAt write moves the actor's row on every request, so tied
+		// rows come back in either order from Express itself (8F-1 run 2).
+		// Go sends Prisma's statements, and leaves ties to Postgres the same way.
+		created int
+		setup   string // "" none, PENDING, COMPLETED, CANCELLED
+		opened  int
+		grants  []string // nil = none; "pool" = the whole pool
+		extra   map[string]any
 	}
 	ke, xc := r.kenya, r.country
 	specs := []targetSpec{
@@ -195,7 +200,7 @@ func (r *runner) identity() error {
 		{name: "t-suspended-care", role: "customer_care", status: "suspended", tier: "CITY", country: xc, city: r.cityB, created: 4, setup: "PENDING", opened: 4},
 		{name: "t-deactivated", role: "merchant_ops", status: "deactivated", tier: "COUNTRY", country: xc, created: 5, setup: "CANCELLED", opened: 5, grants: []string{"pool"},
 			extra: map[string]any{"deactivatedAt": ts(30), "deactivationReason": "Left"}},
-		{name: "t-no-role", status: "active", tier: "COUNTRY", country: xc, created: 5, setup: "PENDING", opened: 6, extra: map[string]any{"isActive": true}},
+		{name: "t-no-role", status: "active", tier: "COUNTRY", country: xc, created: 14, setup: "PENDING", opened: 13, extra: map[string]any{"isActive": true}},
 		{name: "t-no-scope", role: "merchant_ops", status: "active", created: 6, setup: "PENDING", opened: 6, extra: map[string]any{"isActive": true}},
 		{name: "t-super", role: "super_admin", status: "active", tier: "GLOBAL", created: 7, setup: "PENDING", opened: 7, extra: map[string]any{"isActive": true}},
 		{name: "t-kenya", role: "merchant_ops", status: "active", tier: "COUNTRY", country: ke, created: 8, setup: "PENDING", opened: 8, extra: map[string]any{"isActive": true}},
