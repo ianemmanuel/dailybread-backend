@@ -113,6 +113,34 @@ func (q *Queries) InsertMerchantUser(ctx context.Context, arg InsertMerchantUser
 	return id, err
 }
 
+const insertSystemAuditLog = `-- name: InsertSystemAuditLog :exec
+
+INSERT INTO "AuditLog" ("action", "entityType", "entityId", "changes", "metadata")
+VALUES ($1, $2, $3, $4, $5)
+`
+
+type InsertSystemAuditLogParams struct {
+	Action     string
+	EntityType string
+	EntityId   pgtype.Text
+	Changes    []byte
+	Metadata   []byte
+}
+
+// ─── AuditLog ───────────────────────────────────────────────────────────────
+// Append-only system entry (no admin acted): an orphaned principal's email
+// released (Go ADR-0002 §5, 8E as built). Express writes the admin entries.
+func (q *Queries) InsertSystemAuditLog(ctx context.Context, arg InsertSystemAuditLogParams) error {
+	_, err := q.db.Exec(ctx, insertSystemAuditLog,
+		arg.Action,
+		arg.EntityType,
+		arg.EntityId,
+		arg.Changes,
+		arg.Metadata,
+	)
+	return err
+}
+
 const insertWebhookEvent = `-- name: InsertWebhookEvent :execrows
 
 INSERT INTO "ClerkWebhookEvent" ("svixId", "realm", "type", "clerkUserId", "eventAt", "payload")
@@ -139,6 +167,7 @@ type InsertWebhookEventParams struct {
 //	MerchantUser:    externalAuthId, email, isDeleted, clerkUpdatedAt (+ updatedAt)
 //	ConsumerAccount: externalAuthId, email, fullName + phone (INSERT only),
 //	                 status (only to DELETED), deletedAt, clerkUpdatedAt (+ updatedAt)
+//	AuditLog:        INSERT only, system entries (adminUserId NULL)
 //
 // TestGoWritesOnlyItsColumns parses this file and fails on any other column.
 // Once per svix-id: a redelivery inserts nothing.

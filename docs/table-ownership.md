@@ -18,6 +18,7 @@ cutover.
 | `MerchantUser` | iam (principal; see the exception below) | Express | 8C (read) |
 | `ConsumerAccount` | iam (principal; `fullName`, `phone`, `countryId` are Customer's, see below) | Express | 8C (read) |
 | `ClerkWebhookEvent` | iam (the webhook inbox) | Go only | 8E |
+| `AuditLog` | (audit; Express) | Express; **Go appends system entries only** (below) | 8E |
 | `MerchantAccount`, `MerchantApplication`, `MerchantProfile`, `Outlet`, `MerchantPayoutAccount`, `MerchantComplianceCase`, `MerchantAppeal` | merchant | Express | 8C/8D (read) |
 | `MenuItem` | meals | Express | 8D (read) |
 | `Country`, `City`, `Zone` | geography | Express | 8D (read) |
@@ -36,6 +37,13 @@ Express writes move.
 | `MerchantUser` | create; `externalAuthId`, `email`, `isDeleted`, `clerkUpdatedAt` | `isBanned`, `banReason`, `bannedAt`, `isActive` (ERP ban/unban) | Go's `user.deleted` sets `isDeleted`, never `isActive` |
 | `ConsumerAccount` | create (incl. initial `fullName`, `phone`); `externalAuthId`, `email`, `deletedAt`, `clerkUpdatedAt`; `status` **only** to `DELETED`, conditionally (`WHERE status <> 'DELETED'`) | `fullName`, `phone` (`PATCH /me`), `countryId`, `suspendedAt`, `suspensionReason`; `status` only between `ACTIVE` and `SUSPENDED`, conditionally on the status read | `status` is the one shared column. The conditional updates on both sides are the guard |
 | `AdminUser` | nothing until 8F | everything | The admin webhook moves with 8F, when Go becomes the only writer |
+
+`AuditLog` is append-only for Go: IAM inserts one system entry
+(`adminUserId` NULL, `action` `merchant_user.orphan_released` /
+`consumer_account.orphan_released`) when it releases an orphaned principal's
+email, in the same transaction as the release. It never updates or deletes an
+entry, and Express's archive job treats these rows like any other
+(`TestAuditLogIsAppendOnly`).
 
 **Enforced:** Go's only statements that write these tables are in
 `internal/modules/iam/internal/store/queries/webhooks.sql`.

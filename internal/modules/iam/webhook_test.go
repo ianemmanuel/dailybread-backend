@@ -45,17 +45,33 @@ var hookSecrets = map[auth.Audience]string{
 type fakeClerk struct {
 	mu     sync.Mutex
 	users  map[string]map[string]any
-	fail   bool // answer 500
+	fail   bool              // answer 500
+	broken map[string]string // per user id: "500", "404-ambiguous" or "hang"
 	calls  int
 	server *httptest.Server
 }
 
 func newFakeClerk(t *testing.T) *fakeClerk {
-	f := &fakeClerk{users: map[string]map[string]any{}}
+	f := &fakeClerk{users: map[string]map[string]any{}, broken: map[string]string{}}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
-		defer f.mu.Unlock()
 		f.calls++
+		mode := f.broken[strings.TrimPrefix(r.URL.Path, "/users/")]
+		f.mu.Unlock()
+		switch mode {
+		case "500":
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		case "404-ambiguous": // a 404 that is not Clerk's (a proxy, a wrong URL)
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte("<html>Not Found</html>"))
+			return
+		case "hang":
+			time.Sleep(1500 * time.Millisecond) // past the test client's timeout
+			return
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
 		if r.Header.Get("Authorization") != "Bearer "+fakeSecretKey {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -101,6 +117,12 @@ func (f *fakeClerk) remove(id string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.users, id)
+}
+
+func (f *fakeClerk) breakUser(id, mode string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.broken[id] = mode
 }
 
 func (f *fakeClerk) setFail(v bool) {
@@ -156,7 +178,8 @@ func newHookWorld(t *testing.T) *hookWorld {
 	nav := fakeNav{calls: &navCalls{}}
 	w.m = iam.New(realms, iam.Deps{
 		Directory: iam.NewPostgresDirectory(tx), DB: tx, ClerkAPIURL: w.clerk.server.URL, Tenants: fakeTenants{},
-		Sessions: iam.SessionContributors{MerchantNav: nav, MealNav: nav, Merchant: fakeLifecycle{}, Customer: fakeCustomer{}},
+		HTTPClient: &http.Client{Timeout: time.Second},
+		Sessions:   iam.SessionContributors{MerchantNav: nav, MealNav: nav, Merchant: fakeLifecycle{}, Customer: fakeCustomer{}},
 	})
 	authns := w.m.Authenticators()
 	rt := httpx.NewRouter()
@@ -572,8 +595,52 @@ func TestEmailHeldByAnOrphanedPrincipalIsReleased(t *testing.T) {
 
 	w.clerk.put(clerkUser(fresh, email, 5000, ""))
 	wantStatus(t, w.deliver(auth.Merchant, merchantPath, w.svix("o2"), "user.created", clerkUser(fresh, email, 5000, "")), http.StatusOK)
-	if o, n := w.merchant(orphan), w.merchant(fresh); !o.IsDelete || n == nil || n.IsDelete {
+	o, n := w.merchant(orphan), w.merchant(fresh)
+	if !o.IsDelete || n == nil || n.IsDelete {
 		t.Fatalf("orphan %+v new %+v", o, n)
+	}
+	// Audited: one system entry naming the released principal.
+	var action, meta string
+	var admin *string
+	if err := w.tx.QueryRow(context.Background(),
+		`SELECT "action", "adminUserId", "metadata"::text FROM "AuditLog" WHERE "entityType" = 'MerchantUser' AND "entityId" = $1`, o.ID).
+		Scan(&action, &admin, &meta); err != nil {
+		t.Fatalf("no AuditLog entry: %v", err)
+	}
+	if action != "merchant_user.orphan_released" || admin != nil || !strings.Contains(meta, orphan) || !strings.Contains(meta, fresh) {
+		t.Fatalf("audit entry %s admin=%v %s", action, admin, meta)
+	}
+}
+
+// Only a DEFINITIVE Clerk 404 releases an email. An outage, a timeout or a
+// 404 that is not Clerk's leaves the holder untouched, writes no audit entry,
+// and fails the event for Svix to retry.
+func TestClerkOutageNeverReleasesAnEmail(t *testing.T) {
+	w := newHookWorld(t)
+	for _, mode := range []string{"500", "404-ambiguous", "hang"} {
+		t.Run(mode, func(t *testing.T) {
+			holder, fresh, email := w.id("holder-"+mode), w.id("newcomer-"+mode), w.email("contested-"+mode)
+			w.clerk.put(clerkUser(holder, email, 1000, ""))
+			wantStatus(t, w.deliver(auth.Merchant, merchantPath, w.svix("h-"+mode), "user.created", clerkUser(holder, email, 1000, "")), http.StatusOK)
+			w.clerk.remove(holder)
+			w.clerk.breakUser(holder, mode) // Clerk cannot say whether the holder exists
+
+			w.clerk.put(clerkUser(fresh, email, 5000, ""))
+			wantStatus(t, w.deliver(auth.Merchant, merchantPath, w.svix("n-"+mode), "user.created", clerkUser(fresh, email, 5000, "")), http.StatusServiceUnavailable)
+
+			if h := w.merchant(holder); h == nil || h.IsDelete {
+				t.Fatalf("the holder was touched: %+v", h)
+			}
+			if w.merchant(fresh) != nil {
+				t.Fatal("the newcomer was created")
+			}
+			if r := w.inbox(w.svix("n-" + mode)); r == nil || r.Status != "received" || r.Error == nil {
+				t.Fatalf("inbox %+v, want received (retryable) with the error", r)
+			}
+			if n := w.count(`SELECT count(*) FROM "AuditLog" WHERE "metadata"->>'clerkUserId' = $1`, holder); n != 0 {
+				t.Fatalf("%d audit entries", n)
+			}
+		})
 	}
 }
 

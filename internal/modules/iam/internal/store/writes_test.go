@@ -16,6 +16,8 @@ import (
 var iamColumns = map[string][]string{
 	"MerchantUser":    {"externalAuthId", "email", "isDeleted", "clerkUpdatedAt", "updatedAt"},
 	"ConsumerAccount": {"externalAuthId", "email", "fullName", "phone", "status", "deletedAt", "clerkUpdatedAt", "updatedAt"},
+	// Append-only system entries; never an UPDATE (TestAuditLogIsAppendOnly).
+	"AuditLog": {"action", "entityType", "entityId", "changes", "metadata"},
 	// IAM's own table.
 	"ClerkWebhookEvent": {"svixId", "realm", "type", "clerkUserId", "eventAt", "payload", "status", "attempts", "lastError", "processedAt", "updatedAt"},
 }
@@ -130,5 +132,22 @@ func TestColumnParserCatchesAForbiddenWrite(t *testing.T) {
 	}
 	if !slices.Contains(cols, "isActive") || slices.Contains(iamColumns["MerchantUser"], "isActive") {
 		t.Fatalf("parser missed isActive: %v", cols)
+	}
+}
+
+// IAM only appends to AuditLog, never changes an entry, never names an admin.
+func TestAuditLogIsAppendOnly(t *testing.T) {
+	files, _ := filepath.Glob("queries/*.sql")
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		src := stripComments(string(b))
+		for _, m := range updateRe.FindAllStringSubmatch(src, -1) {
+			if m[1] == "AuditLog" {
+				t.Errorf("%s: UPDATE on AuditLog", f)
+			}
+		}
+	}
+	if slices.Contains(iamColumns["AuditLog"], "adminUserId") {
+		t.Error("IAM's entries are system entries: no adminUserId")
 	}
 }

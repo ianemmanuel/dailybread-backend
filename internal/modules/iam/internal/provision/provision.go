@@ -127,10 +127,13 @@ func emailErr(err error) error {
 }
 
 // releaseEmail handles an email held by another live principal. Clerk allows
-// one user per email in an instance, so the holder's Clerk user must be gone
+// one user per email in an instance, so the holder's Clerk user may be gone
 // with its user.deleted lost (e.g. delivered to the Express backend before
-// the cutover): that principal is marked deleted, which frees the email. If
-// the holder still exists at Clerk the conflict is real and permanent.
+// the cutover). ONLY a definitive Clerk 404 (resource_not_found) releases it:
+// the principal is marked deleted and an AuditLog entry written, atomically.
+// Any other Clerk answer (5xx, timeout, an ambiguous 404) leaves it untouched
+// and fails the event as transient, so Svix retries. If the holder exists at
+// Clerk the conflict is real and permanent.
 func (p *Provisioner) releaseEmail(ctx context.Context, db store.TxDB, realm auth.Audience, email, newID string) error {
 	holder, err := store.LiveByEmail(ctx, db, realm, email)
 	if err != nil || holder == nil {
@@ -139,14 +142,17 @@ func (p *Provisioner) releaseEmail(ctx context.Context, db store.TxDB, realm aut
 	_, err = p.client(realm).GetUser(ctx, holder.ExternalAuthID)
 	switch {
 	case errors.Is(err, clerkapi.ErrNotFound):
-		if _, err := store.Delete(ctx, db, realm, holder.ExternalAuthID); err != nil {
+		released, err := store.ReleaseOrphan(ctx, db, realm, *holder, newID)
+		if err != nil {
 			return err
 		}
-		logger.FromContext(ctx).Warn("Email was held by a principal whose Clerk user no longer exists — marked it deleted",
-			slog.String("realm", string(realm)), slog.String("deletedPrincipalId", holder.ID))
+		if released {
+			logger.FromContext(ctx).Warn("Email was held by a principal whose Clerk user no longer exists — marked it deleted (audited)",
+				slog.String("realm", string(realm)), slog.String("deletedPrincipalId", holder.ID))
+		}
 		return nil
 	case err != nil:
-		return err
+		return fmt.Errorf("checking the email's current holder at Clerk (left untouched): %w", err)
 	default:
 		return permanent("email belongs to another live principal (%s) whose Clerk user exists", holder.ID)
 	}

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -147,6 +148,35 @@ func Delete(ctx context.Context, db TxDB, realm auth.Audience, extID string) (de
 		return false, unsupported(realm)
 	}
 	return n > 0, err
+}
+
+// ReleaseOrphan marks a live principal deleted because its Clerk user no
+// longer exists, and records why in AuditLog, atomically (one savepoint).
+// released is false when the principal was no longer live.
+func ReleaseOrphan(ctx context.Context, db TxDB, realm auth.Audience, holder LivePrincipal, newClerkUserID string) (released bool, err error) {
+	entity, action := "MerchantUser", "merchant_user.orphan_released"
+	if realm == auth.Customer {
+		entity, action = "ConsumerAccount", "consumer_account.orphan_released"
+	}
+	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		ok, err := Delete(ctx, tx, realm, holder.ExternalAuthID)
+		if err != nil || !ok {
+			return err
+		}
+		released = true
+		changes, _ := json.Marshal(map[string]any{"before": map[string]any{"deleted": false}, "after": map[string]any{"deleted": true}})
+		meta, _ := json.Marshal(map[string]any{
+			"reason":                 "Clerk answered 404 resource_not_found for this principal's Clerk user; its email was needed by a new Clerk user",
+			"clerkUserId":            holder.ExternalAuthID,
+			"releasedForClerkUserId": newClerkUserID,
+			"actor":                  "system:iam-webhook",
+		})
+		return sqlc.New(tx).InsertSystemAuditLog(ctx, sqlc.InsertSystemAuditLogParams{
+			Action: action, EntityType: entity, EntityId: pgtype.Text{String: holder.ID, Valid: true},
+			Changes: changes, Metadata: meta,
+		})
+	})
+	return released, err
 }
 
 // LiveByEmail returns the realm's live principal holding email, or nil.
