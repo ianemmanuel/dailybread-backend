@@ -1,35 +1,52 @@
 package app
 
 import (
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/meals"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 )
 
 // modules holds every module the process builds, wired to each other.
 type modules struct {
-	iam      *iam.Module
-	merchant *merchant.Module
+	iam       *iam.Module
+	merchant  *merchant.Module
+	meals     *meals.Module
+	geography *geography.Module
+	customer  *customer.Module
 }
 
 // newModules builds the modules. It touches no database (connections are
 // used lazily), so the route tests can call it with zero Deps.
 func newModules(d Deps) modules {
-	m := merchant.New(d.DB)
-	return modules{
-		merchant: m,
-		iam: iam.New(d.Config.Clerk, iam.Deps{
-			Directory: iam.NewPostgresDirectory(d.DB),
-			Tenants:   m, // IAM declares TenantResolver; Merchant Management answers it
-			Log:       d.Log,
-		}),
+	m := modules{
+		merchant:  merchant.New(d.DB),
+		meals:     meals.New(d.DB),
+		geography: geography.New(d.DB),
 	}
+	m.customer = customer.New(d.DB, m.geography)
+	// IAM declares what it needs (TenantResolver, the session contributors);
+	// the owning modules answer it.
+	m.iam = iam.New(d.Config.Clerk, iam.Deps{
+		Directory: iam.NewPostgresDirectory(d.DB),
+		Tenants:   m.merchant,
+		Log:       d.Log,
+		Sessions: iam.SessionContributors{
+			MerchantNav: m.merchant,
+			MealNav:     m.meals,
+			Merchant:    m.merchant,
+			Customer:    m.customer,
+		},
+	})
+	return m
 }
 
 // enabled is THE list of modules the process runs, in mount order.
 // A module is enabled by adding it here and nowhere else.
 func (m modules) enabled() []Module {
-	return []Module{m.iam, m.merchant}
+	return []Module{m.iam, m.merchant, m.meals, m.geography, m.customer}
 }
 
 // authenticators returns one Authenticator per audience (one Clerk instance

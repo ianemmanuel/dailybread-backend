@@ -29,12 +29,14 @@ type AdminAuthority struct {
 	ScopeValid         bool
 	ScopeInvalidReason ScopeInvalidReason // "" when valid
 	Permissions        PermissionSet
+	Profile            AdminProfile
+	Rows               []ScopeRow // the stored scope rows, as loaded (the session shows them)
 }
 
 // MerchantIdentity is the merchant principal's own state, and what it may act for.
 type MerchantIdentity struct {
 	Banned    bool
-	BanReason string
+	BanReason *string
 	BannedAt  *time.Time
 	// Access is what TenantResolver returned: the merchants this principal may
 	// act for. Empty for a banned principal and before onboarding completes.

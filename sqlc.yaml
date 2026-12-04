@@ -25,3 +25,30 @@ sql:
         out: internal/modules/merchant/internal/store/sqlc
         sql_package: pgx/v5
         omit_unused_structs: true
+  - engine: postgresql
+    schema: db/migrations
+    queries: internal/modules/meals/internal/store/queries
+    gen:
+      go:
+        package: sqlc
+        out: internal/modules/meals/internal/store/sqlc
+        sql_package: pgx/v5
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/migrations
+    queries: internal/modules/geography/internal/store/queries
+    gen:
+      go:
+        package: sqlc
+        out: internal/modules/geography/internal/store/sqlc
+        sql_package: pgx/v5
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/migrations
+    queries: internal/modules/customer/internal/store/queries
+    gen:
+      go:
+        package: sqlc
+        out: internal/modules/customer/internal/store/sqlc
+        sql_package: pgx/v5
+        omit_unused_structs: true

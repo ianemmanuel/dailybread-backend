@@ -36,60 +36,67 @@ func (q *Queries) ActivePermissionKeys(ctx context.Context) ([]string, error) {
 }
 
 const adminByExternalAuthID = `-- name: AdminByExternalAuthID :one
-SELECT u."id", u."email", u."status", u."roleId", r."name" AS "roleName"
-FROM "AdminUser" u
-LEFT JOIN "AdminRole" r ON r."id" = u."roleId"
-WHERE u."externalAuthId" = $1
+SELECT "id", "email", "firstName", "middleName", "lastName", "status", "roleId"
+FROM "AdminUser"
+WHERE "externalAuthId" = $1
 `
 
 type AdminByExternalAuthIDRow struct {
-	ID       string
-	Email    string
-	Status   AdminUserStatus
-	RoleId   pgtype.Text
-	RoleName pgtype.Text
+	ID         string
+	Email      string
+	FirstName  string
+	MiddleName pgtype.Text
+	LastName   string
+	Status     AdminUserStatus
+	RoleId     pgtype.Text
 }
 
 // Principal lookups by Clerk user id (Go ADR-0002 §2.2). Read-only: Express
 // still writes these tables (ADR-0004 §2).
+//
+// The admin reads below are the statements Prisma sends for Express's
+// loadAdminUser include, column for column and without ORDER BY. That is
+// deliberate: Express returns grants and scope rows in the order Postgres
+// yields them for exactly these statements, and the session response must be
+// byte-equal to Express's (Go ADR-0002 §3.1). Same statement, same plan, same
+// order. Change them together with Express, never alone.
 func (q *Queries) AdminByExternalAuthID(ctx context.Context, externalauthid pgtype.Text) (AdminByExternalAuthIDRow, error) {
 	row := q.db.QueryRow(ctx, adminByExternalAuthID, externalauthid)
 	var i AdminByExternalAuthIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
+		&i.FirstName,
+		&i.MiddleName,
+		&i.LastName,
 		&i.Status,
 		&i.RoleId,
-		&i.RoleName,
 	)
 	return i, err
 }
 
-const adminGrants = `-- name: AdminGrants :many
-SELECT p."key", p."isActive"
-FROM "AdminUserPermission" up
-JOIN "AdminPermission" p ON p."id" = up."permissionId"
-WHERE up."adminUserId" = $1
-ORDER BY up."grantedAt", up."id"
+const adminGrantRows = `-- name: AdminGrantRows :many
+SELECT "id", "adminUserId", "permissionId", "grantedById", "grantedAt"
+FROM "AdminUserPermission"
+WHERE "adminUserId" = $1
 `
 
-type AdminGrantsRow struct {
-	Key      string
-	IsActive bool
-}
-
-// Grant order: the order granted (Express includes without an ORDER BY,
-// which in practice is insertion order).
-func (q *Queries) AdminGrants(ctx context.Context, adminuserid string) ([]AdminGrantsRow, error) {
-	rows, err := q.db.Query(ctx, adminGrants, adminuserid)
+func (q *Queries) AdminGrantRows(ctx context.Context, adminuserid string) ([]AdminUserPermission, error) {
+	rows, err := q.db.Query(ctx, adminGrantRows, adminuserid)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []AdminGrantsRow
+	var items []AdminUserPermission
 	for rows.Next() {
-		var i AdminGrantsRow
-		if err := rows.Scan(&i.Key, &i.IsActive); err != nil {
+		var i AdminUserPermission
+		if err := rows.Scan(
+			&i.ID,
+			&i.AdminUserId,
+			&i.PermissionId,
+			&i.GrantedById,
+			&i.GrantedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -100,12 +107,58 @@ func (q *Queries) AdminGrants(ctx context.Context, adminuserid string) ([]AdminG
 	return items, nil
 }
 
+const adminPermissionsByID = `-- name: AdminPermissionsByID :many
+SELECT "id", "key", "isActive" FROM "AdminPermission" WHERE "id" = ANY($1::text[])
+`
+
+type AdminPermissionsByIDRow struct {
+	ID       string
+	Key      string
+	IsActive bool
+}
+
+func (q *Queries) AdminPermissionsByID(ctx context.Context, ids []string) ([]AdminPermissionsByIDRow, error) {
+	rows, err := q.db.Query(ctx, adminPermissionsByID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminPermissionsByIDRow
+	for rows.Next() {
+		var i AdminPermissionsByIDRow
+		if err := rows.Scan(&i.ID, &i.Key, &i.IsActive); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminRoleByID = `-- name: AdminRoleByID :one
+SELECT "id", "name", "displayName" FROM "AdminRole" WHERE "id" = $1
+`
+
+type AdminRoleByIDRow struct {
+	ID          string
+	Name        string
+	DisplayName string
+}
+
+func (q *Queries) AdminRoleByID(ctx context.Context, id string) (AdminRoleByIDRow, error) {
+	row := q.db.QueryRow(ctx, adminRoleByID, id)
+	var i AdminRoleByIDRow
+	err := row.Scan(&i.ID, &i.Name, &i.DisplayName)
+	return i, err
+}
+
 const adminRolePool = `-- name: AdminRolePool :many
 SELECT p."key", p."isActive"
 FROM "AdminRolePermission" rp
 JOIN "AdminPermission" p ON p."id" = rp."permissionId"
 WHERE rp."roleId" = $1
-ORDER BY p."key"
 `
 
 type AdminRolePoolRow struct {
@@ -113,6 +166,7 @@ type AdminRolePoolRow struct {
 	IsActive bool
 }
 
+// A set: its order never reaches a response.
 func (q *Queries) AdminRolePool(ctx context.Context, roleid string) ([]AdminRolePoolRow, error) {
 	rows, err := q.db.Query(ctx, adminRolePool, roleid)
 	if err != nil {
@@ -133,39 +187,58 @@ func (q *Queries) AdminRolePool(ctx context.Context, roleid string) ([]AdminRole
 	return items, nil
 }
 
-const adminScopes = `-- name: AdminScopes :many
-SELECT s."scopeType", s."countryId", s."cityId",
-       c."countryId" AS "cityCountryId", c."status" AS "cityStatus"
-FROM "AdminUserScope" s
-LEFT JOIN "City" c ON c."id" = s."cityId"
-WHERE s."adminUserId" = $1
-ORDER BY s."id"
+const adminScopeRows = `-- name: AdminScopeRows :many
+SELECT "id", "adminUserId", "scopeType", "countryId", "cityId"
+FROM "AdminUserScope"
+WHERE "adminUserId" = $1
 `
 
-type AdminScopesRow struct {
-	ScopeType     AdminScopeType
-	CountryId     pgtype.Text
-	CityId        pgtype.Text
-	CityCountryId pgtype.Text
-	CityStatus    NullGeoStatus
-}
-
-func (q *Queries) AdminScopes(ctx context.Context, adminuserid string) ([]AdminScopesRow, error) {
-	rows, err := q.db.Query(ctx, adminScopes, adminuserid)
+func (q *Queries) AdminScopeRows(ctx context.Context, adminuserid string) ([]AdminUserScope, error) {
+	rows, err := q.db.Query(ctx, adminScopeRows, adminuserid)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []AdminScopesRow
+	var items []AdminUserScope
 	for rows.Next() {
-		var i AdminScopesRow
+		var i AdminUserScope
 		if err := rows.Scan(
+			&i.ID,
+			&i.AdminUserId,
 			&i.ScopeType,
 			&i.CountryId,
 			&i.CityId,
-			&i.CityCountryId,
-			&i.CityStatus,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const citiesByID = `-- name: CitiesByID :many
+SELECT "id", "countryId", "status" FROM "City" WHERE "id" = ANY($1::text[])
+`
+
+type CitiesByIDRow struct {
+	ID        string
+	CountryId string
+	Status    GeoStatus
+}
+
+func (q *Queries) CitiesByID(ctx context.Context, ids []string) ([]CitiesByIDRow, error) {
+	rows, err := q.db.Query(ctx, citiesByID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CitiesByIDRow
+	for rows.Next() {
+		var i CitiesByIDRow
+		if err := rows.Scan(&i.ID, &i.CountryId, &i.Status); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

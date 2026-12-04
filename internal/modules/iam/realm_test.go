@@ -165,7 +165,7 @@ func defaultDir() fakeDir {
 			"u_m":        {ID: "mu_1", IsActive: true},
 			"u_deleted":  {ID: "mu_2", IsActive: true, IsDeleted: true},
 			"u_inactive": {ID: "mu_3"},
-			"u_banned":   {ID: "mu_1", IsActive: true, IsBanned: true, BanReason: "fraud"},
+			"u_banned":   {ID: "mu_1", IsActive: true, IsBanned: true, BanReason: ptr("fraud")},
 			"u_new":      {ID: "mu_4", IsActive: true},
 		},
 		customers: map[string]iam.CustomerRecord{
@@ -347,3 +347,5 @@ func TestActingMerchantNeverTrustsTheClient(t *testing.T) {
 		t.Fatalf("got %s", rec.Body.String())
 	}
 }
+
+func ptr(s string) *string { return &s }

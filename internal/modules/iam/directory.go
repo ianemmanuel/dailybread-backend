@@ -21,9 +21,18 @@ type AdminRecord struct {
 	Status   string // AdminUserStatus: pending | invited | active | suspended | deactivated
 	RoleName string
 	HasRole  bool
+	Profile  AdminProfile
 	RolePool []PermissionRow // the role's pool, with each definition's isActive
 	Grants   []PermissionRow // direct grants, in grant order
 	Scopes   []ScopeRow      // every AdminUserScope row (the rule wants exactly one)
+}
+
+// AdminProfile is what the admin session shows besides authority.
+type AdminProfile struct {
+	FirstName       string
+	MiddleName      *string
+	LastName        string
+	RoleDisplayName string // "" when the account has no role
 }
 
 // MerchantUserRecord is a merchant principal.
@@ -33,7 +42,7 @@ type MerchantUserRecord struct {
 	IsActive  bool
 	IsDeleted bool
 	IsBanned  bool
-	BanReason string
+	BanReason *string
 	BannedAt  *time.Time
 }
 

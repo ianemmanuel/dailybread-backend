@@ -437,3 +437,8 @@ SUSPENDED merchants pass the non-banned gate. What a suspended merchant may stil
   - Until the port, Express's admin customer routes are unchanged (unscoped), as its rulebook records.
 - **S-4:** fixed in Express (admin `user.created` requires a Clerk-verified email); the admin webhook moves to Go with 8F.
 - **Table naming:** quoted PascalCase tables and camelCase columns are permanent for all tables (ADR-0002 §3.6).
+
+### Data points from 8D (2026-12-04)
+
+- **`azp` on real tokens:** a pass-through probe between the gateway and Express logged every bearer token the three apps sent while the product owner signed in and used each app: 22 tokens (ERP 18, merchant 2, customer 2), from server components (ERP and merchant layouts and pages, the customer account data) and from route handlers called by the browser (ERP notification polling, merchant onboarding lookups). **Every one carried `azp`, equal to its app's origin** (`http://localhost:3002`, `:3000`, `:3003`). No app calls the backend from the browser; every token is fetched by `auth().getToken()` on the Next.js server and is the browser session's token. Not exercised: a customer-app route handler (same `getToken()` path). The Go rule (azp required for browser realms) stands.
+- **Merchant webhook 400:** one `POST /webhooks/clerk/merchant` at 02:07 (2026-12-04) got 400 from Express, after the Clerk endpoint URL was fixed. To investigate in 8E: probably S-5 or an event type the handler does not accept.

@@ -136,7 +136,7 @@ func TestPostgresDirectoryMerchantAndCustomer(t *testing.T) {
 	dir := NewPostgresDirectory(tx)
 
 	m, err := dir.MerchantUser(ctx, "user_zz_iam_m")
-	if err != nil || m == nil || !m.IsActive || !m.IsBanned || m.BanReason != "fraud" ||
+	if err != nil || m == nil || !m.IsActive || !m.IsBanned || m.BanReason == nil || *m.BanReason != "fraud" ||
 		m.BannedAt == nil || m.BannedAt.UTC().Format("2006-01-02T15:04") != "2026-12-01T10:00" {
 		t.Fatalf("merchant %+v %v", m, err)
 	}

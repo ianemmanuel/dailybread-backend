@@ -25,16 +25,18 @@ type Deps struct {
 	Tenants    TenantResolver
 	Log        *slog.Logger
 	HTTPClient *http.Client // JWKS fetches; nil for the default
+	Sessions   SessionContributors
 }
 
 // Module is IAM as the app sees it.
 type Module struct {
-	realms map[auth.Audience]*realm
+	realms   map[auth.Audience]*realm
+	sessions SessionContributors
 }
 
 // New builds a realm for every configured, resolvable realm.
 func New(realms map[auth.Audience]config.ClerkRealm, d Deps) *Module {
-	m := &Module{realms: map[auth.Audience]*realm{}}
+	m := &Module{realms: map[auth.Audience]*realm{}, sessions: d.Sessions}
 	for _, a := range resolvableRealms {
 		rc := realms[a]
 		if !rc.Enabled() {
@@ -67,8 +69,8 @@ func New(realms map[auth.Audience]config.ClerkRealm, d Deps) *Module {
 // Name implements app.Module.
 func (*Module) Name() string { return "iam" }
 
-// RegisterRoutes implements app.Module. IAM has no routes until 8D (sessions).
-func (*Module) RegisterRoutes(httpx.Routes) {}
+// RegisterRoutes implements app.Module: the three session endpoints (8D).
+func (m *Module) RegisterRoutes(r httpx.Routes) { m.registerSessionRoutes(r) }
 
 // Authenticators returns the Authenticator (also a Resolver) of every enabled
 // realm. The app gives the other audiences auth.DenyAll.

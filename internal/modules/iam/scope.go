@@ -120,6 +120,7 @@ func (s Scope) Args() ScopeArgs {
 // ScopeRow is one stored AdminUserScope row, with its city's own country and
 // current status when it names a city ("" for SQL NULL).
 type ScopeRow struct {
+	ID            string // AdminUserScope.id (shown by the admin session)
 	ScopeType     string
 	CountryID     string
 	CityID        string
