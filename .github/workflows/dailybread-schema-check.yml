@@ -12,6 +12,7 @@ on:
   push:
     branches: [main]
     paths: ["db/migrations/**"]
+  workflow_dispatch: # to test the token by hand: Actions → this workflow → Run workflow
 
 permissions:
   contents: read
