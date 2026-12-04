@@ -67,7 +67,10 @@ func TestPostgresDirectoryAdmins(t *testing.T) {
 		VALUES ($1,'ZZ IAM Active','Africa/Nairobi','zz-iam-active','ACTIVE') RETURNING "id"`, countryID)
 	closedCity := one[string](t, tx, `INSERT INTO "City" ("countryId","name","timezone","slug","status")
 		VALUES ($1,'ZZ IAM Closed','Africa/Nairobi','zz-iam-closed','INACTIVE') RETURNING "id"`, countryID)
-	roleID := one[string](t, tx, `INSERT INTO "AdminRole" ("name","displayName") VALUES ('zz_iam_ops','ZZ IAM Ops') RETURNING "id"`)
+	// The role's NAME decides its allowed scopes, so it is merchant_ops: the
+	// seeded row if there is one, else created (rolled back either way).
+	roleID := one[string](t, tx, `INSERT INTO "AdminRole" ("name","displayName") VALUES ('merchant_ops','Merchant Ops')
+		ON CONFLICT ("name") DO UPDATE SET "name" = EXCLUDED."name" RETURNING "id"`)
 	inPool, outOfPool := "zz:iam:in-pool", "zz:iam:out-of-pool"
 	poolPerm := one[string](t, tx, `INSERT INTO "AdminPermission" ("key","module") VALUES ($1,'zz') RETURNING "id"`, inPool)
 	exec(t, tx, `INSERT INTO "AdminPermission" ("key","module") VALUES ($1,'zz')`, outOfPool)
