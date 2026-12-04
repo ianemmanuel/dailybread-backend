@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/domain"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 )
 
@@ -15,7 +16,7 @@ const (
 )
 
 // Permission requires an admin holding key (403 FORBIDDEN otherwise).
-func Permission(key PermissionKey) auth.Policy { return AnyPermission(key) }
+func Permission(key domain.PermissionKey) auth.Policy { return AnyPermission(key) }
 
 // AnyPermission requires an admin holding at least one of keys.
 func AnyPermission(keys ...PermissionKey) auth.Policy {
@@ -27,9 +28,9 @@ func AnyPermission(keys ...PermissionKey) auth.Policy {
 		names[i] = string(k)
 	}
 	return auth.Gated(tagPermission+strings.Join(names, "|"), func(r *http.Request) error {
-		a, ok := ActorFrom(r.Context())
+		a, ok := domain.ActorFrom(r.Context())
 		if !ok || a.Admin == nil || !a.Admin.Permissions.HasAny(keys...) {
-			return errForbidden
+			return domain.ErrForbidden
 		}
 		return nil
 	})
@@ -43,8 +44,8 @@ func SelfScoped(reason string) auth.Policy {
 		panic("iam: SelfScoped needs a reason")
 	}
 	return auth.Gated(tagSelfScoped+reason, func(r *http.Request) error {
-		if a, ok := ActorFrom(r.Context()); !ok || a.Admin == nil {
-			return errForbidden
+		if a, ok := domain.ActorFrom(r.Context()); !ok || a.Admin == nil {
+			return domain.ErrForbidden
 		}
 		return nil
 	})

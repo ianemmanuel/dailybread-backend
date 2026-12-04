@@ -1,4 +1,5 @@
-package iam
+// Package realm is IAM's authentication: one Clerk instance per realm.
+package realm
 
 import (
 	"context"
@@ -7,25 +8,32 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/domain"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/token"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/logger"
 )
 
-// realm is one Clerk instance's Authenticator and Resolver: layers 2 (the
+// Realm is one Clerk instance's Authenticator and Resolver: layers 2 (the
 // token) and 3 (the active principal) of ADR-0002 §2.3. Layer 1 is the
 // group's prefix, layer 4 the route policy, layer 5 the module's scoped SQL.
-type realm struct {
+type Realm struct {
 	audience auth.Audience
 	verifier *token.Verifier
-	dir      Directory
-	tenants  TenantResolver
+	dir      domain.Directory
+	tenants  domain.TenantResolver
+}
+
+// New builds the realm of audience: its token verifier, where its principals
+// are read, and (merchant realm) which merchants a principal may act for.
+func New(audience auth.Audience, v *token.Verifier, dir domain.Directory, tenants domain.TenantResolver) *Realm {
+	return &Realm{audience: audience, verifier: v, dir: dir, tenants: tenants}
 }
 
 // Authenticate verifies the bearer token against this realm's issuer only, so
 // another realm's token fails here (401 INVALID_TOKEN). It never refuses by
 // itself; the route policy decides.
-func (rl *realm) Authenticate(r *http.Request) (auth.Principal, error) {
+func (rl *Realm) Authenticate(r *http.Request) (auth.Principal, error) {
 	raw, ok := auth.BearerToken(r)
 	if !ok {
 		return auth.Principal{}, auth.ErrNoCredentials
@@ -46,7 +54,7 @@ func (rl *realm) Authenticate(r *http.Request) (auth.Principal, error) {
 		// The Express backend's line (bug class 19): every 401 says why.
 		logger.FromContext(r.Context()).Warn("Token verification failed", attrs...)
 		if f != nil && f.Reason == "mfa_required" {
-			return auth.Principal{}, errMFARequired
+			return auth.Principal{}, domain.ErrMFARequired
 		}
 		return auth.Principal{}, fmt.Errorf("%w: %w", auth.ErrInvalidCredentials, err)
 	}
@@ -55,9 +63,9 @@ func (rl *realm) Authenticate(r *http.Request) (auth.Principal, error) {
 
 // Resolve loads the realm's principal and its authority, refusing an account
 // that may not act with the Express backend's code for it.
-func (rl *realm) Resolve(ctx context.Context, p auth.Principal) (context.Context, error) {
+func (rl *Realm) Resolve(ctx context.Context, p auth.Principal) (context.Context, error) {
 	var (
-		a   *Actor
+		a   *domain.Actor
 		err error
 	)
 	switch rl.audience {
@@ -74,69 +82,69 @@ func (rl *realm) Resolve(ctx context.Context, p auth.Principal) (context.Context
 		return ctx, err
 	}
 	a.Realm, a.ExternalAuthID = rl.audience, p.ExternalAuthID
-	return withActor(ctx, a), nil
+	return domain.WithActor(ctx, a), nil
 }
 
-func (rl *realm) resolveAdmin(ctx context.Context, extID string) (*Actor, error) {
+func (rl *Realm) resolveAdmin(ctx context.Context, extID string) (*domain.Actor, error) {
 	rec, err := rl.dir.Admin(ctx, extID)
 	if err != nil {
 		return nil, err
 	}
 	if rec == nil {
-		return nil, errAdminNotFound
+		return nil, domain.ErrAdminNotFound
 	}
 	log := logger.FromContext(ctx).With(slog.String("adminUserId", rec.ID))
 	switch rec.Status {
-	case adminStatusActive:
+	case domain.AdminStatusActive:
 	case "suspended":
 		log.Warn("Blocked request — account suspended")
-		return nil, errAdminSuspended
+		return nil, domain.ErrAdminSuspended
 	case "deactivated":
 		log.Warn("Blocked request — account deactivated")
-		return nil, errAdminDeactivated
+		return nil, domain.ErrAdminDeactivated
 	default: // pending, invited, anything unknown
 		log.Warn("Blocked request — account not activated", slog.String("status", rec.Status))
-		return nil, errAdminNotActivated
+		return nil, domain.ErrAdminNotActivated
 	}
 	// lastSeenAt is NOT written: Express still owns AdminUser writes (ADR-0002 §3.5).
 
-	scope, invalid := resolveScope(rec.RoleName, rec.HasRole, rec.Scopes)
+	scope, invalid := domain.ResolveScope(rec.RoleName, rec.HasRole, rec.Scopes)
 	if invalid != "" {
 		log.Warn("Admin has no valid scope — failing closed",
 			slog.Int("rows", len(rec.Scopes)), slog.String("invalidReason", string(invalid)))
 	}
-	return &Actor{
+	return &domain.Actor{
 		ID: rec.ID, Email: rec.Email,
-		Admin: &AdminAuthority{
+		Admin: &domain.AdminAuthority{
 			Role:               rec.RoleName,
 			Scope:              scope,
 			ScopeValid:         invalid == "",
 			ScopeInvalidReason: invalid,
-			Permissions:        effectivePermissions(*rec),
+			Permissions:        domain.EffectivePermissions(*rec),
 			Profile:            rec.Profile,
 			Rows:               rec.Scopes,
 		},
 	}, nil
 }
 
-func (rl *realm) resolveMerchant(ctx context.Context, extID string) (*Actor, error) {
+func (rl *Realm) resolveMerchant(ctx context.Context, extID string) (*domain.Actor, error) {
 	rec, err := rl.dir.MerchantUser(ctx, extID)
 	if err != nil {
 		return nil, err
 	}
 	if rec == nil {
-		return nil, errMerchantNotFound
+		return nil, domain.ErrMerchantNotFound
 	}
 	log := logger.FromContext(ctx).With(slog.String("merchantUserId", rec.ID))
 	if rec.IsDeleted {
 		log.Warn("Blocked request — merchant user deleted")
-		return nil, errMerchantDeleted
+		return nil, domain.ErrMerchantDeleted
 	}
 	if !rec.IsActive {
 		log.Warn("Blocked request — merchant user inactive")
-		return nil, errMerchantInactive
+		return nil, domain.ErrMerchantInactive
 	}
-	id := &MerchantIdentity{Banned: rec.IsBanned, BanReason: rec.BanReason, BannedAt: rec.BannedAt}
+	id := &domain.MerchantIdentity{Banned: rec.IsBanned, BanReason: rec.BanReason, BannedAt: rec.BannedAt}
 	// A banned principal still resolves (its session shows the ban) but acts
 	// for no merchant; the Merchant module's state gate refuses the rest.
 	if rec.IsBanned {
@@ -148,24 +156,24 @@ func (rl *realm) resolveMerchant(ctx context.Context, extID string) (*Actor, err
 		}
 		id.Access = access
 	}
-	return &Actor{ID: rec.ID, Email: rec.Email, Merchant: id}, nil
+	return &domain.Actor{ID: rec.ID, Email: rec.Email, Merchant: id}, nil
 }
 
-func (rl *realm) resolveCustomer(ctx context.Context, extID string) (*Actor, error) {
+func (rl *Realm) resolveCustomer(ctx context.Context, extID string) (*domain.Actor, error) {
 	rec, err := rl.dir.Customer(ctx, extID)
 	if err != nil {
 		return nil, err
 	}
 	if rec == nil {
 		logger.FromContext(ctx).Warn("No consumer account for a verified customer token", slog.String("externalAuthId", extID))
-		return nil, errCustomerPending
+		return nil, domain.ErrCustomerPending
 	}
 	if rec.Status == "DELETED" || rec.Deleted {
-		return nil, errCustomerDeleted
+		return nil, domain.ErrCustomerDeleted
 	}
 	if rec.Status == "SUSPENDED" {
 		logger.FromContext(ctx).Warn("Blocked request — customer suspended", slog.String("consumerId", rec.ID))
-		return nil, errCustomerSuspended(rec.SuspensionReason)
+		return nil, domain.ErrCustomerSuspended(rec.SuspensionReason)
 	}
-	return &Actor{ID: rec.ID, Email: rec.Email}, nil
+	return &domain.Actor{ID: rec.ID, Email: rec.Email}, nil
 }

@@ -1,4 +1,4 @@
-package iam
+package domain
 
 import (
 	"fmt"
@@ -174,11 +174,11 @@ const (
 	geoStatusActive                           = "ACTIVE"
 )
 
-// resolveScope validates an admin's scope (Express resolveAdminScope):
+// ResolveScope validates an admin's scope (Express resolveAdminScope):
 // well-formed, the role present and allowing that tier, and a CITY scope's
 // city still ACTIVE, checked on every request. Never falls back to another
 // scope; an invalid one is NoScope with its reason.
-func resolveScope(role string, hasRole bool, rows []ScopeRow) (Scope, ScopeInvalidReason) {
+func ResolveScope(role string, hasRole bool, rows []ScopeRow) (Scope, ScopeInvalidReason) {
 	scope, ok := deriveScope(rows)
 	if !ok {
 		return NoScope, ScopeMalformed

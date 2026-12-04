@@ -1,4 +1,4 @@
-package merchant
+package store
 
 // Database test against the dev database; skipped without DATABASE_URL. All
 // fixtures live in one transaction that is always rolled back.
@@ -49,7 +49,7 @@ func TestMerchantsFor(t *testing.T) {
 		VALUES ($1,$2,$3,'ZZ Tenant Ltd','zz-tenant-biz@example.test','+999','Z','Z','Somewhere',$4) RETURNING "id"`,
 		mtype, app, country, owner)
 
-	m := New(tx)
+	m := NewTenants(tx)
 	got, err := m.MerchantsFor(ctx, owner)
 	want := []iam.MerchantAccess{{MerchantID: account, Role: iam.RoleOwner, Outlets: iam.OutletScope{All: true}}}
 	if err != nil || !reflect.DeepEqual(got, want) {

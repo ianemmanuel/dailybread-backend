@@ -1,4 +1,8 @@
-package iam
+// Package domain is IAM's model: the actor, admin scope and permissions, the
+// principal records, the session contracts and the refusals. The root package
+// iam re-exports the public part; IAM's implementation packages use it
+// directly, so none of them imports the root (which wires them).
+package domain
 
 import (
 	"context"
@@ -85,7 +89,7 @@ type TenantResolver interface {
 
 type actorKey struct{}
 
-func withActor(ctx context.Context, a *Actor) context.Context {
+func WithActor(ctx context.Context, a *Actor) context.Context {
 	return context.WithValue(ctx, actorKey{}, a)
 }
 
@@ -103,19 +107,19 @@ func ActorFrom(ctx context.Context) (*Actor, bool) {
 func ActingMerchant(r *http.Request) (MerchantAccess, error) {
 	a, ok := ActorFrom(r.Context())
 	if !ok || a.Merchant == nil {
-		return MerchantAccess{}, errNoMerchant
+		return MerchantAccess{}, ErrNoMerchant
 	}
 	switch len(a.Merchant.Access) {
 	case 0:
-		return MerchantAccess{}, errNoMerchant
+		return MerchantAccess{}, ErrNoMerchant
 	case 1:
 		return a.Merchant.Access[0], nil
 	default:
-		return MerchantAccess{}, errMerchantSelectionRequired
+		return MerchantAccess{}, ErrMerchantSelectionRequired
 	}
 }
 
 var (
-	errNoMerchant                = httpx.NewError(http.StatusNotFound, "MERCHANT_NOT_FOUND", "Merchant account not found")
-	errMerchantSelectionRequired = httpx.NewError(http.StatusBadRequest, "MERCHANT_SELECTION_REQUIRED", "Choose which merchant to act for.")
+	ErrNoMerchant                = httpx.NewError(http.StatusNotFound, "MERCHANT_NOT_FOUND", "Merchant account not found")
+	ErrMerchantSelectionRequired = httpx.NewError(http.StatusBadRequest, "MERCHANT_SELECTION_REQUIRED", "Choose which merchant to act for.")
 )

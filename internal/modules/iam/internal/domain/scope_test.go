@@ -1,4 +1,4 @@
-package iam
+package domain
 
 import (
 	"reflect"
@@ -78,7 +78,7 @@ func TestResolveScopeReasons(t *testing.T) {
 		{"inactive city", "merchant_ops", true, []ScopeRow{inactive}, ScopeCityInactive},
 		{"city status not loaded fails closed", "merchant_ops", true, []ScopeRow{unloaded}, ScopeCityInactive},
 	} {
-		scope, reason := resolveScope(c.role, c.hasRole, c.rows)
+		scope, reason := ResolveScope(c.role, c.hasRole, c.rows)
 		if reason != c.want {
 			t.Errorf("%s: reason %q, want %q", c.name, reason, c.want)
 		}

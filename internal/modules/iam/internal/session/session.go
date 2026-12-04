@@ -1,69 +1,19 @@
-package iam
+// Package session assembles IAM's three session responses.
+package session
 
 import (
-	"context"
 	"net/http"
 
-	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/domain"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
 
-// Session endpoints (Go ADR-0002 §3.1, slice 8D). IAM owns them and assembles
-// each response from read-only CONTRIBUTORS that the owning modules implement:
-// IAM decides who is asking and what they may see; the merchant, meals and
-// customer modules answer questions about their own data.
-//
-// Every response is byte-equal to the Express backend's (proved by the diff
-// harness, cmd/sessiondiff), so field order follows Express's object literals.
-
-// MerchantNavFlags answers the admin sidebar's merchant dots (Merchant
-// Management): admin.merchant.compliance/appeal and admin.merchantProfile.
-type MerchantNavFlags interface {
-	HasOpenComplianceIssues(ctx context.Context, countryIDs []string) (bool, error)
-	HasOpenAppealIssues(ctx context.Context, countryIDs []string) (bool, error)
-	HasFlaggedProfiles(ctx context.Context, countryIDs []string) (bool, error)
-}
-
-// MealNavFlags answers the admin sidebar's flagged-dish dot (Meals).
-type MealNavFlags interface {
-	HasFlaggedMeals(ctx context.Context, countryIDs []string) (bool, error)
-}
-
-// MerchantLifecycle is Merchant Management's part of the merchant session.
-// Application, Account and GoLiveStatus are the module's own JSON shapes; nil
-// is JSON null.
-type MerchantLifecycle struct {
-	State        string
-	Application  any
-	Account      any
-	GoLiveStatus any
-}
-
-// MerchantSessions answers the lifecycle of a merchant principal that is not
-// banned (a banned one is answered by IAM without loading anything, as
-// Express's loadMerchantContext does).
-type MerchantSessions interface {
-	MerchantLifecycle(ctx context.Context, merchantUserID string) (MerchantLifecycle, error)
-}
-
-// CustomerSessions answers the whole customer session payload: the account's
-// profile, its address book and its markets are all Customer-module data.
-type CustomerSessions interface {
-	CustomerSession(ctx context.Context, customerID string) (any, error)
-}
-
-// SessionContributors are the modules the session endpoints read from.
-type SessionContributors struct {
-	MerchantNav MerchantNavFlags
-	MealNav     MealNavFlags
-	Merchant    MerchantSessions
-	Customer    CustomerSessions
-}
-
-func (m *Module) registerSessionRoutes(r httpx.Routes) {
-	r.Admin.Handle("GET /api/admin/v1/auth/session", SelfScoped("the admin's own session"), m.adminSession)
-	r.Merchant.Handle("GET /api/merchant/v1/auth/session", auth.Required, m.merchantSession)
-	r.Customer.Handle("GET /api/customer/v1/auth/session", auth.Required, m.customerSession)
+// Handlers serve the three session endpoints (Go ADR-0002 §3.1). IAM's root
+// package declares the routes and their policies; these assemble each
+// response, byte-equal to the Express backend's (cmd/sessiondiff), from the
+// contributors the owning modules implement.
+type Handlers struct {
+	Sessions domain.SessionContributors
 }
 
 // ─── Admin ───────────────────────────────────────────────────────────────────
@@ -87,21 +37,21 @@ type adminSessionScope struct {
 	IsGlobal      bool                   `json:"isGlobal"`
 	CountryIDs    []string               `json:"countryIds"`
 	CityIDs       []string               `json:"cityIds"`
-	Tier          Tier                   `json:"tier"`
+	Tier          domain.Tier            `json:"tier"`
 	Scopes        []adminSessionScopeRow `json:"scopes"`
 }
 
 // adminSession is AdminSessionData (admin.session.service.ts buildAdminSession),
 // plus the nav dots the controller adds after it, in the controller's order.
 type adminSession struct {
-	ID          string            `json:"id"`
-	Email       string            `json:"email"`
-	FirstName   string            `json:"firstName"`
-	LastName    string            `json:"lastName"`
-	MiddleName  *string           `json:"middleName"`
-	Role        *adminSessionRole `json:"role"`
-	Permissions []PermissionKey   `json:"permissions"`
-	Scope       adminSessionScope `json:"scope"`
+	ID          string                 `json:"id"`
+	Email       string                 `json:"email"`
+	FirstName   string                 `json:"firstName"`
+	LastName    string                 `json:"lastName"`
+	MiddleName  *string                `json:"middleName"`
+	Role        *adminSessionRole      `json:"role"`
+	Permissions []domain.PermissionKey `json:"permissions"`
+	Scope       adminSessionScope      `json:"scope"`
 
 	HasOpenComplianceIssues *bool `json:"hasOpenComplianceIssues,omitempty"`
 	HasOpenAppealIssues     *bool `json:"hasOpenAppealIssues,omitempty"`
@@ -110,8 +60,8 @@ type adminSession struct {
 }
 
 // GET /api/admin/v1/auth/session (admin.session.controller.ts).
-func (m *Module) adminSession(w http.ResponseWriter, r *http.Request) error {
-	a, _ := ActorFrom(r.Context())
+func (h *Handlers) Admin(w http.ResponseWriter, r *http.Request) error {
+	a, _ := domain.ActorFrom(r.Context())
 	ad := a.Admin
 	s := adminSession{
 		ID: a.ID, Email: a.Email,
@@ -127,7 +77,7 @@ func (m *Module) adminSession(w http.ResponseWriter, r *http.Request) error {
 		},
 	}
 	if s.Permissions == nil {
-		s.Permissions = []PermissionKey{}
+		s.Permissions = []domain.PermissionKey{}
 	}
 	if s.Scope.CountryIDs == nil {
 		s.Scope.CountryIDs = []string{}
@@ -155,23 +105,23 @@ func (m *Module) adminSession(w http.ResponseWriter, r *http.Request) error {
 	if countries := ad.Scope.CountryIDs(); !ad.Scope.IsGlobal() && len(countries) > 0 {
 		ctx, p := r.Context(), ad.Permissions
 		var err error
-		if p.Has(PermMerchantsComplianceRead) {
-			if s.HasOpenComplianceIssues, err = flag(m.sessions.MerchantNav.HasOpenComplianceIssues(ctx, countries)); err != nil {
+		if p.Has(domain.PermMerchantsComplianceRead) {
+			if s.HasOpenComplianceIssues, err = flag(h.Sessions.MerchantNav.HasOpenComplianceIssues(ctx, countries)); err != nil {
 				return err
 			}
 		}
-		if p.Has(PermMerchantsAppealsRead) {
-			if s.HasOpenAppealIssues, err = flag(m.sessions.MerchantNav.HasOpenAppealIssues(ctx, countries)); err != nil {
+		if p.Has(domain.PermMerchantsAppealsRead) {
+			if s.HasOpenAppealIssues, err = flag(h.Sessions.MerchantNav.HasOpenAppealIssues(ctx, countries)); err != nil {
 				return err
 			}
 		}
-		if p.Has(PermMerchantsProfilesModerate) {
-			if s.HasFlaggedProfiles, err = flag(m.sessions.MerchantNav.HasFlaggedProfiles(ctx, countries)); err != nil {
+		if p.Has(domain.PermMerchantsProfilesModerate) {
+			if s.HasFlaggedProfiles, err = flag(h.Sessions.MerchantNav.HasFlaggedProfiles(ctx, countries)); err != nil {
 				return err
 			}
 		}
-		if p.Has(PermMerchantsMealsModerate) && ad.Scope.Tier() != TierCity {
-			if s.HasFlaggedMeals, err = flag(m.sessions.MealNav.HasFlaggedMeals(ctx, countries)); err != nil {
+		if p.Has(domain.PermMerchantsMealsModerate) && ad.Scope.Tier() != domain.TierCity {
+			if s.HasFlaggedMeals, err = flag(h.Sessions.MealNav.HasFlaggedMeals(ctx, countries)); err != nil {
 				return err
 			}
 		}
@@ -216,8 +166,8 @@ type merchantSession struct {
 // GET /api/merchant/v1/auth/session (merchant.session.controller.ts). A
 // banned merchant still gets its session: it must be able to see that it is
 // banned.
-func (m *Module) merchantSession(w http.ResponseWriter, r *http.Request) error {
-	a, _ := ActorFrom(r.Context())
+func (h *Handlers) Merchant(w http.ResponseWriter, r *http.Request) error {
+	a, _ := domain.ActorFrom(r.Context())
 	mi := a.Merchant
 	s := merchantSession{
 		MerchantUser: merchantSessionUser{
@@ -232,7 +182,7 @@ func (m *Module) merchantSession(w http.ResponseWriter, r *http.Request) error {
 	if mi.Banned {
 		s.State = "BANNED"
 	} else {
-		lc, err := m.sessions.Merchant.MerchantLifecycle(r.Context(), a.ID)
+		lc, err := h.Sessions.Merchant.MerchantLifecycle(r.Context(), a.ID)
 		if err != nil {
 			return err
 		}
@@ -244,9 +194,9 @@ func (m *Module) merchantSession(w http.ResponseWriter, r *http.Request) error {
 // ─── Customer ────────────────────────────────────────────────────────────────
 
 // GET /api/customer/v1/auth/session (customer.account.controller.ts).
-func (m *Module) customerSession(w http.ResponseWriter, r *http.Request) error {
-	a, _ := ActorFrom(r.Context())
-	data, err := m.sessions.Customer.CustomerSession(r.Context(), a.ID)
+func (h *Handlers) Customer(w http.ResponseWriter, r *http.Request) error {
+	a, _ := domain.ActorFrom(r.Context())
+	data, err := h.Sessions.Customer.CustomerSession(r.Context(), a.ID)
 	if err != nil {
 		return err
 	}

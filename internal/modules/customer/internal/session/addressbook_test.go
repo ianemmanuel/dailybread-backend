@@ -1,4 +1,4 @@
-package customer
+package session
 
 import (
 	"encoding/json"

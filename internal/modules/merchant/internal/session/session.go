@@ -1,4 +1,7 @@
-package merchant
+// Package session is Merchant Management's part of the session endpoints:
+// the lifecycle state, the go-live status and the admin sidebar's merchant
+// dots (Go ADR-0002 §3.1). IAM calls it through the merchant Module.
+package session
 
 import (
 	"context"
@@ -21,6 +24,12 @@ import (
 // The JSON shapes are @repo/types' MerchantSessionApplication,
 // MerchantSessionAccount and MerchantGoLiveStatus, field for field and in the
 // order Express builds them.
+
+// Contributor answers IAM's MerchantSessions and MerchantNavFlags.
+type Contributor struct{ q *sqlc.Queries }
+
+// New reads through db (a pool, or a transaction in tests).
+func New(db sqlc.DBTX) *Contributor { return &Contributor{q: sqlc.New(db)} }
 
 type sessionApplication struct {
 	ID              string      `json:"id"`
@@ -62,11 +71,11 @@ type GoLiveStatus struct {
 // MerchantLifecycle implements iam.MerchantSessions: loadMerchantContext's
 // stages 1 and 2 past the identity gates (IAM has already refused a deleted,
 // inactive or banned principal), and the go-live status for an ACTIVE one.
-func (m *Module) MerchantLifecycle(ctx context.Context, merchantUserID string) (iam.MerchantLifecycle, error) {
+func (c *Contributor) MerchantLifecycle(ctx context.Context, merchantUserID string) (iam.MerchantLifecycle, error) {
 	user := pgtype.Text{String: merchantUserID, Valid: true}
 	var out iam.MerchantLifecycle
 
-	acc, err := m.q.AccountForUser(ctx, user)
+	acc, err := c.q.AccountForUser(ctx, user)
 	switch {
 	case err == nil:
 		out.Account = sessionAccount{
@@ -76,7 +85,7 @@ func (m *Module) MerchantLifecycle(ctx context.Context, merchantUserID string) (
 		}
 		out.State = lifecycleState("", string(acc.Status), true)
 		if out.State == "ACTIVE" {
-			live, err := m.goLiveStatus(ctx, acc.ID)
+			live, err := c.goLiveStatus(ctx, acc.ID)
 			if err != nil {
 				return out, err
 			}
@@ -87,7 +96,7 @@ func (m *Module) MerchantLifecycle(ctx context.Context, merchantUserID string) (
 		return out, err
 	}
 
-	app, err := m.q.ApplicationForUser(ctx, user)
+	app, err := c.q.ApplicationForUser(ctx, user)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		out.State = lifecycleState("", "", false)
@@ -134,26 +143,26 @@ func lifecycleState(applicationStatus, accountStatus string, hasAccount bool) st
 	}
 }
 
-func (m *Module) goLiveStatus(ctx context.Context, merchantID string) (GoLiveStatus, error) {
-	verified, err := m.q.VerifiedPayoutAccountCount(ctx, merchantID)
+func (c *Contributor) goLiveStatus(ctx context.Context, merchantID string) (GoLiveStatus, error) {
+	verified, err := c.q.VerifiedPayoutAccountCount(ctx, merchantID)
 	if err != nil {
 		return GoLiveStatus{}, err
 	}
-	payoutState, err := m.q.CurrentPayoutAccountState(ctx, merchantID)
+	payoutState, err := c.q.CurrentPayoutAccountState(ctx, merchantID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		payoutState, err = "NONE", nil
 	}
 	if err != nil {
 		return GoLiveStatus{}, err
 	}
-	outlets, err := m.q.SellingOutletCount(ctx, sqlc.SellingOutletCountParams{
+	outlets, err := c.q.SellingOutletCount(ctx, sqlc.SellingOutletCountParams{
 		MerchantID: merchantID, Now: pgtype.Timestamp{Time: time.Now().UTC(), Valid: true},
 	})
 	if err != nil {
 		return GoLiveStatus{}, err
 	}
 	var profile *sqlc.ProfileForAccountRow
-	if p, err := m.q.ProfileForAccount(ctx, merchantID); err == nil {
+	if p, err := c.q.ProfileForAccount(ctx, merchantID); err == nil {
 		profile = &p
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return GoLiveStatus{}, err
@@ -190,27 +199,27 @@ func goLive(hasVerifiedPayout bool, payoutState string, hasActiveOutlet bool, pr
 }
 
 // HasOpenComplianceIssues implements iam.MerchantNavFlags.
-func (m *Module) HasOpenComplianceIssues(ctx context.Context, countryIDs []string) (bool, error) {
+func (c *Contributor) HasOpenComplianceIssues(ctx context.Context, countryIDs []string) (bool, error) {
 	if len(countryIDs) == 0 {
 		return false, nil
 	}
-	return m.q.HasOpenComplianceCase(ctx, countryIDs)
+	return c.q.HasOpenComplianceCase(ctx, countryIDs)
 }
 
 // HasOpenAppealIssues implements iam.MerchantNavFlags.
-func (m *Module) HasOpenAppealIssues(ctx context.Context, countryIDs []string) (bool, error) {
+func (c *Contributor) HasOpenAppealIssues(ctx context.Context, countryIDs []string) (bool, error) {
 	if len(countryIDs) == 0 {
 		return false, nil
 	}
-	return m.q.HasOpenAppeal(ctx, countryIDs)
+	return c.q.HasOpenAppeal(ctx, countryIDs)
 }
 
 // HasFlaggedProfiles implements iam.MerchantNavFlags.
-func (m *Module) HasFlaggedProfiles(ctx context.Context, countryIDs []string) (bool, error) {
+func (c *Contributor) HasFlaggedProfiles(ctx context.Context, countryIDs []string) (bool, error) {
 	if len(countryIDs) == 0 {
 		return false, nil
 	}
-	return m.q.HasFlaggedProfile(ctx, countryIDs)
+	return c.q.HasFlaggedProfile(ctx, countryIDs)
 }
 
 func text(t pgtype.Text) *string {
@@ -229,6 +238,6 @@ func ts(t pgtype.Timestamp) *httpx.Time {
 }
 
 var (
-	_ iam.MerchantSessions = (*Module)(nil)
-	_ iam.MerchantNavFlags = (*Module)(nil)
+	_ iam.MerchantSessions = (*Contributor)(nil)
+	_ iam.MerchantNavFlags = (*Contributor)(nil)
 )
