@@ -1,0 +1,234 @@
+package merchant
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/logger"
+)
+
+// Merchant Management's contributions to the sessions (Go ADR-0002 §3.1):
+// the merchant lifecycle and go-live readiness for the merchant session, and
+// three nav dots for the admin session. Read-only; Express writes these tables.
+
+// The JSON shapes are @repo/types' MerchantSessionApplication,
+// MerchantSessionAccount and MerchantGoLiveStatus, field for field and in the
+// order Express builds them.
+
+type sessionApplication struct {
+	ID              string      `json:"id"`
+	Status          string      `json:"status"`
+	CountryID       string      `json:"countryId"`
+	MerchantTypeID  string      `json:"merchantTypeId"`
+	SubmittedAt     *httpx.Time `json:"submittedAt"`
+	ReviewedAt      *httpx.Time `json:"reviewedAt"`
+	ApprovedAt      *httpx.Time `json:"approvedAt"`
+	RejectionReason *string     `json:"rejectionReason"`
+	RevisionNotes   *string     `json:"revisionNotes"`
+	ReasonCode      *string     `json:"reasonCode"`
+}
+
+type sessionAccount struct {
+	ID                string      `json:"id"`
+	Status            string      `json:"status"`
+	CountryID         string      `json:"countryId"`
+	MerchantTypeID    string      `json:"merchantTypeId"`
+	LegalBusinessName string      `json:"legalBusinessName"`
+	SuspensionReason  *string     `json:"suspensionReason"`
+	SuspendedAt       *httpx.Time `json:"suspendedAt"`
+	SuspensionUntil   *httpx.Time `json:"suspensionUntil"`
+}
+
+// GoLiveStatus is getMerchantGoLiveStatus's answer: whether an ACTIVE
+// merchant may sell, and what is in the way.
+type GoLiveStatus struct {
+	HasVerifiedPayoutAccount bool     `json:"hasVerifiedPayoutAccount"`
+	PayoutAccountState       string   `json:"payoutAccountState"`
+	HasActiveOutlet          bool     `json:"hasActiveOutlet"`
+	HasProfile               bool     `json:"hasProfile"`
+	IsProfileReviewClear     bool     `json:"isProfileReviewClear"`
+	IsPublished              bool     `json:"isPublished"`
+	CanGoLive                bool     `json:"canGoLive"`
+	Blockers                 []string `json:"blockers"`
+}
+
+// MerchantLifecycle implements iam.MerchantSessions: loadMerchantContext's
+// stages 1 and 2 past the identity gates (IAM has already refused a deleted,
+// inactive or banned principal), and the go-live status for an ACTIVE one.
+func (m *Module) MerchantLifecycle(ctx context.Context, merchantUserID string) (iam.MerchantLifecycle, error) {
+	user := pgtype.Text{String: merchantUserID, Valid: true}
+	var out iam.MerchantLifecycle
+
+	acc, err := m.q.AccountForUser(ctx, user)
+	switch {
+	case err == nil:
+		out.Account = sessionAccount{
+			ID: acc.ID, Status: string(acc.Status), CountryID: acc.CountryId, MerchantTypeID: acc.MerchantTypeId,
+			LegalBusinessName: acc.LegalBusinessName, SuspensionReason: text(acc.SuspensionReason),
+			SuspendedAt: ts(acc.SuspendedAt), SuspensionUntil: ts(acc.SuspensionUntil),
+		}
+		out.State = lifecycleState("", string(acc.Status), true)
+		if out.State == "ACTIVE" {
+			live, err := m.goLiveStatus(ctx, acc.ID)
+			if err != nil {
+				return out, err
+			}
+			out.GoLiveStatus = live
+		}
+		return out, nil
+	case !errors.Is(err, pgx.ErrNoRows):
+		return out, err
+	}
+
+	app, err := m.q.ApplicationForUser(ctx, user)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		out.State = lifecycleState("", "", false)
+		return out, nil
+	case err != nil:
+		return out, err
+	}
+	out.Application = sessionApplication{
+		ID: app.ID, Status: string(app.Status), CountryID: app.CountryId, MerchantTypeID: app.MerchantTypeId,
+		SubmittedAt: ts(app.SubmittedAt), ReviewedAt: ts(app.ReviewedAt), ApprovedAt: ts(app.ApprovedAt),
+		RejectionReason: text(app.RejectionReason), RevisionNotes: text(app.RevisionNotes), ReasonCode: text(app.ReasonCode),
+	}
+	if app.Status == "APPROVED" {
+		logger.FromContext(ctx).Error("Application is APPROVED but no MerchantAccount exists — data inconsistency",
+			"merchantUserId", merchantUserID, "applicationId", app.ID)
+	}
+	out.State = lifecycleState(string(app.Status), "", false)
+	return out, nil
+}
+
+// lifecycleState is loadMerchantContext's deriveState: an account decides,
+// else the application's status; no application is NOT_STARTED. APPROVED with
+// no account cannot happen (approval creates both) and reads PENDING_REVIEW.
+func lifecycleState(applicationStatus, accountStatus string, hasAccount bool) string {
+	if hasAccount {
+		if accountStatus == "SUSPENDED" {
+			return "SUSPENDED"
+		}
+		return "ACTIVE"
+	}
+	switch applicationStatus {
+	case "":
+		return "NOT_STARTED"
+	case "DRAFT":
+		return "DRAFT"
+	case "SUBMITTED", "UNDER_REVIEW":
+		return "PENDING_REVIEW"
+	case "NEEDS_REVISION":
+		return "NEEDS_REVISION"
+	case "REJECTED":
+		return "REJECTED"
+	default:
+		return "PENDING_REVIEW"
+	}
+}
+
+func (m *Module) goLiveStatus(ctx context.Context, merchantID string) (GoLiveStatus, error) {
+	verified, err := m.q.VerifiedPayoutAccountCount(ctx, merchantID)
+	if err != nil {
+		return GoLiveStatus{}, err
+	}
+	payoutState, err := m.q.CurrentPayoutAccountState(ctx, merchantID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		payoutState, err = "NONE", nil
+	}
+	if err != nil {
+		return GoLiveStatus{}, err
+	}
+	outlets, err := m.q.SellingOutletCount(ctx, sqlc.SellingOutletCountParams{
+		MerchantID: merchantID, Now: pgtype.Timestamp{Time: time.Now().UTC(), Valid: true},
+	})
+	if err != nil {
+		return GoLiveStatus{}, err
+	}
+	var profile *sqlc.ProfileForAccountRow
+	if p, err := m.q.ProfileForAccount(ctx, merchantID); err == nil {
+		profile = &p
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return GoLiveStatus{}, err
+	}
+	return goLive(verified > 0, payoutState, outlets > 0, profile), nil
+}
+
+// goLive is the pure half of getMerchantGoLiveStatus.
+func goLive(hasVerifiedPayout bool, payoutState string, hasActiveOutlet bool, profile *sqlc.ProfileForAccountRow) GoLiveStatus {
+	s := GoLiveStatus{
+		HasVerifiedPayoutAccount: hasVerifiedPayout,
+		PayoutAccountState:       payoutState,
+		HasActiveOutlet:          hasActiveOutlet,
+		HasProfile:               profile != nil,
+		Blockers:                 []string{},
+	}
+	if profile != nil {
+		s.IsProfileReviewClear = profile.ReviewStatus == "AUTO_APPROVED" || profile.ReviewStatus == "MANUALLY_APPROVED"
+		s.IsPublished = profile.IsPublished
+	}
+	if !s.HasVerifiedPayoutAccount {
+		s.Blockers = append(s.Blockers, "VERIFIED_PAYOUT_ACCOUNT")
+	}
+	if !s.HasProfile {
+		s.Blockers = append(s.Blockers, "PROFILE")
+	} else if !s.IsProfileReviewClear {
+		s.Blockers = append(s.Blockers, "PROFILE_UNDER_REVIEW")
+	}
+	if !s.HasActiveOutlet {
+		s.Blockers = append(s.Blockers, "OUTLET")
+	}
+	s.CanGoLive = len(s.Blockers) == 0
+	return s
+}
+
+// HasOpenComplianceIssues implements iam.MerchantNavFlags.
+func (m *Module) HasOpenComplianceIssues(ctx context.Context, countryIDs []string) (bool, error) {
+	if len(countryIDs) == 0 {
+		return false, nil
+	}
+	return m.q.HasOpenComplianceCase(ctx, countryIDs)
+}
+
+// HasOpenAppealIssues implements iam.MerchantNavFlags.
+func (m *Module) HasOpenAppealIssues(ctx context.Context, countryIDs []string) (bool, error) {
+	if len(countryIDs) == 0 {
+		return false, nil
+	}
+	return m.q.HasOpenAppeal(ctx, countryIDs)
+}
+
+// HasFlaggedProfiles implements iam.MerchantNavFlags.
+func (m *Module) HasFlaggedProfiles(ctx context.Context, countryIDs []string) (bool, error) {
+	if len(countryIDs) == 0 {
+		return false, nil
+	}
+	return m.q.HasFlaggedProfile(ctx, countryIDs)
+}
+
+func text(t pgtype.Text) *string {
+	if !t.Valid {
+		return nil
+	}
+	return &t.String
+}
+
+func ts(t pgtype.Timestamp) *httpx.Time {
+	if !t.Valid {
+		return nil
+	}
+	v := httpx.Time(t.Time)
+	return &v
+}
+
+var (
+	_ iam.MerchantSessions = (*Module)(nil)
+	_ iam.MerchantNavFlags = (*Module)(nil)
+)

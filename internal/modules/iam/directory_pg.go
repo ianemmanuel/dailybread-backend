@@ -29,38 +29,86 @@ func (d pgDirectory) Admin(ctx context.Context, extID string) (*AdminRecord, err
 	}
 	rec := &AdminRecord{
 		ID: u.ID, Email: u.Email, Status: string(u.Status),
-		RoleName: u.RoleName.String, HasRole: u.RoleName.Valid,
+		Profile: AdminProfile{FirstName: u.FirstName, LastName: u.LastName, MiddleName: textPtr(u.MiddleName)},
 	}
 	if u.RoleId.Valid {
-		pool, err := d.q.AdminRolePool(ctx, u.RoleId.String)
+		role, err := d.q.AdminRoleByID(ctx, u.RoleId.String)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+		if err == nil {
+			rec.RoleName, rec.HasRole, rec.Profile.RoleDisplayName = role.Name, true, role.DisplayName
+			pool, err := d.q.AdminRolePool(ctx, role.ID)
+			if err != nil {
+				return nil, err
+			}
+			for _, p := range pool {
+				rec.RolePool = append(rec.RolePool, PermissionRow{Key: PermissionKey(p.Key), IsActive: p.IsActive})
+			}
+		}
+	}
+
+	// Grants: the rows in the order Postgres yields them (see principals.sql),
+	// then their definitions joined in memory, as Prisma does.
+	grants, err := d.q.AdminGrantRows(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	if len(grants) > 0 {
+		ids := make([]string, len(grants))
+		for i, g := range grants {
+			ids[i] = g.PermissionId
+		}
+		defs, err := d.q.AdminPermissionsByID(ctx, ids)
 		if err != nil {
 			return nil, err
 		}
-		for _, p := range pool {
-			rec.RolePool = append(rec.RolePool, PermissionRow{Key: PermissionKey(p.Key), IsActive: p.IsActive})
+		byID := make(map[string]PermissionRow, len(defs))
+		for _, p := range defs {
+			byID[p.ID] = PermissionRow{Key: PermissionKey(p.Key), IsActive: p.IsActive}
+		}
+		for _, g := range grants {
+			if p, ok := byID[g.PermissionId]; ok {
+				rec.Grants = append(rec.Grants, p)
+			}
 		}
 	}
-	grants, err := d.q.AdminGrants(ctx, u.ID)
+
+	scopes, err := d.q.AdminScopeRows(ctx, u.ID)
 	if err != nil {
 		return nil, err
 	}
-	for _, g := range grants {
-		rec.Grants = append(rec.Grants, PermissionRow{Key: PermissionKey(g.Key), IsActive: g.IsActive})
+	var cityIDs []string
+	for _, s := range scopes {
+		if s.CityId.Valid {
+			cityIDs = append(cityIDs, s.CityId.String)
+		}
 	}
-	scopes, err := d.q.AdminScopes(ctx, u.ID)
-	if err != nil {
-		return nil, err
+	cities := map[string]sqlc.CitiesByIDRow{}
+	if len(cityIDs) > 0 {
+		rows, err := d.q.CitiesByID(ctx, cityIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range rows {
+			cities[c.ID] = c
+		}
 	}
 	for _, s := range scopes {
-		rec.Scopes = append(rec.Scopes, ScopeRow{
-			ScopeType:     string(s.ScopeType),
-			CountryID:     s.CountryId.String,
-			CityID:        s.CityId.String,
-			CityCountryID: s.CityCountryId.String,
-			CityStatus:    string(s.CityStatus.GeoStatus),
-		})
+		row := ScopeRow{ID: s.ID, ScopeType: string(s.ScopeType), CountryID: s.CountryId.String, CityID: s.CityId.String}
+		if c, ok := cities[s.CityId.String]; ok && s.CityId.Valid {
+			row.CityCountryID, row.CityStatus = c.CountryId, string(c.Status)
+		}
+		rec.Scopes = append(rec.Scopes, row)
 	}
 	return rec, nil
+}
+
+func textPtr(t pgtype.Text) *string {
+	if !t.Valid {
+		return nil
+	}
+	return &t.String
 }
 
 func (d pgDirectory) MerchantUser(ctx context.Context, extID string) (*MerchantUserRecord, error) {
@@ -73,7 +121,7 @@ func (d pgDirectory) MerchantUser(ctx context.Context, extID string) (*MerchantU
 	}
 	rec := &MerchantUserRecord{
 		ID: u.ID, Email: u.Email, IsActive: u.IsActive, IsDeleted: u.IsDeleted,
-		IsBanned: u.IsBanned, BanReason: u.BanReason.String,
+		IsBanned: u.IsBanned, BanReason: textPtr(u.BanReason),
 	}
 	if u.BannedAt.Valid {
 		t := u.BannedAt.Time

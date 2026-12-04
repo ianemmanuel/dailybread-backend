@@ -7,6 +7,8 @@ package sqlc
 import (
 	"database/sql/driver"
 	"fmt"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type AdminScopeType string
@@ -180,4 +182,20 @@ func (ns NullGeoStatus) Value() (driver.Value, error) {
 		return nil, nil
 	}
 	return string(ns.GeoStatus), nil
+}
+
+type AdminUserPermission struct {
+	ID           string
+	AdminUserId  string
+	PermissionId string
+	GrantedById  string
+	GrantedAt    pgtype.Timestamp
+}
+
+type AdminUserScope struct {
+	ID          string
+	AdminUserId string
+	ScopeType   AdminScopeType
+	CountryId   pgtype.Text
+	CityId      pgtype.Text
 }

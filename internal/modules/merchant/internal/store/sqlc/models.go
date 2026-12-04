@@ -3,3 +3,96 @@
 //   sqlc v1.31.1
 
 package sqlc
+
+import (
+	"database/sql/driver"
+	"fmt"
+)
+
+type MerchantApplicationStatus string
+
+const (
+	MerchantApplicationStatusDRAFT         MerchantApplicationStatus = "DRAFT"
+	MerchantApplicationStatusSUBMITTED     MerchantApplicationStatus = "SUBMITTED"
+	MerchantApplicationStatusUNDERREVIEW   MerchantApplicationStatus = "UNDER_REVIEW"
+	MerchantApplicationStatusAPPROVED      MerchantApplicationStatus = "APPROVED"
+	MerchantApplicationStatusREJECTED      MerchantApplicationStatus = "REJECTED"
+	MerchantApplicationStatusNEEDSREVISION MerchantApplicationStatus = "NEEDS_REVISION"
+)
+
+func (e *MerchantApplicationStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MerchantApplicationStatus(s)
+	case string:
+		*e = MerchantApplicationStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MerchantApplicationStatus: %T", src)
+	}
+	return nil
+}
+
+type NullMerchantApplicationStatus struct {
+	MerchantApplicationStatus MerchantApplicationStatus
+	Valid                     bool // Valid is true if MerchantApplicationStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMerchantApplicationStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.MerchantApplicationStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MerchantApplicationStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMerchantApplicationStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MerchantApplicationStatus), nil
+}
+
+type MerchantStatus string
+
+const (
+	MerchantStatusACTIVE    MerchantStatus = "ACTIVE"
+	MerchantStatusSUSPENDED MerchantStatus = "SUSPENDED"
+)
+
+func (e *MerchantStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MerchantStatus(s)
+	case string:
+		*e = MerchantStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MerchantStatus: %T", src)
+	}
+	return nil
+}
+
+type NullMerchantStatus struct {
+	MerchantStatus MerchantStatus
+	Valid          bool // Valid is true if MerchantStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMerchantStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.MerchantStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MerchantStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMerchantStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MerchantStatus), nil
+}

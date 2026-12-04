@@ -5,11 +5,19 @@ read or change it only through the owner's root package (`internal/modules/<owne
 ADR-0004 adds the shared-database rule: one writer per table, so Go writes a
 table only after its capability is cut over from the Express backend.
 
-Today the Express backend writes all 79 tables and no Go module owns any. Add a
-row when a module claims a table; change "Writer today" at its cutover.
+Today the Express backend writes all 79 tables; Go reads the ones below and
+writes none. Add a row when a module claims a table; change "Writer today" at
+its cutover.
 
 | Table | Owning Go module | Writer today | Since |
 |---|---|---|---|
+| `AdminUser`, `AdminRole`, `AdminPermission`, `AdminRolePermission`, `AdminUserPermission`, `AdminUserScope` | iam | Express | 8C (read) |
+| `MerchantUser` | iam (principal; see the exception below) | Express | 8C (read) |
+| `ConsumerAccount` | iam (principal; `fullName`, `phone`, `countryId` are Customer's, see below) | Express | 8C (read) |
+| `MerchantAccount`, `MerchantApplication`, `MerchantProfile`, `Outlet`, `MerchantPayoutAccount`, `MerchantComplianceCase`, `MerchantAppeal` | merchant | Express | 8C/8D (read) |
+| `MenuItem` | meals | Express | 8D (read) |
+| `Country`, `City`, `Zone` | geography | Express | 8D (read) |
+| `ConsumerAddress`, `ConsumerMarket` | customer | Express | 8D (read) |
 
 ## Exception: column-disjoint writers on principal tables (Go ADR-0002 §3.2)
 

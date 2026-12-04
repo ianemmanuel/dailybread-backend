@@ -113,6 +113,8 @@ func (rl *realm) resolveAdmin(ctx context.Context, extID string) (*Actor, error)
 			ScopeValid:         invalid == "",
 			ScopeInvalidReason: invalid,
 			Permissions:        effectivePermissions(*rec),
+			Profile:            rec.Profile,
+			Rows:               rec.Scopes,
 		},
 	}, nil
 }
