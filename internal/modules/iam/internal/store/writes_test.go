@@ -17,7 +17,7 @@ var iamColumns = map[string][]string{
 	"MerchantUser":    {"externalAuthId", "email", "isDeleted", "clerkUpdatedAt", "updatedAt"},
 	"ConsumerAccount": {"externalAuthId", "email", "fullName", "phone", "status", "deletedAt", "clerkUpdatedAt", "updatedAt"},
 	// Append-only system entries; never an UPDATE (TestAuditLogIsAppendOnly).
-	"AuditLog": {"action", "entityType", "entityId", "changes", "metadata"},
+	"AuditLog": {"adminUserId", "action", "entityType", "entityId", "changes", "metadata"},
 	// IAM's own table.
 	"ClerkWebhookEvent": {"svixId", "realm", "type", "clerkUserId", "eventAt", "payload", "status", "attempts", "lastError", "processedAt", "updatedAt"},
 }
@@ -147,7 +147,9 @@ func TestAuditLogIsAppendOnly(t *testing.T) {
 			}
 		}
 	}
-	if slices.Contains(iamColumns["AuditLog"], "adminUserId") {
-		t.Error("IAM's entries are system entries: no adminUserId")
+	// System entries only: adminUserId is always the seeded system user.
+	b, _ := os.ReadFile("queries/webhooks.sql")
+	if !strings.Contains(string(b), `(SELECT "id" FROM "AdminUser" WHERE "id" = '00000000-0000-0000-0000-000000000001')`) {
+		t.Error("IAM's AuditLog entries must name the system user (SYSTEM_USER_ID), never an admin")
 	}
 }

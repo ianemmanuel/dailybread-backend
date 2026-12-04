@@ -607,7 +607,9 @@ func TestEmailHeldByAnOrphanedPrincipalIsReleased(t *testing.T) {
 		Scan(&action, &admin, &meta); err != nil {
 		t.Fatalf("no AuditLog entry: %v", err)
 	}
-	if action != "merchant_user.orphan_released" || admin != nil || !strings.Contains(meta, orphan) || !strings.Contains(meta, fresh) {
+	systemUser := "00000000-0000-0000-0000-000000000001" // SYSTEM_USER_ID; NULL where unseeded
+	if action != "merchant_user.orphan_released" || (admin != nil && *admin != systemUser) ||
+		!strings.Contains(meta, orphan) || !strings.Contains(meta, fresh) {
 		t.Fatalf("audit entry %s admin=%v %s", action, admin, meta)
 	}
 }

@@ -39,7 +39,8 @@ Express writes move.
 | `AdminUser` | nothing until 8F | everything | The admin webhook moves with 8F, when Go becomes the only writer |
 
 `AuditLog` is append-only for Go: IAM inserts one system entry
-(`adminUserId` NULL, `action` `merchant_user.orphan_released` /
+(`adminUserId` = the seeded system user `SYSTEM_USER_ID`, NULL where it is
+not seeded; `action` `merchant_user.orphan_released` /
 `consumer_account.orphan_released`) when it releases an orphaned principal's
 email, in the same transaction as the release. It never updates or deletes an
 entry, and Express's archive job treats these rows like any other
