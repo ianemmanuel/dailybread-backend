@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 )
 
 // Env is the deployment environment.
@@ -26,11 +28,12 @@ const (
 
 // Config is everything the process reads from its environment.
 type Config struct {
-	Env             Env           // APP_ENV: development | test | production (default development)
-	Port            int           // PORT (default 8001; the Express backend owns 8000, the gateway 8080)
-	DatabaseURL     string        // DATABASE_URL (required)
-	LogLevel        string        // LOG_LEVEL: debug | info | warn | error (default info)
-	ShutdownTimeout time.Duration // SHUTDOWN_TIMEOUT (default 15s, the Express backend's value)
+	Env             Env                          // APP_ENV: development | test | production (default development)
+	Port            int                          // PORT (default 8001; the Express backend owns 8000, the gateway 8080)
+	DatabaseURL     string                       // DATABASE_URL (required)
+	LogLevel        string                       // LOG_LEVEL: debug | info | warn | error (default info)
+	ShutdownTimeout time.Duration                // SHUTDOWN_TIMEOUT (default 15s, the Express backend's value)
+	Clerk           map[auth.Audience]ClerkRealm // per-realm Clerk instance (clerk.go)
 }
 
 // IsProduction reports whether the process runs in production.
@@ -85,6 +88,10 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		errs = append(errs, fmt.Errorf("SHUTDOWN_TIMEOUT: %q is not a positive duration such as 15s", get("SHUTDOWN_TIMEOUT", "15s")))
 	}
 	cfg.ShutdownTimeout = timeout
+
+	clerk, clerkErrs := loadClerk(get, cfg.Env)
+	cfg.Clerk = clerk
+	errs = append(errs, clerkErrs...)
 
 	if len(errs) > 0 {
 		return Config{}, fmt.Errorf("invalid environment configuration:\n%w", errors.Join(errs...))

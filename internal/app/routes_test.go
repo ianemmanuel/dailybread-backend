@@ -2,7 +2,10 @@ package app
 
 import (
 	"net/http"
+	"strings"
 	"testing"
+
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/health"
@@ -24,7 +27,8 @@ func unsetPolicies(routes []httpx.Route) []httpx.Route {
 // fails on any without an explicit policy (Go ADR-0001 rule 3, secure by
 // default). A route is public only when someone wrote auth.Public.
 func TestEveryRouteHasAnExplicitPolicy(t *testing.T) {
-	rt := buildRouter(health.New(nil), authenticators(Deps{}), enabledModules(Deps{}))
+	mods := newModules(Deps{})
+	rt := buildRouter(health.New(nil), mods.authenticators(), mods.enabled())
 	routes := rt.Routes()
 	if len(routes) == 0 {
 		t.Fatal("no routes registered")
@@ -49,7 +53,7 @@ func (forgetfulModule) RegisterRoutes(r httpx.Routes) {
 }
 
 func TestPolicyWalkerCatchesAForgottenPolicy(t *testing.T) {
-	rt := buildRouter(health.New(nil), authenticators(Deps{}), []Module{forgetfulModule{}})
+	rt := buildRouter(health.New(nil), newModules(Deps{}).authenticators(), []Module{forgetfulModule{}})
 	unset := unsetPolicies(rt.Routes())
 	if len(unset) != 1 || unset[0].Path != "/api/customer/v1/forgotten" {
 		t.Fatalf("walker found %v, want exactly the forgotten route", unset)
@@ -99,3 +103,48 @@ type captureModule struct{ into *httpx.Routes }
 
 func (captureModule) Name() string                    { return "capture" }
 func (c captureModule) RegisterRoutes(r httpx.Routes) { *c.into = r }
+
+// adminPolicyViolations returns admin routes without iam.Permission,
+// iam.AnyPermission or iam.SelfScoped, and non-admin routes that carry one
+// (an admin permission means nothing in another realm).
+func adminPolicyViolations(routes []httpx.Route) []string {
+	var out []string
+	for _, r := range routes {
+		isAdmin := r.Audience == auth.Admin
+		if isAdmin != iam.IsAdminPolicy(r.Policy) {
+			out = append(out, r.Method+" "+r.Path+" ("+string(r.Audience)+", "+r.Policy.String()+")")
+		}
+	}
+	return out
+}
+
+// TestEveryAdminRouteHasAPermission is the Express route-manifest rule: every
+// admin route is gated by a permission, or declared self-scoped with a reason.
+func TestEveryAdminRouteHasAPermission(t *testing.T) {
+	mods := newModules(Deps{})
+	for _, v := range adminPolicyViolations(buildRouter(health.New(nil), mods.authenticators(), mods.enabled()).Routes()) {
+		t.Errorf("%s: admin routes need iam.Permission/AnyPermission/SelfScoped, and only admin routes may have them", v)
+	}
+}
+
+type adminSlipModule struct{}
+
+func (adminSlipModule) Name() string { return "slip" }
+func (adminSlipModule) RegisterRoutes(r httpx.Routes) {
+	noop := func(http.ResponseWriter, *http.Request) error { return nil }
+	r.Admin.Handle("GET /api/admin/v1/gated", iam.Permission("merchants:meals:read"), noop)
+	r.Admin.Handle("GET /api/admin/v1/me", iam.SelfScoped("own session"), noop)
+	r.Admin.Handle("GET /api/admin/v1/ungated", auth.Required, noop)
+	r.Customer.Handle("GET /api/customer/v1/misplaced", iam.Permission("merchants:meals:read"), noop)
+}
+
+func TestAdminPolicyRuleCatchesSlips(t *testing.T) {
+	got := adminPolicyViolations(buildRouter(health.New(nil), nil, []Module{adminSlipModule{}}).Routes())
+	want := []string{
+		"GET /api/admin/v1/ungated (admin, required)",
+		"GET /api/customer/v1/misplaced (customer, required permission:merchants:meals:read)",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
