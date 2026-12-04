@@ -19,8 +19,10 @@ import (
 // DefaultBaseURL is Clerk's Backend API.
 const DefaultBaseURL = "https://api.clerk.com/v1"
 
-// ErrNotFound: Clerk has no such user (deleted, or a dashboard test event's
-// made-up id).
+// ErrNotFound: Clerk DEFINITIVELY has no such user (deleted, or a dashboard
+// test event's made-up id): HTTP 404 with Clerk's own error code
+// resource_not_found. Any other 404 (a proxy, a wrong base URL) is an
+// ordinary error, so nothing is ever deleted on an ambiguous answer.
 var ErrNotFound = errors.New("clerk: user not found")
 
 // Client is one realm's Backend API client.
@@ -83,8 +85,10 @@ func (c *Client) GetUser(ctx context.Context, id string) (*User, error) {
 	defer func() { _ = res.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	switch {
-	case res.StatusCode == http.StatusNotFound:
+	case res.StatusCode == http.StatusNotFound && clerkCode(body) == "resource_not_found":
 		return nil, ErrNotFound
+	case res.StatusCode == http.StatusNotFound:
+		return nil, errors.New("clerk: get user: HTTP 404 without Clerk's resource_not_found code")
 	case res.StatusCode != http.StatusOK:
 		return nil, fmt.Errorf("clerk: get user: HTTP %d", res.StatusCode) // never the body
 	}
@@ -93,6 +97,19 @@ func (c *Client) GetUser(ctx context.Context, id string) (*User, error) {
 		return nil, fmt.Errorf("clerk: get user: %w", err)
 	}
 	return &u, nil
+}
+
+// clerkCode is the first error code of a Clerk error body ("" when none).
+func clerkCode(body []byte) string {
+	var e struct {
+		Errors []struct {
+			Code string `json:"code"`
+		} `json:"errors"`
+	}
+	if json.Unmarshal(body, &e) != nil || len(e.Errors) == 0 {
+		return ""
+	}
+	return e.Errors[0].Code
 }
 
 // PrimaryEmail is the primary address by its pointer, else the first one

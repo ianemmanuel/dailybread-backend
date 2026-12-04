@@ -7,6 +7,7 @@
 --   MerchantUser:    externalAuthId, email, isDeleted, clerkUpdatedAt (+ updatedAt)
 --   ConsumerAccount: externalAuthId, email, fullName + phone (INSERT only),
 --                    status (only to DELETED), deletedAt, clerkUpdatedAt (+ updatedAt)
+--   AuditLog:        INSERT only, system entries (adminUserId NULL)
 -- TestGoWritesOnlyItsColumns parses this file and fails on any other column.
 
 -- name: InsertWebhookEvent :execrows
@@ -99,3 +100,11 @@ WHERE "externalAuthId" = $1 AND "status" <> 'DELETED';
 
 -- name: LiveConsumerAccountByEmail :one
 SELECT "id", "externalAuthId" FROM "ConsumerAccount" WHERE "email" = $1 AND "status" <> 'DELETED';
+
+-- ─── AuditLog ───────────────────────────────────────────────────────────────
+
+-- name: InsertSystemAuditLog :exec
+-- Append-only system entry (no admin acted): an orphaned principal's email
+-- released (Go ADR-0002 §5, 8E as built). Express writes the admin entries.
+INSERT INTO "AuditLog" ("action", "entityType", "entityId", "changes", "metadata")
+VALUES ($1, $2, $3, $4, $5);
