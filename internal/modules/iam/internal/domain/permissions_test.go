@@ -1,4 +1,4 @@
-package iam
+package domain
 
 import (
 	"reflect"
@@ -27,7 +27,7 @@ func admin(change func(*AdminRecord)) AdminRecord {
 	return a
 }
 
-func keys(a AdminRecord) []PermissionKey { return effectivePermissions(a).Keys() }
+func keys(a AdminRecord) []PermissionKey { return EffectivePermissions(a).Keys() }
 
 func TestEffectivePermissions(t *testing.T) {
 	for _, c := range []struct {
@@ -75,7 +75,7 @@ func TestEffectivePermissions(t *testing.T) {
 }
 
 func TestPermissionSet(t *testing.T) {
-	p := effectivePermissions(admin(nil))
+	p := EffectivePermissions(admin(nil))
 	if !p.Has(mealsMod) || p.Has("x:y:z") || !p.HasAny("x:y:z", mealsRead) || p.HasAny() {
 		t.Fatalf("set %v", p.Keys())
 	}

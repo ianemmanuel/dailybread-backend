@@ -1,4 +1,4 @@
-package geography
+package geo
 
 import (
 	"testing"

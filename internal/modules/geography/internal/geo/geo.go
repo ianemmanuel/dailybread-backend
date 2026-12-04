@@ -1,4 +1,7 @@
-package geography
+// Package geo is Geography's model and the pure point/zone rules of
+// @repo/geo: cities and zones with their geometry, point resolution, and
+// JavaScript's localeCompare for the orders Express produces.
+package geo
 
 import (
 	"encoding/json"
@@ -256,4 +259,71 @@ func sign(d int) int {
 		return 1
 	}
 	return 0
+}
+
+// City is an operating city with what point resolution needs.
+type City struct {
+	ID, Name, Slug, CountryID, Timezone, Status string
+	Centroid                                    *Point // map fly-to only, never a location
+	Boundary                                    *Boundary
+	BoundingBox                                 *BoundingBox
+	Zones                                       []Zone // ACTIVE zones, in the order loaded
+}
+
+// Zone is an ACTIVE zone: Name is operational vocabulary, PublicName the only
+// name a customer sees.
+type Zone struct {
+	ID, Name, PublicName, Level, OperationalStatus, Status string
+
+	boundary    *Boundary
+	boundaryErr error
+}
+
+func zoneBoundary(raw []byte) (*Boundary, error) {
+	var head struct {
+		Type        string          `json:"type"`
+		Coordinates json.RawMessage `json:"coordinates"`
+	}
+	if err := json.Unmarshal(raw, &head); err != nil {
+		return nil, err
+	}
+	if head.Type != "Polygon" {
+		head.Type = "MultiPolygon"
+	}
+	return boundaryOf(head.Type, head.Coordinates)
+}
+
+// NewCity builds a City from its stored columns: boundary and boundingBox are
+// the raw JSON, normalised as Express normalises them (anything that is not a
+// Polygon/MultiPolygon, or a box without four numbers, reads as unset).
+func NewCity(id, name, slug, countryID, status string, boundary, boundingBox []byte) City {
+	return City{ID: id, Name: name, Slug: slug, CountryID: countryID, Status: status,
+		Boundary: parseBoundary(boundary), BoundingBox: parseBox(boundingBox)}
+}
+
+// NewZone builds a Zone from its stored columns (boundaries is the raw JSON).
+func NewZone(id, name, publicName, level, operationalStatus, status string, boundaries []byte) Zone {
+	z := Zone{ID: id, Name: name, PublicName: publicName, Level: level, OperationalStatus: operationalStatus, Status: status}
+	z.boundary, z.boundaryErr = zoneBoundary(boundaries)
+	return z
+}
+
+// FindCityForPoint is findCityForPoint: the first city (in loaded order) whose
+// bounding box and boundary hold the point. A city with no boundary never
+// matches: without geometry there is no claim it could make.
+func FindCityForPoint(cities []City, p Point) *City {
+	for i := range cities {
+		c := &cities[i]
+		if c.Boundary == nil {
+			continue
+		}
+		if b := c.BoundingBox; b != nil &&
+			(p.Latitude < b.South || p.Latitude > b.North || p.Longitude < b.West || p.Longitude > b.East) {
+			continue
+		}
+		if c.Boundary.Contains(p) {
+			return c
+		}
+	}
+	return nil
 }
