@@ -424,3 +424,16 @@ SUSPENDED merchants pass the non-banned gate. What a suspended merchant may stil
 - **Every ERP action button against its backend gate.** I traced the components named in §F; the admin manifest test makes an ungated admin route impossible, which bounds the risk.
 - **Which writes a SUSPENDED merchant may still make** in the outlet and payout services. They sit behind the non-banned gate, and the decision is inside each service. Audit this when those services are ported.
 - **Clerk dashboard settings** (MFA, restricted mode, session lifetime, allowed origins) aren't visible from the repository.
+
+---
+
+## 6. Follow-ups after review (2026-12-04)
+
+- **S-1 is resolved by policy, not by the Express fix.** Branch `fix/admin-customer-scope` (scoping by `ConsumerAccount.countryId` and markets) was closed without merging. The policy for the customer-admin port, recorded in Go ADR-0002 §2.7:
+  - Customer identity is **global**; IAM holds no geographic attribute for a customer. Country belongs to orders and deliveries, so future cross-country ordering needs no IAM change.
+  - An admin **views** a customer when the customer has a connection in the admin's scope (a market or address; later orders), or through an **audited exact-match lookup** by email or phone.
+  - Account-level **suspend and reinstate need GLOBAL scope.**
+  - A suspension **revokes the customer's Clerk sessions.**
+  - Until the port, Express's admin customer routes are unchanged (unscoped), as its rulebook records.
+- **S-4:** fixed in Express (admin `user.created` requires a Clerk-verified email); the admin webhook moves to Go with 8F.
+- **Table naming:** quoted PascalCase tables and camelCase columns are permanent for all tables (ADR-0002 §3.6).
