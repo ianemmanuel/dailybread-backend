@@ -78,7 +78,7 @@ Moving a route to Go = build and verify it here, then add its path or prefix to 
    - `pnpm check-types` must stay 5/5.
    - **Never `prisma db pull`**: it deletes the schema's comments and emits an invalid schema (recon 02 §5).
    - `db:check` ignores partial indexes and CHECKs; those are checked here, by name.
-5. **Physical names are frozen at parity** until the snake_case decision: quoted PascalCase tables, camelCase columns, `TEXT` ids, `TIMESTAMP(3)`, Postgres enum types with today's value order (order changes `ORDER BY`). Constraint and index names are a contract too: Express's `errors/prismaUnique.ts` matches `<Table>_<column>_key`.
+5. **Physical names are permanent** (Go ADR-0002 §3.6; there is no snake_case migration): quoted PascalCase tables, camelCase columns, `TEXT` ids, `TIMESTAMP(3)`, Postgres enum types with today's value order (order changes `ORDER BY`). Constraint and index names are a contract too: Express's `errors/prismaUnique.ts` matches `<Table>_<column>_key`.
 6. **Hand-written objects** (the CHECK and five partial unique indexes in ADR-0006 §6) must stay in `db/schema/` by name.
 7. **`id` and `updatedAt` have database defaults** (`(gen_random_uuid())::text`, `CURRENT_TIMESTAMP`; migration `20261203163000`). Prisma relies on the id default. A default never bumps `updatedAt` on UPDATE, so **every UPDATE sets `"updatedAt"`** explicitly, and a new table with these columns gets the same defaults.
 8. **Free Atlas only.** No triggers, functions, views, extensions, sequences or domains in `db/schema/`; those need Atlas Pro.
