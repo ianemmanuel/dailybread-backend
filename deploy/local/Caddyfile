@@ -22,6 +22,8 @@
 
 	@go {
 		path /health /ready
+		# 8D: the three sessions (byte-equal per `task session-diff`, 27 cases)
+		path /api/admin/v1/auth/session /api/merchant/v1/auth/session /api/customer/v1/auth/session
 	}
 	handle @go {
 		reverse_proxy {$GO_UPSTREAM}

@@ -1,25 +1,27 @@
-// Command sessiondiff is the Express ↔ Go diff harness for the session
-// endpoints (Go ADR-0002 §3.1, slice 8D). It runs in SHADOW mode, so it needs
-// real Clerk tokens and nothing else: it sits between the local gateway and
-// the Express backend, passes every request through unchanged, and for each
-// GET /api/{admin,merchant,customer}/v1/auth/session that carries a bearer
-// token it replays the same request, same token, to the Go backend and
-// compares the two responses byte for byte. The apps only ever see Express's
-// answer.
+// Command sessiondiff is the Express ↔ Go diff harness (Go ADR-0002 §3.1,
+// first used for slice 8D's session endpoints). It proves a route move is
+// byte-equal before the gateway switches it. Run it with `task session-diff`.
 //
-//	go run ./cmd/sessiondiff -out <dir outside the repo>
-//	EXPRESS_UPSTREAM=host.docker.internal:8009 docker compose up -d --no-deps gateway
-//	… sign in to each app and open pages that load the session …
-//	docker compose up -d --no-deps gateway   # back to Express
+//	sessiondiff run     -out DIR   fixture mode: create a principal per case in
+//	                               the development Clerk instances and the dev
+//	                               database, compare Express and Go with each
+//	                               one's real token, then delete everything
+//	sessiondiff cleanup -manifest FILE   finish the cleanup of a run that died
+//	sessiondiff shadow  -out DIR   shadow mode: proxy between the gateway and
+//	                               Express, replaying each session request to
+//	                               Go (set EXPRESS_UPSTREAM=host.docker.internal:8009)
 //
-// One line per compared request goes to stdout: realm, the lifecycle state or
-// scope tier the body reports, and MATCH or DIFF. It never prints a token or a
-// body. On a DIFF both bodies are written to -out (they hold personal data,
-// so -out must be outside the repository and is never committed).
+// Safety: it refuses any Clerk key but sk_test_, any issuer but
+// *.clerk.accounts.dev, any DATABASE_URL but localhost, creates only
+// +clerk_test users, writes only the tables in fixtureTables, and records
+// every user and row in a manifest before going on. It never prints a token,
+// a key or a body; a DIFF names paths and kinds, and both bodies are written
+// to -out (keep -out outside the repository).
 package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -32,7 +34,9 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -45,27 +49,132 @@ var sessionPaths = map[string]string{
 }
 
 func main() {
-	listen := flag.String("listen", ":8009", "address to listen on")
-	express := flag.String("express", "http://127.0.0.1:8000", "Express backend")
-	goURL := flag.String("go", "http://127.0.0.1:8001", "Go backend")
-	out := flag.String("out", "", "directory for the bodies of a DIFF (required; outside the repository)")
-	flag.Parse()
+	log.SetFlags(log.Ltime)
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: sessiondiff run|cleanup|shadow [flags]")
+		os.Exit(2)
+	}
+	var err error
+	switch os.Args[1] {
+	case "run":
+		err = cmdRun(os.Args[2:])
+	case "cleanup":
+		err = cmdCleanup(os.Args[2:])
+	case "shadow":
+		err = cmdShadow(os.Args[2:])
+	default:
+		err = fmt.Errorf("unknown command %q", os.Args[1])
+	}
+	if err != nil {
+		log.Printf("sessiondiff: %v", err)
+		os.Exit(1)
+	}
+}
+
+func cmdRun(args []string) error {
+	fs := flag.NewFlagSet("run", flag.ExitOnError)
+	out := fs.String("out", "", "directory for the manifest and DIFF bodies (outside the repository)")
+	envFile := fs.String("express-env", "../DailyBread/apps/backend/.env", "the Express backend's .env (development Clerk keys)")
+	express := fs.String("express", "http://127.0.0.1:8000", "Express backend")
+	goURL := fs.String("go", "http://127.0.0.1:8001", "Go backend")
+	_ = fs.Parse(args)
 	if *out == "" {
-		log.Fatal("sessiondiff: -out is required")
+		return fmt.Errorf("-out is required")
 	}
 	if err := os.MkdirAll(*out, 0o700); err != nil {
-		log.Fatal(err)
+		return err
+	}
+	clerk, err := loadClerk(*envFile)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	db, err := openDevDB(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	for _, u := range []string{*express, *goURL} {
+		res, err := http.Get(u + "/health")
+		if err != nil {
+			return fmt.Errorf("%s is not up: %w", u, err)
+		}
+		_ = res.Body.Close()
+	}
+
+	marker := "sd" + strconv.FormatInt(time.Now().Unix(), 36)
+	m := &manifest{path: filepath.Join(*out, "manifest-"+marker+".json"), Marker: marker, Started: time.Now().UTC()}
+	if err := m.save(); err != nil {
+		return err
+	}
+	log.Printf("manifest: %s", m.path)
+	r := &runner{ctx: ctx, fx: &fixtures{db: db, m: m}, clerk: clerk, marker: marker,
+		express: strings.TrimSuffix(*express, "/"), goURL: strings.TrimSuffix(*goURL, "/"), out: *out,
+		logf: log.Printf, http: &http.Client{Timeout: 20 * time.Second}}
+
+	ok, runErr := runFixtures(ctx, r)
+	if runErr != nil {
+		log.Printf("run stopped: %v", runErr)
+	}
+	// Always clean up, on a context that an interrupt does not cancel.
+	cleanErr := cleanup(context.Background(), db, clerk, m, log.Printf)
+	switch {
+	case cleanErr != nil:
+		return cleanErr
+	case runErr != nil:
+		return runErr
+	case !ok:
+		return fmt.Errorf("not every case is byte-equal")
+	}
+	log.Printf("every case byte-equal (%d cases)", len(r.cases))
+	return nil
+}
+
+func cmdCleanup(args []string) error {
+	fs := flag.NewFlagSet("cleanup", flag.ExitOnError)
+	path := fs.String("manifest", "", "the manifest of the run to clean up")
+	envFile := fs.String("express-env", "../DailyBread/apps/backend/.env", "the Express backend's .env (development Clerk keys)")
+	_ = fs.Parse(args)
+	m, err := loadManifest(*path)
+	if err != nil {
+		return err
+	}
+	clerk, err := loadClerk(*envFile)
+	if err != nil {
+		return err
+	}
+	db, err := openDevDB(context.Background())
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	return cleanup(context.Background(), db, clerk, m, log.Printf)
+}
+
+func cmdShadow(args []string) error {
+	fs := flag.NewFlagSet("shadow", flag.ExitOnError)
+	listen := fs.String("listen", ":8009", "address to listen on")
+	express := fs.String("express", "http://127.0.0.1:8000", "Express backend")
+	goURL := fs.String("go", "http://127.0.0.1:8001", "Go backend")
+	out := fs.String("out", "", "directory for the bodies of a DIFF (required; outside the repository)")
+	_ = fs.Parse(args)
+	if *out == "" {
+		return fmt.Errorf("-out is required")
+	}
+	if err := os.MkdirAll(*out, 0o700); err != nil {
+		return err
 	}
 	target, err := url.Parse(*express)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	h := &harness{goURL: strings.TrimSuffix(*goURL, "/"), out: *out, client: &http.Client{Timeout: 15 * time.Second}}
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	proxy.ModifyResponse = h.compare
-	log.Printf("sessiondiff: %s → %s (shadow %s)", *listen, *express, *goURL)
+	log.Printf("sessiondiff shadow: %s → %s (shadow %s)", *listen, *express, *goURL)
 	srv := &http.Server{Addr: *listen, Handler: proxy, ReadHeaderTimeout: 10 * time.Second}
-	log.Fatal(srv.ListenAndServe())
+	return srv.ListenAndServe()
 }
 
 type harness struct {
@@ -108,10 +217,7 @@ func (h *harness) compare(res *http.Response) error {
 	case res.StatusCode != goRes.StatusCode:
 		verdict = fmt.Sprintf("DIFF status express=%d go=%d", res.StatusCode, goRes.StatusCode)
 	case !bytes.Equal(expressBody, goBody):
-		verdict = "DIFF body"
-		if canonical(expressBody) == canonical(goBody) {
-			verdict = "DIFF key order only"
-		}
+		verdict = "DIFF " + strings.Join(jsonDiff(expressBody, goBody), "; ")
 	}
 	if verdict != "MATCH" {
 		h.mu.Lock()
@@ -150,29 +256,31 @@ func describe(realm string, body []byte) string {
 		return "state=" + s
 	case "admin":
 		scope, _ := b.Data["scope"].(map[string]any)
-		dots := 0
-		for _, k := range []string{"hasOpenComplianceIssues", "hasOpenAppealIssues", "hasFlaggedProfiles", "hasFlaggedMeals"} {
-			if _, ok := b.Data[k]; ok {
-				dots++
+		dots := ""
+		for i, k := range []string{"hasOpenComplianceIssues", "hasOpenAppealIssues", "hasFlaggedProfiles", "hasFlaggedMeals"} {
+			switch b.Data[k] {
+			case true:
+				dots += strings.ToUpper("capm"[i : i+1])
+			case false:
+				dots += "capm"[i : i+1]
+			default:
+				dots += "-"
 			}
 		}
-		return fmt.Sprintf("tier=%v valid=%v dots=%d", scope["tier"], scope["valid"], dots)
+		perms, _ := b.Data["permissions"].([]any)
+		return fmt.Sprintf("tier=%v valid=%v perms=%d dots=%s", scope["tier"], scope["valid"], len(perms), dots)
 	case "customer":
 		a, _ := b.Data["addresses"].([]any)
 		m, _ := b.Data["markets"].([]any)
-		return fmt.Sprintf("addresses=%d markets=%d", len(a), len(m))
+		var st []string
+		for _, x := range a {
+			if sv, ok := x.(map[string]any)["serviceability"].(map[string]any); ok {
+				st = append(st, fmt.Sprint(sv["status"]))
+			}
+		}
+		return fmt.Sprintf("addresses=%d markets=%d %s", len(a), len(m), strings.Join(st, ","))
 	}
 	return ""
-}
-
-// canonical re-encodes JSON with sorted keys, to tell key order from content.
-func canonical(b []byte) string {
-	var v any
-	if json.Unmarshal(b, &v) != nil {
-		return string(b)
-	}
-	out, _ := json.Marshal(v)
-	return string(out)
 }
 
 // subHash identifies a principal across lines without printing anything that

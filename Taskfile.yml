@@ -39,6 +39,12 @@ tasks:
       - task: test
       - task: lint
 
+  session-diff:
+    desc: "Express <-> Go diff of the session endpoints with real development-Clerk users and fixtures, all deleted after (needs Express on :8000 and `task run` on :8001). OUT=dir (default: the OS temp dir)"
+    vars:
+      OUT: '{{.OUT | default (print (env "TEMP" | default "/tmp") "/sessiondiff")}}'
+    cmds: ['go run ./cmd/sessiondiff run -out "{{.OUT}}" {{.CLI_ARGS}}']
+
   sqlc:
     desc: Generate each module's store/sqlc package (fails with "no packages" until a module adds queries)
     cmds: [sqlc generate]
