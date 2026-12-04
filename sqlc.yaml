@@ -1,22 +1,27 @@
-# sqlc: one Go package per module (Go ADR-0001 rule 6). No module has queries yet.
+# sqlc: one Go package per module (Go ADR-0001 rule 8). `task sqlc`.
 #
-# For each module, add an entry like this (iam shown):
-#
-#   - engine: postgresql
-#     # The APPLIED history, not db/schema: generated code matches what
-#     # `atlas migrate apply` built. Atlas's timestamp prefixes sort correctly.
-#     schema: db/migrations
-#     queries: internal/modules/iam/internal/store/queries
-#     gen:
-#       go:
-#         package: sqlc
-#         out: internal/modules/iam/internal/store/sqlc
-#         sql_package: pgx/v5
-#         # Only the tables/enums this module's queries use; without it every
-#         # package gets all 79 table structs and 56 enums.
-#         omit_unused_structs: true
-#
-# Enums and their arrays are registered on every connection by
-# internal/platform/database, so generated enum slices encode without setup.
+# Each module's entry reads the APPLIED history (db/migrations), not
+# db/schema, so generated code matches what `atlas migrate apply` built, and
+# keeps omit_unused_structs so a package gets only the tables and enums its
+# queries use. Enums and their arrays are registered on every connection by
+# internal/platform/database, so generated enum values encode without setup.
 version: "2"
-sql: []
+sql:
+  - engine: postgresql
+    schema: db/migrations
+    queries: internal/modules/iam/internal/store/queries
+    gen:
+      go:
+        package: sqlc
+        out: internal/modules/iam/internal/store/sqlc
+        sql_package: pgx/v5
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/migrations
+    queries: internal/modules/merchant/internal/store/queries
+    gen:
+      go:
+        package: sqlc
+        out: internal/modules/merchant/internal/store/sqlc
+        sql_package: pgx/v5
+        omit_unused_structs: true

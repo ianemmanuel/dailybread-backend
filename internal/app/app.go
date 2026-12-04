@@ -64,8 +64,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 
 	deps := Deps{Config: cfg, Log: log, DB: pool}
 	hc := health.New(pool)
-	router := buildRouter(hc, authenticators(deps), enabledModules(deps))
-	log.Info("✓ Routes mounted", slog.Int("routes", len(router.Routes())), slog.Int("modules", len(enabledModules(deps))))
+	mods := newModules(deps)
+	router := buildRouter(hc, mods.authenticators(), mods.enabled())
+	log.Info("✓ Routes mounted", slog.Int("routes", len(router.Routes())), slog.Int("modules", len(mods.enabled())))
 	return &App{deps: deps, health: hc, router: router}, nil
 }
 

@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -72,6 +73,7 @@ func (rt *Router) Group(a auth.Audience, authn auth.Authenticator, prefixes ...s
 		panic(fmt.Sprintf("httpx: group %q needs an Authenticator and at least one prefix", a))
 	}
 	g := &Group{rt: rt, audience: a, authn: authn, prefixes: prefixes}
+	g.resolver, _ = authn.(auth.Resolver)
 	rt.groups[a] = g
 	return g
 }
@@ -91,6 +93,7 @@ type Group struct {
 	rt       *Router
 	audience auth.Audience
 	authn    auth.Authenticator
+	resolver auth.Resolver // authn, when it also loads the account (IAM)
 	prefixes []string
 }
 
@@ -121,30 +124,61 @@ func (g *Group) Handle(pattern string, policy auth.Policy, h HandlerFunc) {
 	g.rt.mux.Handle(pattern, g.wrap(policy, h))
 }
 
-// wrap identifies the caller (never refusing), then applies the policy.
+// wrap identifies the caller, resolves its account, then applies the policy:
+//
+//  1. Authenticate (never refuses). No credentials, or credentials that do
+//     not verify, leave the caller anonymous.
+//  2. Resolve, when the Authenticator is also a Resolver. On a route that
+//     requires an identity its error is the response (403 ACCOUNT_SUSPENDED…);
+//     on a Public route the caller just stays anonymous.
+//  3. Policy: an anonymous caller on a non-public route gets 401
+//     MISSING_TOKEN, or the Authenticator's own *Error (401 MFA_REQUIRED), or
+//     401 INVALID_TOKEN.
+//  4. The policy's Gate (an admin permission), then the handler.
 func (g *Group) wrap(policy auth.Policy, h HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		missing := true // no usable credentials (or no Authenticator at all)
+		var authnErr error
 		if g.authn != nil {
 			p, err := g.authn.Authenticate(r)
 			missing = errors.Is(err, auth.ErrNoCredentials)
 			switch {
 			case err == nil && p.Audience == g.audience && p.ExternalAuthID != "":
-				r = r.WithContext(auth.WithPrincipal(r.Context(), p))
+				ctx, rerr := g.resolve(r.Context(), p)
+				if rerr == nil {
+					r = r.WithContext(auth.WithPrincipal(ctx, p))
+					break
+				}
+				if !policy.AllowsAnonymous() {
+					WriteError(w, r, rerr)
+					return
+				}
+				logger.FromContext(r.Context()).Debug("account did not resolve; continuing anonymously", slog.Any("err", rerr))
 			case err == nil:
 				logger.FromContext(r.Context()).Error("authenticator returned a principal for another audience",
 					slog.String("group", string(g.audience)), slog.String("principal", string(p.Audience)))
 			case !missing:
+				authnErr = err
 				logger.FromContext(r.Context()).Debug("credentials did not verify", slog.Any("err", err))
 			}
 		}
 		if !policy.AllowsAnonymous() {
 			if _, ok := auth.PrincipalFrom(r.Context()); !ok {
-				if missing {
+				var apiErr *Error
+				switch {
+				case missing:
 					WriteError(w, r, ErrMissingToken)
-				} else {
+				case errors.As(authnErr, &apiErr):
+					WriteError(w, r, apiErr)
+				default:
 					WriteError(w, r, ErrUnauthorized)
 				}
+				return
+			}
+		}
+		if gate := policy.Gate(); gate != nil {
+			if err := gate(r); err != nil {
+				WriteError(w, r, err)
 				return
 			}
 		}
@@ -152,6 +186,13 @@ func (g *Group) wrap(policy auth.Policy, h HandlerFunc) http.Handler {
 			WriteError(w, r, err)
 		}
 	})
+}
+
+func (g *Group) resolve(ctx context.Context, p auth.Principal) (context.Context, error) {
+	if g.resolver == nil {
+		return ctx, nil
+	}
+	return g.resolver.Resolve(ctx, p)
 }
 
 // Handler returns the router wrapped in the global middleware
