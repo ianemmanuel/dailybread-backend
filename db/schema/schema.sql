@@ -498,12 +498,16 @@ CREATE TABLE "ConsumerAccount" (
   "suspendedAt" timestamp(3) NULL,
   "suspensionReason" text NULL,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "clerkUpdatedAt" timestamp(3) NULL,
   PRIMARY KEY ("id")
 );
 -- Create index "ConsumerAccount_email_idx" to table: "ConsumerAccount"
 CREATE INDEX "ConsumerAccount_email_idx" ON "ConsumerAccount" ("email");
--- Create index "ConsumerAccount_email_key" to table: "ConsumerAccount"
-CREATE UNIQUE INDEX "ConsumerAccount_email_key" ON "ConsumerAccount" ("email");
+-- Create index "ConsumerAccount_email_active_key" to table: "ConsumerAccount"
+-- Hand-written (ADR-0006 §6): email is unique among live accounts only, so a
+-- new Clerk identity with a deleted account's email gets a new account (Go
+-- ADR-0002 §2.9). Named <Table>_<column>_… for Express's prismaUnique.ts.
+CREATE UNIQUE INDEX "ConsumerAccount_email_active_key" ON "ConsumerAccount" ("email") WHERE ("status" <> 'DELETED'::"ConsumerStatus");
 -- Create index "ConsumerAccount_externalAuthId_idx" to table: "ConsumerAccount"
 CREATE INDEX "ConsumerAccount_externalAuthId_idx" ON "ConsumerAccount" ("externalAuthId");
 -- Create index "ConsumerAccount_externalAuthId_key" to table: "ConsumerAccount"
@@ -883,12 +887,15 @@ CREATE TABLE "MerchantUser" (
   "banReason" text NULL,
   "bannedAt" timestamp(3) NULL,
   "isBanned" boolean NOT NULL DEFAULT false,
+  "clerkUpdatedAt" timestamp(3) NULL,
   PRIMARY KEY ("id")
 );
 -- Create index "MerchantUser_email_idx" to table: "MerchantUser"
 CREATE INDEX "MerchantUser_email_idx" ON "MerchantUser" ("email");
--- Create index "MerchantUser_email_key" to table: "MerchantUser"
-CREATE UNIQUE INDEX "MerchantUser_email_key" ON "MerchantUser" ("email");
+-- Create index "MerchantUser_email_active_key" to table: "MerchantUser"
+-- Hand-written (ADR-0006 §6): email is unique among non-deleted merchant
+-- users only (Go ADR-0002 §2.9; fixes the re-sign-up lockout, S-5).
+CREATE UNIQUE INDEX "MerchantUser_email_active_key" ON "MerchantUser" ("email") WHERE (NOT "isDeleted");
 -- Create index "MerchantUser_externalAuthId_idx" to table: "MerchantUser"
 CREATE INDEX "MerchantUser_externalAuthId_idx" ON "MerchantUser" ("externalAuthId");
 -- Create index "MerchantUser_externalAuthId_key" to table: "MerchantUser"
@@ -2141,3 +2148,30 @@ CREATE UNIQUE INDEX "ServiceArea_cityId_name_key" ON "ServiceArea" ("cityId", "n
 CREATE INDEX "ServiceArea_mode_idx" ON "ServiceArea" ("mode");
 -- Create index "ServiceArea_status_idx" to table: "ServiceArea"
 CREATE INDEX "ServiceArea_status_idx" ON "ServiceArea" ("status");
+
+-- Clerk webhook inbox (Go ADR-0002 §2.10). One row per verified delivery,
+-- keyed by its svix-id: a redelivery is recognised and ignored. Written only
+-- by the Go backend's IAM module.
+-- Create enum type "ClerkWebhookStatus"
+CREATE TYPE "ClerkWebhookStatus" AS ENUM ('received', 'processed', 'failed');
+-- Create "ClerkWebhookEvent" table
+CREATE TABLE "ClerkWebhookEvent" (
+  "svixId" text NOT NULL,
+  "realm" text NOT NULL,
+  "type" text NOT NULL,
+  "clerkUserId" text NULL,
+  "eventAt" timestamp(3) NULL,
+  "payload" jsonb NOT NULL,
+  "status" "ClerkWebhookStatus" NOT NULL DEFAULT 'received',
+  "attempts" integer NOT NULL DEFAULT 0,
+  "lastError" text NULL,
+  "receivedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "processedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("svixId")
+);
+-- Create index "ClerkWebhookEvent_realm_receivedAt_idx" to table: "ClerkWebhookEvent"
+CREATE INDEX "ClerkWebhookEvent_realm_receivedAt_idx" ON "ClerkWebhookEvent" ("realm", "receivedAt");
+-- Create index "ClerkWebhookEvent_clerkUserId_type_idx" to table: "ClerkWebhookEvent"
+CREATE INDEX "ClerkWebhookEvent_clerkUserId_type_idx" ON "ClerkWebhookEvent" ("clerkUserId", "type");
