@@ -26,6 +26,11 @@ type tcase struct {
 	rowID   string // the principal row (AdminUser / MerchantUser / ConsumerAccount)
 	// after the cache wait, just before comparing: what webhooks must not see
 	late func(ctx context.Context) error
+	// provisions: Go provisions this principal on the first request (8E,
+	// ADR-0002 §2.8) where Express answers "not provisioned". The case passes
+	// when Express refuses first, Go then answers 200, and Express, asked
+	// again, returns Go's bytes from the row Go created.
+	provisions bool
 }
 
 type runner struct {
@@ -379,7 +384,7 @@ func (r *runner) merchants() error {
 		}
 		c.rowID = mu
 		if s.name == "merchant-unprovisioned" {
-			c.late = r.deprovision("MerchantUser", c)
+			c.late, c.provisions = r.deprovision("MerchantUser", c), true
 			continue
 		}
 		if s.build != nil {
@@ -435,7 +440,7 @@ func (r *runner) customers() error {
 				return err
 			}
 		case "customer-unprovisioned":
-			c.late = r.deprovision("ConsumerAccount", c)
+			c.late, c.provisions = r.deprovision("ConsumerAccount", c), true
 		case "customer-book":
 			if err := r.fx.update(r.ctx, "ConsumerAccount", id, `"fullName" = 'Book Keeper', "phone" = '+254700000001', "countryId" = $2`, r.country); err != nil {
 				return err
@@ -527,6 +532,9 @@ func (r *runner) compare(c *tcase) outcome {
 	}
 	o.size = len(eb)
 	o.what = describe(string(c.realm), eb)
+	if c.provisions {
+		return r.compareProvisioned(c, o, get, eb, gb)
+	}
 	if o.expStatus != o.goStatus {
 		o.diffs = append(o.diffs, fmt.Sprintf("status %d vs %d", o.expStatus, o.goStatus))
 	}
@@ -534,6 +542,45 @@ func (r *runner) compare(c *tcase) outcome {
 		o.diffs = append(o.diffs, jsonDiff(eb, gb)...)
 		base := filepath.Join(r.out, r.marker+"-"+c.name)
 		_ = os.WriteFile(base+".express.json", eb, 0o600)
+		_ = os.WriteFile(base+".go.json", gb, 0o600)
+	}
+	return o
+}
+
+// compareProvisioned checks a first-request provisioning case (see tcase).
+func (r *runner) compareProvisioned(c *tcase, o outcome, get func(string) (int, []byte, error), eb, gb []byte) outcome {
+	if o.expStatus != http.StatusUnauthorized && o.expStatus != http.StatusServiceUnavailable {
+		o.diffs = append(o.diffs, fmt.Sprintf("express answered %d, not unprovisioned", o.expStatus))
+	}
+	if o.goStatus != http.StatusOK {
+		o.diffs = append(o.diffs, fmt.Sprintf("go answered %d, did not provision", o.goStatus))
+		return o
+	}
+	// Record the row Go created, so the manifest lists it (the sweep would
+	// catch it anyway, by Clerk id).
+	table := map[realmName]string{realmMerchant: "MerchantUser", realmCustomer: "ConsumerAccount"}[c.realm]
+	var id string
+	if err := r.fx.db.QueryRow(r.ctx, fmt.Sprintf(`SELECT "id" FROM %q WHERE "externalAuthId" = $1`, table), c.clerkID).Scan(&id); err != nil {
+		o.err = fmt.Errorf("go answered 200 but no %s row: %w", table, err)
+		return o
+	}
+	if err := r.fx.m.addRow(table, id); err != nil {
+		o.err = err
+		return o
+	}
+	st, eb2, err := get(r.express)
+	if err != nil {
+		o.err = fmt.Errorf("express (again): %w", err)
+		return o
+	}
+	o.what = fmt.Sprintf("%s → go provisioned; express again: %s", o.what, describe(string(c.realm), eb2))
+	if st != http.StatusOK {
+		o.diffs = append(o.diffs, fmt.Sprintf("express again answered %d", st))
+	}
+	if string(eb2) != string(gb) {
+		o.diffs = append(o.diffs, jsonDiff(eb2, gb)...)
+		base := filepath.Join(r.out, r.marker+"-"+c.name)
+		_ = os.WriteFile(base+".express.json", eb2, 0o600)
 		_ = os.WriteFile(base+".go.json", gb, 0o600)
 	}
 	return o

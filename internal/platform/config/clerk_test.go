@@ -82,3 +82,38 @@ func TestBrowserRealmsAreRequiredInProduction(t *testing.T) {
 		t.Error("courier is not required yet")
 	}
 }
+
+func TestWebhookSecretsAreRequiredInProduction(t *testing.T) {
+	_, err := load(lookupFrom(map[string]string{"DATABASE_URL": dbURL, "APP_ENV": "production"}))
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	for _, want := range []string{
+		"CLERK_MERCHANT_WEBHOOK_SECRET: required in production", "CLERK_CUSTOMER_WEBHOOK_SECRET: required in production",
+		"CLERK_MERCHANT_SECRET_KEY: required in production", "CLERK_CUSTOMER_SECRET_KEY: required in production",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error does not mention %s:\n%v", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "CLERK_ADMIN_WEBHOOK_SECRET") {
+		t.Error("the admin webhook stays in Express until 8F")
+	}
+}
+
+func TestWebhookSecretFormatIsCheckedWithoutEchoingIt(t *testing.T) {
+	_, err := load(lookupFrom(map[string]string{
+		"DATABASE_URL": dbURL, "CLERK_CUSTOMER_WEBHOOK_SECRET": "not-a-secret-xyz", "CLERK_CUSTOMER_SECRET_KEY": "pk_test_abc",
+	}))
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	for _, want := range []string{"CLERK_CUSTOMER_WEBHOOK_SECRET: not a Svix", "CLERK_CUSTOMER_SECRET_KEY: not a Clerk secret key"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error does not mention %s:\n%v", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "not-a-secret-xyz") || strings.Contains(err.Error(), "pk_test_abc") {
+		t.Error("the error echoes a secret")
+	}
+}

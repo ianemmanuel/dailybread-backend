@@ -32,6 +32,11 @@ type ClerkRealm struct {
 // Enabled reports whether the realm is configured.
 func (r ClerkRealm) Enabled() bool { return r.Issuer != "" }
 
+// webhookRealms receive Clerk webhooks in the Go backend (slice 8E) and
+// provision principals from Clerk's Backend API: production refuses to start
+// without their signing secret and secret key (ADR-0002 §2.10).
+var webhookRealms = map[auth.Audience]bool{auth.Merchant: true, auth.Customer: true}
+
 // browserRealms must name their authorized parties: their tokens are minted
 // in a browser and always carry azp (ADR-0002 §2.3).
 var browserRealms = map[auth.Audience]bool{auth.Admin: true, auth.Merchant: true, auth.Customer: true}
@@ -59,6 +64,21 @@ func loadClerk(get func(key, def string) string, env Env) (map[auth.Audience]Cle
 				errs = append(errs, fmt.Errorf("%s: %q is not true or false", mfaKey, v))
 			}
 			r.RequireMFA = b
+		}
+
+		if r.WebhookSecret != "" && !strings.HasPrefix(r.WebhookSecret, "whsec_") {
+			errs = append(errs, fmt.Errorf("%sWEBHOOK_SECRET: not a Svix signing secret (whsec_…)", p)) // never the value
+		}
+		if r.SecretKey != "" && !strings.HasPrefix(r.SecretKey, "sk_") {
+			errs = append(errs, fmt.Errorf("%sSECRET_KEY: not a Clerk secret key (sk_…)", p))
+		}
+		if env == EnvProduction && webhookRealms[a] {
+			if r.WebhookSecret == "" {
+				errs = append(errs, fmt.Errorf("%sWEBHOOK_SECRET: required in production (the realm's Clerk webhook)", p))
+			}
+			if r.SecretKey == "" {
+				errs = append(errs, fmt.Errorf("%sSECRET_KEY: required in production (first-request provisioning)", p))
+			}
 		}
 
 		switch {

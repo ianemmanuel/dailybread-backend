@@ -31,6 +31,7 @@ func newModules(d Deps) modules {
 	// the owning modules answer it.
 	m.iam = iam.New(d.Config.Clerk, iam.Deps{
 		Directory: iam.NewPostgresDirectory(d.DB),
+		DB:        d.DB,
 		Tenants:   m.merchant,
 		Log:       d.Log,
 		Sessions: iam.SessionContributors{

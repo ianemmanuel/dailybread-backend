@@ -99,6 +99,49 @@ func (ns NullAdminUserStatus) Value() (driver.Value, error) {
 	return string(ns.AdminUserStatus), nil
 }
 
+type ClerkWebhookStatus string
+
+const (
+	ClerkWebhookStatusReceived  ClerkWebhookStatus = "received"
+	ClerkWebhookStatusProcessed ClerkWebhookStatus = "processed"
+	ClerkWebhookStatusFailed    ClerkWebhookStatus = "failed"
+)
+
+func (e *ClerkWebhookStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ClerkWebhookStatus(s)
+	case string:
+		*e = ClerkWebhookStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ClerkWebhookStatus: %T", src)
+	}
+	return nil
+}
+
+type NullClerkWebhookStatus struct {
+	ClerkWebhookStatus ClerkWebhookStatus
+	Valid              bool // Valid is true if ClerkWebhookStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullClerkWebhookStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.ClerkWebhookStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ClerkWebhookStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullClerkWebhookStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ClerkWebhookStatus), nil
+}
+
 type ConsumerStatus string
 
 const (

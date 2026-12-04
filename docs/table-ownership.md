@@ -5,15 +5,19 @@ read or change it only through the owner's root package (`internal/modules/<owne
 ADR-0004 adds the shared-database rule: one writer per table, so Go writes a
 table only after its capability is cut over from the Express backend.
 
-Today the Express backend writes all 79 tables; Go reads the ones below and
-writes none. Add a row when a module claims a table; change "Writer today" at
-its cutover.
+Go reads the tables below. Since slice 8E it writes its own
+`ClerkWebhookEvent` and, under the exception below, IAM's columns of
+`MerchantUser` and `ConsumerAccount` (from the 8E cutover, when the gateway
+routes the merchant and customer webhooks to Go). Express writes everything
+else. Add a row when a module claims a table; change "Writer today" at its
+cutover.
 
 | Table | Owning Go module | Writer today | Since |
 |---|---|---|---|
 | `AdminUser`, `AdminRole`, `AdminPermission`, `AdminRolePermission`, `AdminUserPermission`, `AdminUserScope` | iam | Express | 8C (read) |
 | `MerchantUser` | iam (principal; see the exception below) | Express | 8C (read) |
 | `ConsumerAccount` | iam (principal; `fullName`, `phone`, `countryId` are Customer's, see below) | Express | 8C (read) |
+| `ClerkWebhookEvent` | iam (the webhook inbox) | Go only | 8E |
 | `MerchantAccount`, `MerchantApplication`, `MerchantProfile`, `Outlet`, `MerchantPayoutAccount`, `MerchantComplianceCase`, `MerchantAppeal` | merchant | Express | 8C/8D (read) |
 | `MenuItem` | meals | Express | 8D (read) |
 | `Country`, `City`, `Zone` | geography | Express | 8D (read) |
@@ -32,3 +36,12 @@ Express writes move.
 | `MerchantUser` | create; `externalAuthId`, `email`, `isDeleted`, `clerkUpdatedAt` | `isBanned`, `banReason`, `bannedAt`, `isActive` (ERP ban/unban) | Go's `user.deleted` sets `isDeleted`, never `isActive` |
 | `ConsumerAccount` | create (incl. initial `fullName`, `phone`); `externalAuthId`, `email`, `deletedAt`, `clerkUpdatedAt`; `status` **only** to `DELETED`, conditionally (`WHERE status <> 'DELETED'`) | `fullName`, `phone` (`PATCH /me`), `countryId`, `suspendedAt`, `suspensionReason`; `status` only between `ACTIVE` and `SUSPENDED`, conditionally on the status read | `status` is the one shared column. The conditional updates on both sides are the guard |
 | `AdminUser` | nothing until 8F | everything | The admin webhook moves with 8F, when Go becomes the only writer |
+
+**Enforced:** Go's only statements that write these tables are in
+`internal/modules/iam/internal/store/queries/webhooks.sql`.
+`TestGoWritesOnlyItsColumns` parses every IAM query file and fails on any
+column outside the "Go writes" lists, and `TestConsumerAccountSharedRules`
+fails if an UPDATE sets `fullName` or `phone`, or sets `status` to anything
+but `DELETED`, or deletes without `WHERE status <> 'DELETED'`. The Express
+side's conditional suspend and reinstate are in `admin.customer.service.ts`
+(DailyBread#56).

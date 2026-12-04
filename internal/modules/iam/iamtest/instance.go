@@ -1,5 +1,5 @@
 // Package iamtest is test support for IAM: an in-process Clerk instance (key,
-// JWKS endpoint, token minter). Imported only by tests (IAM's and the isolation
+// JWKS endpoint, token minter) and Svix-signed webhook deliveries. Imported only by tests (IAM's and the isolation
 // matrix in internal/app), so it never reaches the production binary.
 package iamtest
 
@@ -15,6 +15,8 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"time"
+
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/webhook"
 )
 
 // Instance is an in-process Clerk instance: an RSA key, a JWKS endpoint and a
@@ -87,3 +89,9 @@ func (ti *Instance) Claims(sub, azp string) map[string]any {
 
 // Token is Sign(Claims(sub, azp), nil).
 func (ti *Instance) Token(sub, azp string) string { return ti.Sign(ti.Claims(sub, azp), nil) }
+
+// SignWebhook returns the headers Svix sends for body, signed with a realm's
+// whsec_ secret: for tests and local tools that deliver Clerk webhooks.
+func SignWebhook(secret, svixID string, at time.Time, body []byte) (http.Header, error) {
+	return webhook.Sign(secret, svixID, at, body)
+}
