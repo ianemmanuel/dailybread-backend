@@ -1,4 +1,4 @@
-package iam
+package domain
 
 import "slices"
 
@@ -46,18 +46,18 @@ func (p PermissionSet) HasAny(keys ...PermissionKey) bool {
 // Keys returns the keys in grant order.
 func (p PermissionSet) Keys() []PermissionKey { return slices.Clone(p.keys) }
 
-const adminStatusActive = "active"
+const AdminStatusActive = "active"
 
-// effectivePermissions is THE definition of what an admin may do (Express
+// EffectivePermissions is THE definition of what an admin may do (Express
 // lib/permissions/effective.ts): active grants ∩ the role's CURRENT pool of
 // active keys, in grant order without duplicates — and nothing unless the
 // account is active with a valid scope. A grant outside the current pool is
 // not authority; pool membership is not a grant.
-func effectivePermissions(a AdminRecord) PermissionSet {
-	if a.Status != adminStatusActive {
+func EffectivePermissions(a AdminRecord) PermissionSet {
+	if a.Status != AdminStatusActive {
 		return PermissionSet{}
 	}
-	if _, invalid := resolveScope(a.RoleName, a.HasRole, a.Scopes); invalid != "" {
+	if _, invalid := ResolveScope(a.RoleName, a.HasRole, a.Scopes); invalid != "" {
 		return PermissionSet{}
 	}
 	pool := map[PermissionKey]bool{}

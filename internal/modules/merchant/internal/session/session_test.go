@@ -1,4 +1,4 @@
-package merchant
+package session
 
 import (
 	"encoding/json"

@@ -1,4 +1,4 @@
-package iam
+package store
 
 // Database tests against the dev database (built by `atlas migrate apply`,
 // seeded by `pnpm db:seed`). They skip when DATABASE_URL is unset; `task test`
@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/domain"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/database"
 )
 
@@ -94,32 +95,32 @@ func TestPostgresDirectoryAdmins(t *testing.T) {
 	mkAdmin("closed", "active", "CITY", countryID, closedCity)
 	mkAdmin("suspended", "suspended", "COUNTRY", countryID, nil)
 
-	dir := NewPostgresDirectory(tx)
+	dir := NewDirectory(tx)
 	for _, c := range []struct {
 		tag     string
-		scope   Scope
-		invalid ScopeInvalidReason
-		keys    []PermissionKey
+		scope   domain.Scope
+		invalid domain.ScopeInvalidReason
+		keys    []domain.PermissionKey
 	}{
-		{"global", GlobalScope, "", []PermissionKey{PermissionKey(inPool)}},
-		{"country", CountryScope(countryID), "", []PermissionKey{PermissionKey(inPool)}},
-		{"city", CityScope(activeCity, countryID), "", []PermissionKey{PermissionKey(inPool)}},
-		{"closed", NoScope, ScopeCityInactive, nil},
-		{"suspended", CountryScope(countryID), "", nil}, // a valid scope, but not active: no authority
+		{"global", domain.GlobalScope, "", []domain.PermissionKey{domain.PermissionKey(inPool)}},
+		{"country", domain.CountryScope(countryID), "", []domain.PermissionKey{domain.PermissionKey(inPool)}},
+		{"city", domain.CityScope(activeCity, countryID), "", []domain.PermissionKey{domain.PermissionKey(inPool)}},
+		{"closed", domain.NoScope, domain.ScopeCityInactive, nil},
+		{"suspended", domain.CountryScope(countryID), "", nil}, // a valid scope, but not active: no authority
 	} {
 		t.Run(c.tag, func(t *testing.T) {
 			rec, err := dir.Admin(ctx, "user_zz_iam_"+c.tag)
 			if err != nil || rec == nil {
 				t.Fatalf("load: %v %v", rec, err)
 			}
-			if !slices.ContainsFunc(rec.RolePool, func(p PermissionRow) bool { return string(p.Key) == inPool }) || len(rec.Grants) != 2 {
+			if !slices.ContainsFunc(rec.RolePool, func(p domain.PermissionRow) bool { return string(p.Key) == inPool }) || len(rec.Grants) != 2 {
 				t.Fatalf("pool/grants not loaded: %d pool, %d grants", len(rec.RolePool), len(rec.Grants))
 			}
-			scope, invalid := resolveScope(rec.RoleName, rec.HasRole, rec.Scopes)
+			scope, invalid := domain.ResolveScope(rec.RoleName, rec.HasRole, rec.Scopes)
 			if !reflect.DeepEqual(scope, c.scope) || invalid != c.invalid {
 				t.Fatalf("scope %+v (%q), want %+v (%q)", scope, invalid, c.scope, c.invalid)
 			}
-			if got := effectivePermissions(*rec).Keys(); !reflect.DeepEqual(got, c.keys) {
+			if got := domain.EffectivePermissions(*rec).Keys(); !reflect.DeepEqual(got, c.keys) {
 				t.Fatalf("effective %v, want %v (the out-of-pool grant %s must never count)", got, c.keys, outOfPool)
 			}
 		})
@@ -137,7 +138,7 @@ func TestPostgresDirectoryMerchantAndCustomer(t *testing.T) {
 		VALUES ('user_zz_iam_m','zz-iam-m@example.test',true,'fraud','2026-12-01 10:00:00')`)
 	exec(t, tx, `INSERT INTO "ConsumerAccount" ("externalAuthId","email","status","suspensionReason")
 		VALUES ('user_zz_iam_c','zz-iam-c@example.test','SUSPENDED','Chargebacks')`)
-	dir := NewPostgresDirectory(tx)
+	dir := NewDirectory(tx)
 
 	m, err := dir.MerchantUser(ctx, "user_zz_iam_m")
 	if err != nil || m == nil || !m.IsActive || !m.IsBanned || m.BanReason == nil || *m.BanReason != "fraud" ||
@@ -167,7 +168,7 @@ func TestEveryGoPermissionKeyIsSeeded(t *testing.T) {
 	if len(active) == 0 {
 		t.Skip("no permissions seeded: run pnpm db:seed in ../DailyBread")
 	}
-	for _, k := range GoPermissionKeys {
+	for _, k := range domain.GoPermissionKeys {
 		if !slices.Contains(active, string(k)) {
 			t.Errorf("%s is checked by Go but is not an active permission in the database (add it to permissions.data.ts)", k)
 		}

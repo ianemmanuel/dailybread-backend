@@ -1,4 +1,5 @@
-package iam
+// Package store is IAM's Postgres access (sqlc queries in store/queries).
+package store
 
 import (
 	"context"
@@ -7,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/domain"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/store/sqlc"
 )
 
@@ -15,11 +17,14 @@ import (
 // request.
 type pgDirectory struct{ q *sqlc.Queries }
 
-// NewPostgresDirectory returns the Directory over db (a pool, or a transaction
-// in tests).
-func NewPostgresDirectory(db sqlc.DBTX) Directory { return pgDirectory{q: sqlc.New(db)} }
+// DB is what the store reads through: a pool, a connection or a transaction.
+type DB = sqlc.DBTX
 
-func (d pgDirectory) Admin(ctx context.Context, extID string) (*AdminRecord, error) {
+// NewDirectory is the Postgres Directory: the Express backend's Prisma
+// statements, so rows come back in the order Express sees them.
+func NewDirectory(db DB) domain.Directory { return pgDirectory{q: sqlc.New(db)} }
+
+func (d pgDirectory) Admin(ctx context.Context, extID string) (*domain.AdminRecord, error) {
 	u, err := d.q.AdminByExternalAuthID(ctx, pgtype.Text{String: extID, Valid: true})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -27,9 +32,9 @@ func (d pgDirectory) Admin(ctx context.Context, extID string) (*AdminRecord, err
 	if err != nil {
 		return nil, err
 	}
-	rec := &AdminRecord{
+	rec := &domain.AdminRecord{
 		ID: u.ID, Email: u.Email, Status: string(u.Status),
-		Profile: AdminProfile{FirstName: u.FirstName, LastName: u.LastName, MiddleName: textPtr(u.MiddleName)},
+		Profile: domain.AdminProfile{FirstName: u.FirstName, LastName: u.LastName, MiddleName: textPtr(u.MiddleName)},
 	}
 	if u.RoleId.Valid {
 		role, err := d.q.AdminRoleByID(ctx, u.RoleId.String)
@@ -43,7 +48,7 @@ func (d pgDirectory) Admin(ctx context.Context, extID string) (*AdminRecord, err
 				return nil, err
 			}
 			for _, p := range pool {
-				rec.RolePool = append(rec.RolePool, PermissionRow{Key: PermissionKey(p.Key), IsActive: p.IsActive})
+				rec.RolePool = append(rec.RolePool, domain.PermissionRow{Key: domain.PermissionKey(p.Key), IsActive: p.IsActive})
 			}
 		}
 	}
@@ -63,9 +68,9 @@ func (d pgDirectory) Admin(ctx context.Context, extID string) (*AdminRecord, err
 		if err != nil {
 			return nil, err
 		}
-		byID := make(map[string]PermissionRow, len(defs))
+		byID := make(map[string]domain.PermissionRow, len(defs))
 		for _, p := range defs {
-			byID[p.ID] = PermissionRow{Key: PermissionKey(p.Key), IsActive: p.IsActive}
+			byID[p.ID] = domain.PermissionRow{Key: domain.PermissionKey(p.Key), IsActive: p.IsActive}
 		}
 		for _, g := range grants {
 			if p, ok := byID[g.PermissionId]; ok {
@@ -95,7 +100,7 @@ func (d pgDirectory) Admin(ctx context.Context, extID string) (*AdminRecord, err
 		}
 	}
 	for _, s := range scopes {
-		row := ScopeRow{ID: s.ID, ScopeType: string(s.ScopeType), CountryID: s.CountryId.String, CityID: s.CityId.String}
+		row := domain.ScopeRow{ID: s.ID, ScopeType: string(s.ScopeType), CountryID: s.CountryId.String, CityID: s.CityId.String}
 		if c, ok := cities[s.CityId.String]; ok && s.CityId.Valid {
 			row.CityCountryID, row.CityStatus = c.CountryId, string(c.Status)
 		}
@@ -111,7 +116,7 @@ func textPtr(t pgtype.Text) *string {
 	return &t.String
 }
 
-func (d pgDirectory) MerchantUser(ctx context.Context, extID string) (*MerchantUserRecord, error) {
+func (d pgDirectory) MerchantUser(ctx context.Context, extID string) (*domain.MerchantUserRecord, error) {
 	u, err := d.q.MerchantUserByExternalAuthID(ctx, extID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -119,7 +124,7 @@ func (d pgDirectory) MerchantUser(ctx context.Context, extID string) (*MerchantU
 	if err != nil {
 		return nil, err
 	}
-	rec := &MerchantUserRecord{
+	rec := &domain.MerchantUserRecord{
 		ID: u.ID, Email: u.Email, IsActive: u.IsActive, IsDeleted: u.IsDeleted,
 		IsBanned: u.IsBanned, BanReason: textPtr(u.BanReason),
 	}
@@ -130,7 +135,7 @@ func (d pgDirectory) MerchantUser(ctx context.Context, extID string) (*MerchantU
 	return rec, nil
 }
 
-func (d pgDirectory) Customer(ctx context.Context, extID string) (*CustomerRecord, error) {
+func (d pgDirectory) Customer(ctx context.Context, extID string) (*domain.CustomerRecord, error) {
 	c, err := d.q.CustomerByExternalAuthID(ctx, extID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -138,7 +143,7 @@ func (d pgDirectory) Customer(ctx context.Context, extID string) (*CustomerRecor
 	if err != nil {
 		return nil, err
 	}
-	return &CustomerRecord{
+	return &domain.CustomerRecord{
 		ID: c.ID, Email: c.Email, Status: string(c.Status),
 		Deleted: c.DeletedAt.Valid, SuspensionReason: c.SuspensionReason.String,
 	}, nil

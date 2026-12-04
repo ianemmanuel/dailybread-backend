@@ -1,4 +1,4 @@
-package customer
+package session
 
 import (
 	"context"
@@ -67,7 +67,7 @@ type addressBook struct {
 	defaultAddressID *string
 }
 
-func (m *Module) addressBook(ctx context.Context, customerID string) (addressBook, error) {
+func (m *Contributor) addressBook(ctx context.Context, customerID string) (addressBook, error) {
 	rows, err := m.q.AddressRows(ctx, customerID)
 	if err != nil {
 		return addressBook{}, err
