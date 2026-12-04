@@ -9,11 +9,11 @@ version: "2"
 sql:
   - engine: postgresql
     schema: db/migrations
-    queries: internal/modules/iam/internal/store/queries
+    queries: internal/modules/iam/internal/core/store/queries
     gen:
       go:
         package: sqlc
-        out: internal/modules/iam/internal/store/sqlc
+        out: internal/modules/iam/internal/core/store/sqlc
         sql_package: pgx/v5
         omit_unused_structs: true
   - engine: postgresql

@@ -4,11 +4,18 @@
 // Scope, policies and TenantResolver; they never read its tables.
 //
 // This root package is IAM's public contract and its wiring only (Go
-// ADR-0001 rule 1). The implementation is under internal/: domain (the
-// model, re-exported in contract.go), realm (token verification and principal
-// resolution), store (Postgres), session (the session endpoints), token,
-// clerkapi (Clerk's Backend API), provision (the one writer of merchant and
-// customer principals) and webhook (Svix verification and the inbox).
+// ADR-0001 rule 1). The implementation is under internal/, in two parts:
+//
+//   - internal/core and its subpackages: everything realm-agnostic — the
+//     Actor, per-realm token verification and resolution (core), token,
+//     clerkapi (Clerk's Backend API), store (the webhook inbox, system audit
+//     entries, IAM's sqlc package), provision (the one upsert of a Clerk
+//     user) and webhook (Svix verification and the inbox handler);
+//   - internal/realms/<realm> (admin, merchant, customer): each realm's
+//     principal, authority, refusals, session, policies and principal writes.
+//
+// The core imports no realm and no realm imports another
+// (TestRealmIsolation); only this package wires them, through realmDefs.
 package iam
 
 import (
@@ -18,38 +25,16 @@ import (
 	"sort"
 	"time"
 
-	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/clerkapi"
-	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/provision"
-
-	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realm"
-	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/session"
-	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/store"
-	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/token"
-	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/webhook"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/clerkapi"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/provision"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/store"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/token"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/webhook"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/config"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
-
-// resolvableRealms have a principal store today. Courier joins with its
-// table, store and policies (ADR-0002 §2.1); until then it stays DenyAll even
-// when configured.
-var resolvableRealms = []auth.Audience{auth.Admin, auth.Merchant, auth.Customer}
-
-// WebhookPaths are the Clerk webhook endpoints Go serves (ADR-0002 §2.10).
-// The admin realm's stays in the Express backend until 8F.
-var WebhookPaths = map[auth.Audience]string{
-	auth.Merchant: "/webhooks/clerk/merchant",
-	auth.Customer: "/webhooks/clerk/customer",
-}
-
-// webhookAliases are old paths, served for one release after a rename and
-// logged at warn on every hit (§2.10). /webhooks/clerk/vendor became
-// /webhooks/clerk/merchant in the Merchant rename (Express ADR-0001); Clerk
-// still retried deliveries there on 2026-12-03. Remove after 8E's release.
-var webhookAliases = map[string]auth.Audience{
-	"/webhooks/clerk/vendor": auth.Merchant,
-}
 
 // Deps are what IAM is built from.
 type Deps struct {
@@ -65,31 +50,52 @@ type Deps struct {
 	ClerkAPIURL string
 }
 
+// WebhookRealmHealth is one realm's Clerk webhook health (§2.10), for a later
+// ERP view. Times are nil when there is nothing to report.
+type WebhookRealmHealth struct {
+	Realm             string     `json:"realm"`
+	Path              string     `json:"path"`
+	SecretSet         bool       `json:"secretSet"`
+	LastReceived      *time.Time `json:"lastReceived"`
+	LastProcessed     *time.Time `json:"lastProcessed"`
+	Failures24h       int        `json:"failures24h"`
+	OldestUnprocessed *time.Time `json:"oldestUnprocessed"`
+	// First-request provisions in the last 24 h: each means a webhook did not
+	// arrive. Counted in memory since CountingSince (process start).
+	FallbackProvisions24h int       `json:"fallbackProvisions24h"`
+	CountingSince         time.Time `json:"countingSince"`
+}
+
 // Module is IAM as the app sees it.
 type Module struct {
-	realms   map[auth.Audience]*realm.Realm
+	realms   map[auth.Audience]*core.Realm
 	sessions SessionContributors
 	prov     *provision.Provisioner
 	hooks    map[auth.Audience]*webhook.Handler
 	db       store.TxDB
 }
 
-// New builds a realm for every configured, resolvable realm, and the
-// merchant and customer webhook endpoints.
+// New builds a realm for every configured realm in realmDefs, and the
+// webhook endpoint of every realm whose principals IAM writes.
 func New(realms map[auth.Audience]config.ClerkRealm, d Deps) *Module {
-	clients := map[auth.Audience]*clerkapi.Client{}
-	for a := range WebhookPaths {
-		clients[a] = &clerkapi.Client{BaseURL: d.ClerkAPIURL, SecretKey: realms[a].SecretKey, HTTP: d.HTTPClient}
+	writers := map[auth.Audience]provision.Realm{}
+	for _, def := range webhookRealms() {
+		writers[def.audience] = provision.Realm{
+			Clerk:      &clerkapi.Client{BaseURL: d.ClerkAPIURL, SecretKey: realms[def.audience].SecretKey, HTTP: d.HTTPClient},
+			Principals: def.principals,
+		}
 	}
 	m := &Module{
-		realms: map[auth.Audience]*realm.Realm{}, sessions: d.Sessions,
-		prov: provision.New(d.DB, clients), hooks: map[auth.Audience]*webhook.Handler{}, db: d.DB,
+		realms: map[auth.Audience]*core.Realm{}, sessions: d.Sessions,
+		prov: provision.New(d.DB, writers), hooks: map[auth.Audience]*webhook.Handler{}, db: d.DB,
 	}
-	for a := range WebhookPaths {
+	for _, def := range webhookRealms() {
+		a := def.audience
 		m.hooks[a] = &webhook.Handler{Realm: a, Secret: realms[a].WebhookSecret, DB: d.DB, Prov: m.prov}
 	}
 	m.logWebhookConfig(realms, d.Log)
-	for _, a := range resolvableRealms {
+	for _, def := range realmDefs {
+		a := def.audience
 		rc := realms[a]
 		if !rc.Enabled() {
 			if d.Log != nil {
@@ -97,7 +103,11 @@ func New(realms map[auth.Audience]config.ClerkRealm, d Deps) *Module {
 			}
 			continue
 		}
-		rl := realm.New(a,
+		var firstRequest *core.FirstRequest
+		if def.principals != nil && rc.SecretKey != "" { // first-request provisioning reads Clerk's Backend API
+			firstRequest = &core.FirstRequest{Realm: a, Prov: m.prov}
+		}
+		rl := core.NewRealm(a,
 			token.NewVerifier(token.Config{
 				Issuer:            rc.Issuer,
 				JWKSURL:           rc.JWKSURL,
@@ -106,10 +116,7 @@ func New(realms map[auth.Audience]config.ClerkRealm, d Deps) *Module {
 				RequireMFA:        rc.RequireMFA,
 				HTTPClient:        d.HTTPClient,
 			}),
-			d.Directory, d.Tenants)
-		if rc.SecretKey != "" { // first-request provisioning reads Clerk's Backend API
-			rl.WithProvisioner(m.prov)
-		}
+			def.resolver(d, firstRequest))
 		m.realms[a] = rl
 		if d.Log != nil {
 			d.Log.Info("IAM realm enabled", slog.String("realm", string(a)),
@@ -124,10 +131,13 @@ func (*Module) Name() string { return "iam" }
 
 // RegisterRoutes implements app.Module: the three session endpoints (8D).
 func (m *Module) RegisterRoutes(r httpx.Routes) {
-	h := &session.Handlers{Sessions: m.sessions}
-	r.Admin.Handle("GET /api/admin/v1/auth/session", SelfScoped("the admin's own session"), h.Admin)
-	r.Merchant.Handle("GET /api/merchant/v1/auth/session", auth.Required, h.Merchant)
-	r.Customer.Handle("GET /api/customer/v1/auth/session", auth.Required, h.Customer)
+	groups := map[auth.Audience]*httpx.Group{
+		auth.Admin: r.Admin, auth.Merchant: r.Merchant, auth.Customer: r.Customer, auth.Courier: r.Courier,
+	}
+	for _, def := range realmDefs {
+		path, policy, h := def.session(m.sessions)
+		groups[def.audience].Handle("GET "+path, policy, h)
+	}
 
 	// Clerk webhooks: Public (no bearer token); each verifies its own Svix
 	// signature. Any other POST under /webhooks/ is logged as an error.
@@ -148,7 +158,8 @@ func (m *Module) logWebhookConfig(realms map[auth.Audience]config.ClerkRealm, lo
 	if log == nil {
 		return
 	}
-	for _, a := range []auth.Audience{auth.Merchant, auth.Customer} {
+	for _, def := range webhookRealms() {
+		a := def.audience
 		var aliases []string
 		for old, to := range webhookAliases {
 			if to == a {
@@ -183,7 +194,8 @@ func (m *Module) WebhookHealth(ctx context.Context) ([]WebhookRealmHealth, error
 		byRealm[r.Realm] = r
 	}
 	var out []WebhookRealmHealth
-	for _, a := range []auth.Audience{auth.Merchant, auth.Customer} {
+	for _, def := range webhookRealms() {
+		a := def.audience
 		r := byRealm[string(a)]
 		n, countingSince := m.prov.FallbackSince(a, since)
 		out = append(out, WebhookRealmHealth{
@@ -195,10 +207,6 @@ func (m *Module) WebhookHealth(ctx context.Context) ([]WebhookRealmHealth, error
 	}
 	return out, nil
 }
-
-// NewPostgresDirectory is the Directory internal/app gives New: principals
-// read from Postgres with the Express backend's statements.
-func NewPostgresDirectory(db store.DB) Directory { return store.NewDirectory(db) }
 
 // Authenticators returns the Authenticator (also a Resolver) of every enabled
 // realm. The app gives the other audiences auth.DenyAll.
