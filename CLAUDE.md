@@ -93,6 +93,11 @@ Moving a route to Go = build it here, prove it byte-equal with the diff harness,
    - `pnpm check-types` must stay 5/5.
    - **Never `prisma db pull`**: it deletes the schema's comments and emits an invalid schema (recon 02 §5).
    - `db:check` ignores partial indexes and CHECKs; those are checked here, by name.
+6. **Paired PRs for a migration.** A Go PR that adds a migration Prisma can see (anything but partial indexes, CHECKs and comments) is one half of a pair:
+   - Its description **links the paired DailyBread PR** (the `schema.prisma` edit, plus any Express change), and that PR links back.
+   - **The Go PR merges first.** DailyBread's CI builds its database from Go `main`, so the DailyBread PR goes green only once the migration is on `main`: re-run its CI after the Go merge, then merge it.
+   - Between the two merges DailyBread `main` is expected to fail `db:check`. Keep that window short.
+   - Safety net: a push to Go `main` that changes `db/migrations/` triggers DailyBread's CI within minutes (`.github/workflows/dailybread-schema-check.yml`, `repository_dispatch` with the `DAILYBREAD_DISPATCH_TOKEN` secret), and DailyBread's CI also runs nightly. A red run there means a schema change landed without its pair.
 5. **Physical names are permanent** (Go ADR-0002 §3.6; there is no snake_case migration): quoted PascalCase tables, camelCase columns, `TEXT` ids, `TIMESTAMP(3)`, Postgres enum types with today's value order (order changes `ORDER BY`). Constraint and index names are a contract too: Express's `errors/prismaUnique.ts` matches `<Table>_<column>_key`.
 6. **Hand-written objects** (the CHECK and five partial unique indexes in ADR-0006 §6) must stay in `db/schema/` by name.
 7. **`id` and `updatedAt` have database defaults** (`(gen_random_uuid())::text`, `CURRENT_TIMESTAMP`; migration `20261203163000`). Prisma relies on the id default. A default never bumps `updatedAt` on UPDATE, so **every UPDATE sets `"updatedAt"`** explicitly, and a new table with these columns gets the same defaults.
