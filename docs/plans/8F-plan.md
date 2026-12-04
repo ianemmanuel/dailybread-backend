@@ -1,6 +1,6 @@
 # Slice 8F: admin identity management. Plan
 
-**Status:** Part A, plan only, for review. No code in this PR.
+**Status:** Approved 2026-12-05 with the decisions in §9. 8F-1 is being built.
 **Inputs:** Go ADR-0002 (§2.5 MFA, §3.3, §3.4 catalog, §3.5 `lastSeenAt`, §5 8F), ADR-0004 (§2 one writer, §7 catalog), ADR-0006, and the Express backend source as of DailyBread `main` (2026-12-04).
 
 **Principles (from the brief):**
@@ -143,7 +143,7 @@ Tables: U, S, P, AL (reads R, RP).
 | `modules/admin/middleware/checkIsActive.ts:54-57`: `lastSeenAt=now`, fire-and-forget, on **every** Express admin request; Prisma `@updatedAt` also bumps `updatedAt` | U | Removed from Express. Go writes it throttled (§3.5): `UPDATE … SET "lastSeenAt"=now, "updatedAt"=now WHERE id=$1 AND ("lastSeenAt" IS NULL OR "lastSeenAt" < now - 5 min)`, from the admin `Resolver`, best-effort, after the response is decided. The ERP's server components fetch the session (Go) on page renders (`apps/erp/lib/auth/session.ts:29-31`; Next's fetch cache is keyed by the bearer token and revalidates at 300 s), so the value stays within minutes of current even while most admin modules are still in Express. |
 | `admin.reviewerAvailability.service.ts` | U | Moves (§1.2) |
 | `packages/database/src/seed/admin/sync-super-admin-permissions.seed.ts` | P | Becomes part of the Go catalog sync (§4) |
-| `packages/database/src/seed/system/system-user.seed.ts` (upserts the `SYSTEM_USER_ID` row; the update is empty) | U | Becomes part of the Go catalog sync (§4). **Alternative:** record it as a seed-time insert-only exception. I recommend the move, so the single-writer rule has no footnote. |
+| `packages/database/src/seed/system/system-user.seed.ts` (upserts the `SYSTEM_USER_ID` row; the update is empty) | U | Becomes part of the Go catalog sync (§4). Decided (§9). |
 | `create-super-admin.ts` | U, S, P, AL | Replaced by `cmd/superadmin` (§5) |
 | Dev smoke scripts (raw SQL) | various | Dev-only, outside the rule; listed in `docs/table-ownership.md` as such |
 
@@ -271,8 +271,7 @@ The harness already does what reads need. It signs in real `+clerk_test` admins 
      - **Comparable calls:** the proxy makes the Clerk calls a compared artifact.
    - **Go** already takes the Clerk API base URL from config (`core/clerkapi`; `iamtest` uses it).
    - **Express:** `@clerk/backend` 2.29.5 defaults `apiUrl` to `https://api.clerk.com` and `getClerkClient` (`lib/clerk/clerkMetadata.ts:20-28`) does not pass one.
-     - **Proposed:** start Express under `NODE_OPTIONS=--import <harness>/clerk-redirect.mjs`, a preload that wraps `globalThis.fetch` and rewrites `https://api.clerk.com/` to the proxy. No Express code change. To verify first: that the SDK resolves `fetch` at call time.
-     - **Fallback:** a two-line Express change: `apiUrl: process.env.CLERK_API_URL` in `getClerkClient`, unset in every real environment.
+     - **Decided (§9):** an explicit Express option, `CLERK_API_URL`, passed as `apiUrl` in `getClerkClient` and in `create-super-admin.ts`. Unset (the default) means real Clerk; only the harness sets it. It lands in the first 8F-2 DailyBread PR, with `.env.example` documenting it as harness-only.
 4. **Webhook deliveries.** For the webhook scenarios, the harness signs Svix deliveries itself with a dedicated test secret, as `iamtest` does. It posts them to `POST :8012/webhooks/clerk/admin` and `POST :8011/webhooks/clerk/admin`, with the same payload to both.
 
 **Scenarios** are scripts of steps. One A/B pair runs a whole script in order, so both copies stay in step and later steps see the state earlier steps made. A divergence fails the scenario and stops the run: after one difference, every later comparison means nothing. Coverage:
@@ -378,7 +377,7 @@ ADR-0004 §7 is superseded by an amendment in ADR-0002 (§3.4 → "Done in 8F"),
 - It uses the Clerk Backend API client added in 8F-2c, so the dual run sees its calls through the same proxy.
 - It is run as `go run ./cmd/superadmin` with `.env` loaded, plus a Taskfile entry `task superadmin -- -email …`.
 
-**Bugs found here are listed, not fixed:** email case (§8 #25), invitations without expiry (#26), and resend for any non-active status (#27).
+**Fixed during the port (§9 exceptions):** email case (§8 #25), invitations without expiry (#26), and resend for any non-active status (#27). The dual run expects these as declared divergences.
 
 ---
 
@@ -396,9 +395,9 @@ ADR-0004 §7 is superseded by an amendment in ADR-0002 (§3.4 → "Done in 8F"),
 3. `LifecycleConfirmDialog` renders the description in a warning callout when the action is `invite` (the dialog component exists; this adds one variant prop).
 4. A component test: the invite button opens the dialog, the notice text is present, and the call happens only on confirm.
 
-**Removal:** the launch-gate PR that enables MFA in Clerk and sets `IAM_ADMIN_REQUIRE_MFA=true` removes the notice; the dialog can stay. This is written into ADR-0002 §2.5's trigger as a checklist line.
+**Removal:** the launch-gate PR that enables MFA in Clerk and sets `IAM_ADMIN_REQUIRE_MFA=true` removes the notice; the dialog can stay. ADR-0002 §2.5 carries this as a launch-checklist line (added with this approval).
 
-**Alternative, for review:** make the notice server-driven (`mfaRequired` in a Go response), so it disappears when the flag flips. I do not recommend it for 8F: it is a contract change on a route under byte comparison. It can be a follow-up after the cutover.
+The notice is fixed text in the ERP, not server-driven (§9).
 
 The ERP has no `MFA_REQUIRED` (401) handling on sign-in yet. That belongs to the launch-gate work, not to 8F; it is listed in §8 #28.
 
@@ -445,13 +444,29 @@ The ERP has no `MFA_REQUIRED` (401) handling on sign-in yet. That belongs to the
 - **The DailyBread cutover PR is reverted** to restore the `lastSeenAt` write and the seed steps (the catalog rows are unchanged, see §4).
 - **There is no data migration either way**, because no schema changes in 8F (ADR-0002 §5).
 - **Clerk state is shared.** Invitations, bans and deletions made by Go are what Express would have made.
-- **Rollback stays cheap until the follow-up deletes the Express code.** That follow-up waits for a stated soak period (proposed: 7 days of normal use).
+- **Rollback stays cheap until the follow-up deletes the Express code.** That follow-up waits for the soak in §7.1.
+
+### 7.1 Soak (8F-2)
+
+**7 days, counted only with active use.** A day counts when at least one item below was exercised through the ERP against Go that day, and every item has been exercised at least once before the soak ends. The owner does these:
+
+- [ ] Invite a test admin (`+clerk_test`), accept the invitation, and see the account become active (webhook in Go).
+- [ ] Resend an invitation to a pending admin.
+- [ ] Change a scope (country → city, or the reverse) and the role (via assignment).
+- [ ] Grant a permission, then revoke it (ordinary delegation); once through recovery as well.
+- [ ] Work the setup queue: a new admin appears, is completed, and leaves the queue.
+- [ ] Edit a profile (name or employee id).
+- [ ] Set reviewer availability (own, and another admin's).
+- [ ] Suspend, reinstate, deactivate and reactivate the test admin.
+- [ ] Check after each action: the AuditLog entry exists, and Express's logs show no write to the four tables.
+
+At the end: delete the test admin's Clerk user and rows (counted to zero), then open the follow-up that deletes the Express code.
 
 ---
 
 ## 8. Found, not fixed (so far)
 
-Recorded per the brief, and **ported as they are** unless the review decides otherwise. Paths are relative to `DailyBread/apps/backend/src/`, except where marked `packages/` or `apps/erp/`.
+Recorded per the brief, and **ported as they are**, except the four fix-during-port exceptions in §9 (#20, #25, #26, #27). Paths are relative to `DailyBread/apps/backend/src/`, except where marked `packages/` or `apps/erp/`.
 
 1. **`lastSeenAt` bumps `updatedAt`:** `modules/admin/middleware/checkIsActive.ts:54-57` writes `lastSeenAt` on every request. Prisma `@updatedAt` also bumps `AdminUser.updatedAt`, which races `lockVersions` (`svc` 223-234) and `assertVersion` (660-668). The result is spurious `CONCURRENT_MODIFICATION` / `ACCOUNT_CHANGED` errors. ADR-0002 §3.5 keeps the bump, throttled.
 2. **Reviewer availability is an `AdminUser` writer outside identity management** (`admin.reviewerAvailability.service.ts:28-75`), with:
@@ -513,10 +528,21 @@ Recorded per the brief, and **ported as they are** unless the review decides oth
 
 ---
 
-## Review questions
+## 9. Decisions (review, 2026-12-05)
 
-1. **System user:** move `system-user.seed.ts` into the Go sync (recommended), or record it as a seed-time exception?
-2. **Clerk redirect for Express in the dual run:** the `--import` fetch preload (no Express change, recommended), or the two-line `CLERK_API_URL` option?
-3. **MFA notice:** the static ERP copy in the invite dialog (recommended), or server-driven?
-4. **Soak period** before deleting the Express code after the 8F-2 cutover: 7 days?
-5. **Approval** for the dual-run harness to create and drop its own `dualrun_*` databases on the dev Postgres (never the `dailybread` database itself).
+1. **System user:** moves into the Go catalog sync (§4).
+2. **Fake Clerk for Express:** the explicit `CLERK_API_URL` option (default real Clerk, only the harness sets it), not a startup redirect (§3.2).
+3. **MFA notice:** fixed text in the ERP invite dialog. "Remove the notice" is a line in ADR-0002 §2.5's launch checklist (§6).
+4. **Soak:** 7 days, counted only with active use, with the checklist in §7.1.
+5. **Dual-run databases:** the harness may create and drop its own `dualrun_*` databases (never the main dev database) and must verify by count that none remain.
+
+**Fix-during-port exceptions.** Declared, tested, and expected by the dual-run harness as known divergences (each one a named rule in its expectations file, asserting Go's corrected result and Express's old one):
+
+| § 8 | Fix in Go |
+|---|---|
+| #20 | The `user.deleted` audit writes `adminUserId = SYSTEM_USER_ID` (NULL where unseeded, as in 8E) and `entityId` = the deactivated row's id, so the entry is actually stored |
+| #25 | `cmd/superadmin` lowercases and trims the email, as the app's create does |
+| #26 | CLI invitations expire like the app's: 30 days, `invitationExpiresAt` set, other pending invitations for the address revoked |
+| #27 | The CLI's resend applies only to `pending` and `invited`. A `suspended` or `deactivated` account is refused with a pointer to reinstate/reactivate, so its permissions are never revived |
+
+Everything else in §8 stays found, not fixed, until after 8F.
