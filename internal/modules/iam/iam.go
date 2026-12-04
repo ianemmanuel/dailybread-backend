@@ -129,7 +129,8 @@ func New(realms map[auth.Audience]config.ClerkRealm, d Deps) *Module {
 // Name implements app.Module.
 func (*Module) Name() string { return "iam" }
 
-// RegisterRoutes implements app.Module: the three session endpoints (8D).
+// RegisterRoutes implements app.Module: the three session endpoints (8D), the
+// admin identity reads (8F-1) and the Clerk webhooks (8E).
 func (m *Module) RegisterRoutes(r httpx.Routes) {
 	groups := map[auth.Audience]*httpx.Group{
 		auth.Admin: r.Admin, auth.Merchant: r.Merchant, auth.Customer: r.Customer, auth.Courier: r.Courier,
@@ -137,6 +138,9 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	for _, def := range realmDefs {
 		path, policy, h := def.session(m.sessions)
 		groups[def.audience].Handle("GET "+path, policy, h)
+	}
+	for _, rt := range adminIdentityRoutes(m.db) {
+		r.Admin.Handle(rt.pattern, rt.policy, rt.h)
 	}
 
 	// Clerk webhooks: Public (no bearer token); each verifies its own Svix

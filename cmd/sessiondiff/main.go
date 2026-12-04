@@ -8,8 +8,9 @@
 //	                               one's real token, then delete everything
 //	sessiondiff cleanup -manifest FILE   finish the cleanup of a run that died
 //	sessiondiff shadow  -out DIR   shadow mode: proxy between the gateway and
-//	                               Express, replaying each session request to
-//	                               Go (set EXPRESS_UPSTREAM=host.docker.internal:8009)
+//	                               Express, replaying each session request and
+//	                               each identity read (GET /api/admin/v1/users…)
+//	                               to Go (set EXPRESS_UPSTREAM=host.docker.internal:8009)
 //
 // Safety: it refuses any Clerk key but sk_test_, any issuer but
 // *.clerk.accounts.dev, any DATABASE_URL but localhost, creates only
@@ -185,10 +186,22 @@ type harness struct {
 	n      int
 }
 
+// shadowed names a request shadow mode replays: a session (its realm) or an
+// 8F-1 identity read ("identity").
+func shadowed(path string) (string, bool) {
+	if realm, ok := sessionPaths[path]; ok {
+		return realm, true
+	}
+	if path == "/api/admin/v1/users" || strings.HasPrefix(path, "/api/admin/v1/users/") {
+		return "identity", true
+	}
+	return "", false
+}
+
 // compare runs after Express answered and before the client sees it.
 func (h *harness) compare(res *http.Response) error {
 	req := res.Request
-	realm, ok := sessionPaths[req.URL.Path]
+	realm, ok := shadowed(req.URL.Path)
 	if req.Method != http.MethodGet || !ok || !strings.HasPrefix(req.Header.Get("Authorization"), "Bearer ") {
 		return nil
 	}
@@ -216,10 +229,16 @@ func (h *harness) compare(res *http.Response) error {
 	switch {
 	case res.StatusCode != goRes.StatusCode:
 		verdict = fmt.Sprintf("DIFF status express=%d go=%d", res.StatusCode, goRes.StatusCode)
-	case !bytes.Equal(expressBody, goBody):
+	case bytes.Equal(expressBody, goBody):
+	case realm == "identity" && volatileFields.ReplaceAllString(string(expressBody), `"$1":0`) == volatileFields.ReplaceAllString(string(goBody), `"$1":0`):
+		// Express writes the caller's lastSeenAt/updatedAt fire-and-forget on
+		// every request; shadow mode cannot tell the caller's row from another,
+		// so it says which kind of match this is.
+		verdict = "MATCH (but lastSeenAt/updatedAt)"
+	default:
 		verdict = "DIFF " + strings.Join(jsonDiff(expressBody, goBody), "; ")
 	}
-	if verdict != "MATCH" {
+	if strings.HasPrefix(verdict, "DIFF") {
 		h.mu.Lock()
 		h.n++
 		base := filepath.Join(h.out, fmt.Sprintf("%s-%03d", realm, h.n))
@@ -228,7 +247,11 @@ func (h *harness) compare(res *http.Response) error {
 		_ = os.WriteFile(base+".go.json", goBody, 0o600)
 		verdict += " → " + base + ".{express,go}.json"
 	}
-	log.Printf("%-8s %-28s %d %5dB sub#%s  %s", realm, describe(realm, expressBody), res.StatusCode, len(expressBody),
+	what := describe(realm, expressBody)
+	if realm == "identity" {
+		what = routeName(req.URL.Path) + " " + what
+	}
+	log.Printf("%-8s %-28s %d %5dB sub#%s  %s", realm, what, res.StatusCode, len(expressBody),
 		subHash(req.Header.Get("Authorization")), verdict)
 	return nil
 }
@@ -237,6 +260,18 @@ func (h *harness) compare(res *http.Response) error {
 // scope tier and whether nav dots are present, the customer's book size, or
 // the error code.
 func describe(realm string, body []byte) string {
+	if realm == "identity" { // data is an object or an array
+		var e struct {
+			Code string `json:"code"`
+		}
+		if json.Unmarshal(body, &e) != nil {
+			return "unparsable"
+		}
+		if e.Code != "" {
+			return "error " + e.Code
+		}
+		return "ok"
+	}
 	var b struct {
 		Code string         `json:"code"`
 		Data map[string]any `json:"data"`

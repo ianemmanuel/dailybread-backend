@@ -25,6 +25,7 @@ type Authority struct {
 	ScopeValid         bool
 	ScopeInvalidReason ScopeInvalidReason // "" when valid
 	Permissions        PermissionSet
+	Pool               []PermissionKey // the role's current pool (ActivePool): the ceiling delegation checks against
 	Profile            Profile
 	Rows               []ScopeRow // the stored scope rows, as loaded (the session shows them)
 }
@@ -119,6 +120,7 @@ func (r *Resolver) Resolve(ctx context.Context, extID string) (*core.Actor, erro
 			ScopeValid:         invalid == "",
 			ScopeInvalidReason: invalid,
 			Permissions:        EffectivePermissions(*rec),
+			Pool:               ActivePool(rec.RolePool),
 			Profile:            rec.Profile,
 			Rows:               rec.Scopes,
 		},

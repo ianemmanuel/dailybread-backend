@@ -10,12 +10,25 @@ import "slices"
 // database or inactive.
 type PermissionKey string
 
-// Keys Go checks. The admin session (8D) reads the first four for its nav flags.
+// Keys Go checks. The admin session (8D) reads the first four for its nav
+// flags; identity management (8F) gates on and computes with the rest.
 const (
 	PermMerchantsComplianceRead   PermissionKey = "merchants:compliance:read"
 	PermMerchantsAppealsRead      PermissionKey = "merchants:appeals:read"
 	PermMerchantsProfilesModerate PermissionKey = "merchants:profiles:moderate"
 	PermMerchantsMealsModerate    PermissionKey = "merchants:meals:moderate"
+
+	PermAdminUsersProfilesRead               PermissionKey = "admin_users:profiles:read"
+	PermAdminUsersProfilesUpdate             PermissionKey = "admin_users:profiles:update"
+	PermAdminUsersAccountsCreate             PermissionKey = "admin_users:accounts:create"
+	PermAdminUsersInvitationsSend            PermissionKey = "admin_users:invitations:send"
+	PermAdminUsersPermissionsManage          PermissionKey = "admin_users:permissions:manage"
+	PermAdminUsersPermissionsRecover         PermissionKey = "admin_users:permissions:recover"
+	PermAdminUsersAccountsSuspend            PermissionKey = "admin_users:accounts:suspend"
+	PermAdminUsersAccountsReinstate          PermissionKey = "admin_users:accounts:reinstate"
+	PermAdminUsersAccountsDeactivate         PermissionKey = "admin_users:accounts:deactivate"
+	PermAdminUsersRolesAssign                PermissionKey = "admin_users:roles:assign"
+	PermAdminUsersAccountsManageAvailability PermissionKey = "admin_users:accounts:manage_availability"
 )
 
 // GoPermissionKeys lists every key above.
@@ -24,6 +37,17 @@ var GoPermissionKeys = []PermissionKey{
 	PermMerchantsAppealsRead,
 	PermMerchantsProfilesModerate,
 	PermMerchantsMealsModerate,
+	PermAdminUsersProfilesRead,
+	PermAdminUsersProfilesUpdate,
+	PermAdminUsersAccountsCreate,
+	PermAdminUsersInvitationsSend,
+	PermAdminUsersPermissionsManage,
+	PermAdminUsersPermissionsRecover,
+	PermAdminUsersAccountsSuspend,
+	PermAdminUsersAccountsReinstate,
+	PermAdminUsersAccountsDeactivate,
+	PermAdminUsersRolesAssign,
+	PermAdminUsersAccountsManageAvailability,
 }
 
 // PermissionRow is a permission as loaded with its definition's isActive.
@@ -47,6 +71,18 @@ func (p PermissionSet) HasAny(keys ...PermissionKey) bool {
 func (p PermissionSet) Keys() []PermissionKey { return slices.Clone(p.keys) }
 
 const StatusActive = "active"
+
+// ActivePool is a role's CURRENT pool: the keys of its active definitions
+// (Express rolePoolKeys). A set; its order never reaches a response.
+func ActivePool(pool []PermissionRow) []PermissionKey {
+	var keys []PermissionKey
+	for _, p := range pool {
+		if p.IsActive && !slices.Contains(keys, p.Key) {
+			keys = append(keys, p.Key)
+		}
+	}
+	return keys
+}
 
 // EffectivePermissions is THE definition of what an admin may do (Express
 // lib/permissions/effective.ts): active grants ∩ the role's CURRENT pool of
