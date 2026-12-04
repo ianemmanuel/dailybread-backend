@@ -20,10 +20,21 @@
 		format console
 	}
 
+	# Webhooks that stay in Express: the admin Clerk realm (until 8F) and
+	# Flutterwave. Listed BEFORE @go, whose /webhooks/* would otherwise take them
+	# (named-matcher handles are tried in the order written).
+	@expressWebhooks path /webhooks/clerk/admin /webhooks/clerk/admin/* /webhooks/flutterwave /webhooks/flutterwave/*
+	handle @expressWebhooks {
+		reverse_proxy {$EXPRESS_UPSTREAM}
+	}
+
 	@go {
 		path /health /ready
 		# 8D: the three sessions (byte-equal per `task session-diff`, 27 cases)
 		path /api/admin/v1/auth/session /api/merchant/v1/auth/session /api/customer/v1/auth/session
+		# 8E: every other webhook: Clerk merchant + customer (and the
+		# /webhooks/clerk/vendor alias); anything unmatched is logged at error by Go
+		path /webhooks/*
 	}
 	handle @go {
 		reverse_proxy {$GO_UPSTREAM}

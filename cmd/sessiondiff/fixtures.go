@@ -209,6 +209,12 @@ func cleanup(ctx context.Context, db *pgxpool.Pool, clerk map[realmName]*clerkRe
 				logf("  cleanup: swept %d %s row(s) a webhook created", n, t)
 			}
 		}
+		// The Go backend's webhook inbox (8E) records every delivery for the run's users.
+		if tag, err := db.Exec(ctx, `DELETE FROM "ClerkWebhookEvent" WHERE "clerkUserId" = ANY($1)`, ids); err != nil {
+			fail("sweep ClerkWebhookEvent: %v", err)
+		} else if n := tag.RowsAffected(); n > 0 {
+			logf("  cleanup: swept %d inbox row(s)", n)
+		}
 	}
 	sweep()
 
@@ -250,6 +256,15 @@ func cleanup(ctx context.Context, db *pgxpool.Pool, clerk map[realmName]*clerkRe
 		}
 		left += n
 	}
+	clerkIDs := make([]string, 0, len(m.Clerk))
+	for _, c := range m.Clerk {
+		clerkIDs = append(clerkIDs, c.ID)
+	}
+	var inboxLeft int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM "ClerkWebhookEvent" WHERE "clerkUserId" = ANY($1)`, clerkIDs).Scan(&inboxLeft); err != nil {
+		fail("count ClerkWebhookEvent: %v", err)
+	}
+	left += inboxLeft
 	clerkLeft := 0
 	for _, r := range realms {
 		ids, err := clerk[r].usersMatching(m.Marker)

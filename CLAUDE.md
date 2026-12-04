@@ -37,8 +37,10 @@ The Go modular monolith that will replace the Express API (`../DailyBread/apps/b
 | Port | What |
 |---|---|
 | 8080 | **Gateway** (Caddy, `compose.yaml` service `gateway`). The Next.js apps' `BACKEND_API_URL` points here |
-| 8000 | Express backend (`DailyBread/apps/backend`), the gateway's default upstream; webhook tunnels stay on it |
-| 8001 | Go backend; the gateway sends it only the paths in `deploy/local/Caddyfile`'s `@go` matcher (today `/health`, `/ready` and the three `…/auth/session`) |
+| 8000 | Express backend (`DailyBread/apps/backend`), the gateway's default upstream; it still receives `/webhooks/clerk/admin` (until 8F) and `/webhooks/flutterwave` through the gateway's `@expressWebhooks` |
+| 8001 | Go backend; the gateway sends it only the paths in `deploy/local/Caddyfile`'s `@go` matcher (today `/health`, `/ready`, the three `…/auth/session` and, since the 8E cutover, every other `/webhooks/*`) |
+
+**Webhook tunnel:** ngrok points at the **gateway (`:8080`)**, never at a backend, so moving a webhook is a Caddyfile change (since the 8E cutover, 2026-12-04). The merchant and customer Clerk endpoints (`/webhooks/clerk/{merchant,customer}`) are served by Go; the admin one by Express.
 
 Moving a route to Go = build it here, prove it byte-equal with the diff harness, then add its path or prefix to `@go` (`docker compose restart gateway`). Reverting = removing the line. Frontends never change.
 
@@ -49,7 +51,7 @@ Moving a route to Go = build it here, prove it byte-equal with the diff harness,
 - **Cases today (27):** admin GLOBAL / COUNTRY with every nav dot / COUNTRY with none / CITY / CITY of an INACTIVE city / no role / no scope / suspended / unlinked; merchant in every lifecycle state, ACTIVE with and without go-live, banned, inactive, unprovisioned; customer empty / with an address book and markets (each serviceability status) / suspended / unprovisioned.
 - **The two unprovisioned cases differ from Express by design (8E):** Go provisions on the first request. They pass when Express answers 401 `MERCHANT_USER_NOT_FOUND` / 503 `CUSTOMER_ACCOUNT_PENDING`, Go then answers 200 (its log shows `iam_provisioned_without_webhook`), and Express, asked again, returns Go's bytes from the row Go created. That last step also proves the provisioned row is what Express itself would serve.
 - **Safety, enforced in code:** only `sk_test_` keys and `*.clerk.accounts.dev` issuers (read from `../DailyBread/apps/backend/.env`); only `+clerk_test` users whose email carries the run's marker; only `DATABASE_URL` on localhost; only the tables in `fixtureTables`; every user and row is written to a manifest **before** the run goes on. It never prints a token, a key or a body: a DIFF names JSON paths and kinds, and both bodies go to `OUT` (default the OS temp dir; keep it outside the repository).
-- **Webhooks:** creating users fires the Express Clerk webhooks. Admin rows are inserted `active` before their Clerk user (otherwise the admin webhook deletes the user and writes a security audit); database rows are deleted before Clerk users, so `user.deleted` finds nothing.
+- **Webhooks:** creating users fires the Clerk webhooks: merchant and customer to Go (each delivery becomes a `ClerkWebhookEvent` row, swept by Clerk id at cleanup and counted in the verify), admin to Express. Admin rows are inserted `active` before their Clerk user (otherwise the admin webhook deletes the user and writes a security audit); database rows are deleted before Clerk users, so `user.deleted` finds nothing.
 - **A run that dies:** `go run ./cmd/sessiondiff cleanup -manifest <OUT>/manifest-<marker>.json` finishes the cleanup (with `.env` loaded).
 - **Shadow mode** (`sessiondiff shadow -out DIR`, then `EXPRESS_UPSTREAM=host.docker.internal:8009 docker compose up -d --no-deps gateway`) compares the apps' own session traffic while a person uses them; restore with `docker compose up -d --no-deps gateway`.
 - **A new route move** adds its cases to `cmd/sessiondiff/run.go` (fixtures through `fixtures.insert`, which records them) and its path to `paths`.

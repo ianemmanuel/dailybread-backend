@@ -7,7 +7,7 @@
 --   MerchantUser:    externalAuthId, email, isDeleted, clerkUpdatedAt (+ updatedAt)
 --   ConsumerAccount: externalAuthId, email, fullName + phone (INSERT only),
 --                    status (only to DELETED), deletedAt, clerkUpdatedAt (+ updatedAt)
---   AuditLog:        INSERT only, system entries (adminUserId NULL)
+--   AuditLog:        INSERT only, system entries (adminUserId = the system user)
 -- TestGoWritesOnlyItsColumns parses this file and fails on any other column.
 
 -- name: InsertWebhookEvent :execrows
@@ -106,5 +106,7 @@ SELECT "id", "externalAuthId" FROM "ConsumerAccount" WHERE "email" = $1 AND "sta
 -- name: InsertSystemAuditLog :exec
 -- Append-only system entry (no admin acted): an orphaned principal's email
 -- released (Go ADR-0002 §5, 8E as built). Express writes the admin entries.
-INSERT INTO "AuditLog" ("action", "entityType", "entityId", "changes", "metadata")
-VALUES ($1, $2, $3, $4, $5);
+-- adminUserId is the seeded system user, SYSTEM_USER_ID in @repo/db, as for
+-- Express's jobs; NULL where that row is not seeded (CI), never an FK failure.
+INSERT INTO "AuditLog" ("adminUserId", "action", "entityType", "entityId", "changes", "metadata")
+VALUES ((SELECT "id" FROM "AdminUser" WHERE "id" = '00000000-0000-0000-0000-000000000001'), $1, $2, $3, $4, $5);
