@@ -1,0 +1,124 @@
+package iam
+
+import (
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/provision"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/store"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/admin"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/customer"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/merchant"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
+)
+
+// IAM's realm wiring: everything here names a realm, nothing in internal/core
+// does. A realm is its package under internal/realms, its CLERK_<REALM>_*
+// configuration, its entry in realmDefs and its line in pgDirectory (plus its
+// public aliases in contract.go).
+
+// realmDef is everything IAM wires for one realm.
+type realmDef struct {
+	audience auth.Audience
+	// resolver builds the realm's principal resolution. firstRequest is nil
+	// unless the realm has principals and its secret key is set.
+	resolver func(d Deps, firstRequest *core.FirstRequest) core.Resolver
+	// session is the realm's GET …/auth/session handler and its policy.
+	session func(c SessionContributors) (path string, policy auth.Policy, h httpx.HandlerFunc)
+	// principals are the realm's IAM-owned writes; nil when IAM does not
+	// create the realm's principals (admin until 8F).
+	principals provision.Principals
+	// webhookPath is the realm's Clerk webhook endpoint, served by Go when
+	// principals is set; "" while it is not Go's.
+	webhookPath string
+	// webhookAliases are the realm's old webhook paths, served for one
+	// release after a rename and logged at warn on every hit (§2.10).
+	webhookAliases []string
+}
+
+// realmDefs are the realms IAM resolves, in startup-log order. A realm not
+// listed (courier) stays auth.DenyAll even when configured.
+var realmDefs = []realmDef{
+	{
+		audience: auth.Admin,
+		resolver: func(d Deps, _ *core.FirstRequest) core.Resolver { return admin.NewResolver(d.Directory) },
+		session: func(c SessionContributors) (string, auth.Policy, httpx.HandlerFunc) {
+			h := &admin.Session{MerchantNav: c.MerchantNav, MealNav: c.MealNav}
+			return "/api/admin/v1/auth/session", admin.SelfScoped("the admin's own session"), h.Serve
+		},
+	},
+	{
+		audience: auth.Merchant,
+		resolver: func(d Deps, fr *core.FirstRequest) core.Resolver {
+			return merchant.NewResolver(d.Directory, d.Tenants, fr)
+		},
+		session: func(c SessionContributors) (string, auth.Policy, httpx.HandlerFunc) {
+			h := &merchant.Session{Sessions: c.Merchant}
+			return "/api/merchant/v1/auth/session", auth.Required, h.Serve
+		},
+		principals:     merchant.Principals{},
+		webhookPath:    merchant.WebhookPath,
+		webhookAliases: merchant.WebhookAliases,
+	},
+	{
+		audience: auth.Customer,
+		resolver: func(d Deps, fr *core.FirstRequest) core.Resolver { return customer.NewResolver(d.Directory, fr) },
+		session: func(c SessionContributors) (string, auth.Policy, httpx.HandlerFunc) {
+			h := &customer.Session{Sessions: c.Customer}
+			return "/api/customer/v1/auth/session", auth.Required, h.Serve
+		},
+		principals:  customer.Principals{},
+		webhookPath: customer.WebhookPath,
+	},
+}
+
+// webhookAliases maps every old webhook path to its realm.
+var webhookAliases = func() map[string]auth.Audience {
+	out := map[string]auth.Audience{}
+	for _, d := range webhookRealms() {
+		for _, old := range d.webhookAliases {
+			out[old] = d.audience
+		}
+	}
+	return out
+}()
+
+// webhookRealms are the realms whose Clerk webhook Go serves, in realmDefs order.
+func webhookRealms() []realmDef {
+	var out []realmDef
+	for _, d := range realmDefs {
+		if d.principals != nil && d.webhookPath != "" {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// WebhookPaths are the Clerk webhook endpoints Go serves (ADR-0002 §2.10).
+// The admin realm's stays in the Express backend until 8F.
+var WebhookPaths = func() map[auth.Audience]string {
+	out := map[auth.Audience]string{}
+	for _, d := range webhookRealms() {
+		out[d.audience] = d.webhookPath
+	}
+	return out
+}()
+
+// NewPostgresDirectory is the Directory internal/app gives New: principals
+// read from Postgres with the Express backend's statements, each realm's by
+// its own package.
+func NewPostgresDirectory(db store.DB) Directory {
+	return pgDirectory{admin.NewDirectory(db), merchant.NewDirectory(db), customer.NewDirectory(db)}
+}
+
+// The realms' directories, embedded under distinct names.
+type (
+	adminDirectory    = admin.Directory
+	merchantDirectory = merchant.Directory
+	customerDirectory = customer.Directory
+)
+
+type pgDirectory struct {
+	adminDirectory
+	merchantDirectory
+	customerDirectory
+}

@@ -4,110 +4,146 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/domain"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/admin"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/customer"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/merchant"
 )
 
-// IAM's public contract. The model lives in internal/domain so that IAM's
-// implementation packages can use it without importing this package (which
-// wires them); these aliases are the same types, documented there.
+// IAM's public contract. The model lives in internal/core (realm-agnostic)
+// and internal/realms/<realm> (each realm's own); these aliases are the same
+// types, documented there.
 
-// The resolved caller and what it may act for.
-type (
-	Actor            = domain.Actor
-	AdminAuthority   = domain.AdminAuthority
-	AdminProfile     = domain.AdminProfile
-	MerchantIdentity = domain.MerchantIdentity
-	MerchantAccess   = domain.MerchantAccess
-	MerchantRole     = domain.MerchantRole
-	OutletScope      = domain.OutletScope
-)
-
-// RoleOwner is today's only merchant role: one login owns one merchant (ADR-0005).
-const RoleOwner = domain.RoleOwner
+// The resolved caller.
+type Actor = core.Actor
 
 // ActorFrom returns the request's resolved caller, if any.
-func ActorFrom(ctx context.Context) (*Actor, bool) { return domain.ActorFrom(ctx) }
+func ActorFrom(ctx context.Context) (*Actor, bool) { return core.ActorFrom(ctx) }
 
-// ActingMerchant is the merchant a merchant-realm request acts for, chosen by
-// the server from the principal's access, never from a client-supplied id
-// (404 MERCHANT_NOT_FOUND when there is none).
-func ActingMerchant(r *http.Request) (MerchantAccess, error) { return domain.ActingMerchant(r) }
+// ─── Admin realm ─────────────────────────────────────────────────────────────
+
+type (
+	AdminAuthority = admin.Authority
+	AdminProfile   = admin.Profile
+)
+
+// AdminAuthorityOf returns an admin actor's role, scope and permissions;
+// false for any other realm's actor.
+func AdminAuthorityOf(a *Actor) (*AdminAuthority, bool) { return admin.Of(a) }
 
 // Admin scope: one row per admin, GLOBAL, COUNTRY or CITY.
 type (
-	Scope              = domain.Scope
-	ScopeArgs          = domain.ScopeArgs
-	ScopeRow           = domain.ScopeRow
-	ScopeInvalidReason = domain.ScopeInvalidReason
-	Tier               = domain.Tier
+	Scope              = admin.Scope
+	ScopeArgs          = admin.ScopeArgs
+	ScopeRow           = admin.ScopeRow
+	ScopeInvalidReason = admin.ScopeInvalidReason
+	Tier               = admin.Tier
 )
 
 const (
-	TierGlobal  = domain.TierGlobal
-	TierCountry = domain.TierCountry
-	TierCity    = domain.TierCity
+	TierGlobal  = admin.TierGlobal
+	TierCountry = admin.TierCountry
+	TierCity    = admin.TierCity
 
-	ScopeNoRole            = domain.ScopeNoRole
-	ScopeMalformed         = domain.ScopeMalformed
-	ScopeNotAllowedForRole = domain.ScopeNotAllowedForRole
-	ScopeCityInactive      = domain.ScopeCityInactive
+	ScopeNoRole            = admin.ScopeNoRole
+	ScopeMalformed         = admin.ScopeMalformed
+	ScopeNotAllowedForRole = admin.ScopeNotAllowedForRole
+	ScopeCityInactive      = admin.ScopeCityInactive
 )
 
 // NoScope covers nothing; GlobalScope covers everything.
 var (
-	NoScope     = domain.NoScope
-	GlobalScope = domain.GlobalScope
+	NoScope     = admin.NoScope
+	GlobalScope = admin.GlobalScope
 )
 
 // CountryScope covers one country.
-func CountryScope(countryID string) Scope { return domain.CountryScope(countryID) }
+func CountryScope(countryID string) Scope { return admin.CountryScope(countryID) }
 
 // CityScope covers one city of one country.
-func CityScope(cityID, countryID string) Scope { return domain.CityScope(cityID, countryID) }
+func CityScope(cityID, countryID string) Scope { return admin.CityScope(cityID, countryID) }
 
 // Permissions.
 type (
-	PermissionKey = domain.PermissionKey
-	PermissionRow = domain.PermissionRow
-	PermissionSet = domain.PermissionSet
+	PermissionKey = admin.PermissionKey
+	PermissionRow = admin.PermissionRow
+	PermissionSet = admin.PermissionSet
 )
 
 // The permission keys Go checks (each must be an active row of the catalog).
 const (
-	PermMerchantsComplianceRead   = domain.PermMerchantsComplianceRead
-	PermMerchantsAppealsRead      = domain.PermMerchantsAppealsRead
-	PermMerchantsProfilesModerate = domain.PermMerchantsProfilesModerate
-	PermMerchantsMealsModerate    = domain.PermMerchantsMealsModerate
+	PermMerchantsComplianceRead   = admin.PermMerchantsComplianceRead
+	PermMerchantsAppealsRead      = admin.PermMerchantsAppealsRead
+	PermMerchantsProfilesModerate = admin.PermMerchantsProfilesModerate
+	PermMerchantsMealsModerate    = admin.PermMerchantsMealsModerate
 )
 
 // GoPermissionKeys lists every key Go checks.
-var GoPermissionKeys = domain.GoPermissionKeys
+var GoPermissionKeys = admin.GoPermissionKeys
 
-// Principals: where IAM reads them (Directory) and what it reads.
+// ─── Merchant realm ──────────────────────────────────────────────────────────
+
 type (
-	Directory          = domain.Directory
-	AdminRecord        = domain.AdminRecord
-	MerchantUserRecord = domain.MerchantUserRecord
-	CustomerRecord     = domain.CustomerRecord
+	MerchantIdentity = merchant.Identity
+	MerchantAccess   = merchant.Access
+	MerchantRole     = merchant.Role
+	OutletScope      = merchant.OutletScope
 )
+
+// RoleOwner is today's only merchant role: one login owns one merchant (ADR-0005).
+const RoleOwner = merchant.RoleOwner
+
+// MerchantIdentityOf returns a merchant actor's ban state and the merchants
+// it may act for; false for any other realm's actor.
+func MerchantIdentityOf(a *Actor) (*MerchantIdentity, bool) { return merchant.Of(a) }
+
+// ActingMerchant is the merchant a merchant-realm request acts for, chosen by
+// the server from the principal's access, never from a client-supplied id
+// (404 MERCHANT_NOT_FOUND when there is none).
+func ActingMerchant(r *http.Request) (MerchantAccess, error) { return merchant.ActingMerchant(r) }
 
 // TenantResolver answers which merchants a merchant principal may act for.
 // IAM declares it, the Merchant module implements it, internal/app wires it.
-type TenantResolver = domain.TenantResolver
+type TenantResolver = merchant.TenantResolver
 
-// The session contributors: what the owning modules answer for the session
-// endpoints (Go ADR-0002 §3.1).
+// ─── Principals ──────────────────────────────────────────────────────────────
+
+// Directory is where IAM reads principals: one lookup per realm, by the Clerk
+// user id; a missing principal is (nil, nil). NewPostgresDirectory is the
+// real one; tests and the isolation matrix pass a fake.
+type Directory interface {
+	admin.Directory
+	merchant.Directory
+	customer.Directory
+}
+
 type (
-	SessionContributors = domain.SessionContributors
-	MerchantNavFlags    = domain.MerchantNavFlags
-	MealNavFlags        = domain.MealNavFlags
-	MerchantSessions    = domain.MerchantSessions
-	MerchantLifecycle   = domain.MerchantLifecycle
-	CustomerSessions    = domain.CustomerSessions
+	AdminRecord        = admin.Record
+	MerchantUserRecord = merchant.Record
+	CustomerRecord     = customer.Record
 )
 
-// Clerk webhooks (slice 8E).
+// ─── Sessions ────────────────────────────────────────────────────────────────
+
+// SessionContributors are what the owning modules answer for the session
+// endpoints (Go ADR-0002 §3.1): IAM decides who is asking and what they may
+// see; the merchant, meals and customer modules answer about their own data.
+type SessionContributors struct {
+	MerchantNav MerchantNavFlags
+	MealNav     MealNavFlags
+	Merchant    MerchantSessions
+	Customer    CustomerSessions
+}
+
 type (
-	WebhookRealmHealth = domain.WebhookRealmHealth
-	Provisioner        = domain.Provisioner
+	MerchantNavFlags  = admin.MerchantNavFlags
+	MealNavFlags      = admin.MealNavFlags
+	MerchantSessions  = merchant.Sessions
+	MerchantLifecycle = merchant.Lifecycle
+	CustomerSessions  = customer.Sessions
 )
+
+// ─── Clerk webhooks (slice 8E) ───────────────────────────────────────────────
+
+// Provisioner creates a principal on first request (§2.8).
+type Provisioner = core.Provisioner

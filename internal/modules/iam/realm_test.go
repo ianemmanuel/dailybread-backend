@@ -101,11 +101,11 @@ func newWorld(t *testing.T, dir fakeDir, mfa bool) world {
 			return httpx.OK(w, "anonymous")
 		}
 		out := map[string]any{"id": a.ID, "realm": a.Realm}
-		if a.Admin != nil {
-			out["permissions"], out["scopeValid"] = a.Admin.Permissions.Keys(), a.Admin.ScopeValid
+		if ad, ok := iam.AdminAuthorityOf(a); ok {
+			out["permissions"], out["scopeValid"] = ad.Permissions.Keys(), ad.ScopeValid
 		}
-		if a.Merchant != nil {
-			out["banned"] = a.Merchant.Banned
+		if mi, ok := iam.MerchantIdentityOf(a); ok {
+			out["banned"] = mi.Banned
 			if acc, err := iam.ActingMerchant(r); err == nil {
 				out["merchant"] = acc.MerchantID
 			}

@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/webhook"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/webhook"
 )
 
 // Instance is an in-process Clerk instance: an RSA key, a JWKS endpoint and a

@@ -196,7 +196,7 @@ The current `internal/db/{dbgen,paritycheck}` and `db/queries/parity_spike.sql` 
    - `docs/table-ownership.md` lists table → owning Go module → writer today. Today the writer is the Express backend for all 79 tables. Rows are added as modules arrive.
    - ADR-0004's rule still applies: one writer per table, so Go writes a table only after its capability has been cut over.
 6. **sqlc: one package per module.**
-   - Each module gets one `sql:` entry in `sqlc.yaml`: `queries: internal/modules/<m>/internal/store/queries`, `out: …/store/sqlc`, `package: sqlc`, `schema: db/migrations` (the applied history).
+   - Each module gets one `sql:` entry in `sqlc.yaml`: `queries: internal/modules/<m>/internal/store/queries`, `out: …/store/sqlc`, `package: sqlc`, `schema: db/migrations` (the applied history). (IAM's is `internal/core/store/…`, one query file per realm; see Go ADR-0002 §2.1.)
    - Set **`omit_unused_structs: true`**. Without it, every module's package gets all 79 table structs and 56 enums.
 7. **Local gateway (Caddy in `compose.yaml`).**
    - One port, default upstream the Express backend. Explicit path prefixes go to Go; stage 7 sends only `/health` and `/ready`.

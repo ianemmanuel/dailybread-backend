@@ -47,7 +47,8 @@ entry, and Express's archive job treats these rows like any other
 (`TestAuditLogIsAppendOnly`).
 
 **Enforced:** Go's only statements that write these tables are in
-`internal/modules/iam/internal/store/queries/webhooks.sql`.
+`internal/modules/iam/internal/core/store/queries/` (`merchant.sql`,
+`customer.sql`; the inbox and AuditLog in `inbox.sql`).
 `TestGoWritesOnlyItsColumns` parses every IAM query file and fails on any
 column outside the "Go writes" lists, and `TestConsumerAccountSharedRules`
 fails if an UPDATE sets `fullName` or `phone`, or sets `status` to anything
