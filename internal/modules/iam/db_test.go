@@ -54,8 +54,9 @@ func one[T any](t *testing.T, tx pgx.Tx, sql string, args ...any) T {
 }
 
 // Admins built the way the Express chain builds them (loadAdminUser's
-// include, then buildScopeContext and loadPermissions), from real seed roles
-// and permissions.
+// include, then buildScopeContext and loadPermissions). The role and its
+// permission pool are created here, so the test needs only a migrated
+// database (CI), not the seed.
 func TestPostgresDirectoryAdmins(t *testing.T) {
 	tx := testTx(t)
 	ctx := context.Background()
@@ -66,11 +67,14 @@ func TestPostgresDirectoryAdmins(t *testing.T) {
 		VALUES ($1,'ZZ IAM Active','Africa/Nairobi','zz-iam-active','ACTIVE') RETURNING "id"`, countryID)
 	closedCity := one[string](t, tx, `INSERT INTO "City" ("countryId","name","timezone","slug","status")
 		VALUES ($1,'ZZ IAM Closed','Africa/Nairobi','zz-iam-closed','INACTIVE') RETURNING "id"`, countryID)
-	roleID := one[string](t, tx, `SELECT "id" FROM "AdminRole" WHERE "name" = 'merchant_ops'`)
-	inPool := one[string](t, tx, `SELECT p."key" FROM "AdminRolePermission" rp JOIN "AdminPermission" p ON p."id" = rp."permissionId"
-		WHERE rp."roleId" = $1 AND p."isActive" ORDER BY p."key" LIMIT 1`, roleID)
-	outOfPool := one[string](t, tx, `SELECT p."key" FROM "AdminPermission" p WHERE p."isActive" AND p."id" NOT IN
-		(SELECT "permissionId" FROM "AdminRolePermission" WHERE "roleId" = $1) ORDER BY p."key" LIMIT 1`, roleID)
+	// The role's NAME decides its allowed scopes, so it is merchant_ops: the
+	// seeded row if there is one, else created (rolled back either way).
+	roleID := one[string](t, tx, `INSERT INTO "AdminRole" ("name","displayName") VALUES ('merchant_ops','Merchant Ops')
+		ON CONFLICT ("name") DO UPDATE SET "name" = EXCLUDED."name" RETURNING "id"`)
+	inPool, outOfPool := "zz:iam:in-pool", "zz:iam:out-of-pool"
+	poolPerm := one[string](t, tx, `INSERT INTO "AdminPermission" ("key","module") VALUES ($1,'zz') RETURNING "id"`, inPool)
+	exec(t, tx, `INSERT INTO "AdminPermission" ("key","module") VALUES ($1,'zz')`, outOfPool)
+	exec(t, tx, `INSERT INTO "AdminRolePermission" ("roleId","permissionId") VALUES ($1,$2)`, roleID, poolPerm)
 
 	mkAdmin := func(tag, status, scopeType string, country, city any) string {
 		id := one[string](t, tx, `INSERT INTO "AdminUser" ("email","firstName","lastName","status","roleId","externalAuthId")
