@@ -40,7 +40,7 @@ func TestMerchantsFor(t *testing.T) {
 
 	country := one(`INSERT INTO "Country" ("name","code","currency","phoneCode","slug")
 		VALUES ('ZZ Tenant','ZZTN','KES','+99992','zz-tenant-country') RETURNING "id"`)
-	mtype := one(`SELECT "id" FROM "MerchantType" ORDER BY "id" LIMIT 1`)
+	mtype := one(`INSERT INTO "MerchantType" ("name","slug") VALUES ('ZZ Tenant Type','zz-tenant-type') RETURNING "id"`)
 	owner := one(`INSERT INTO "MerchantUser" ("externalAuthId","email") VALUES ('user_zz_tenant','zz-tenant@example.test') RETURNING "id"`)
 	onboarding := one(`INSERT INTO "MerchantUser" ("externalAuthId","email") VALUES ('user_zz_tenant2','zz-tenant2@example.test') RETURNING "id"`)
 	app := one(`INSERT INTO "MerchantApplication" ("countryId","merchantTypeId","userId") VALUES ($1,$2,$3) RETURNING "id"`, country, mtype, owner)
