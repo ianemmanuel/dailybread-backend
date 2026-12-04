@@ -105,3 +105,9 @@ type (
 	MerchantLifecycle   = domain.MerchantLifecycle
 	CustomerSessions    = domain.CustomerSessions
 )
+
+// Clerk webhooks (slice 8E).
+type (
+	WebhookRealmHealth = domain.WebhookRealmHealth
+	Provisioner        = domain.Provisioner
+)

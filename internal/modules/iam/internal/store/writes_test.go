@@ -1,0 +1,134 @@
+package store
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// iamColumns are the principal columns the Go backend may write during the
+// IAM transition (ADR-0004 §2 exception, Go ADR-0002 §3.2,
+// docs/table-ownership.md). Express writes the others; no column has two
+// writers except ConsumerAccount.status, which Go only sets to 'DELETED'.
+var iamColumns = map[string][]string{
+	"MerchantUser":    {"externalAuthId", "email", "isDeleted", "clerkUpdatedAt", "updatedAt"},
+	"ConsumerAccount": {"externalAuthId", "email", "fullName", "phone", "status", "deletedAt", "clerkUpdatedAt", "updatedAt"},
+	// IAM's own table.
+	"ClerkWebhookEvent": {"svixId", "realm", "type", "clerkUserId", "eventAt", "payload", "status", "attempts", "lastError", "processedAt", "updatedAt"},
+}
+
+var (
+	insertRe = regexp.MustCompile(`(?is)INSERT\s+INTO\s+"(\w+)"\s*\(([^)]*)\)`)
+	updateRe = regexp.MustCompile(`(?is)UPDATE\s+"(\w+)"\s+SET\s+(.*?)\s+WHERE`)
+	setColRe = regexp.MustCompile(`"(\w+)"\s*=`)
+	colRe    = regexp.MustCompile(`"(\w+)"`)
+	deleteRe = regexp.MustCompile(`(?i)DELETE\s+FROM\s+"(\w+)"`) // "WHERE" inside a SET would end updateRe early; IAM's never has one
+)
+
+func writesIn(t *testing.T) map[string][]string {
+	t.Helper()
+	files, err := filepath.Glob("queries/*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no query files: %v", err)
+	}
+	got := map[string][]string{}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := stripComments(string(b))
+		for _, m := range insertRe.FindAllStringSubmatch(src, -1) {
+			for _, c := range colRe.FindAllStringSubmatch(m[2], -1) {
+				got[m[1]] = append(got[m[1]], c[1])
+			}
+		}
+		for _, m := range updateRe.FindAllStringSubmatch(src, -1) {
+			for _, c := range setColRe.FindAllStringSubmatch(m[2], -1) {
+				got[m[1]] = append(got[m[1]], c[1])
+			}
+		}
+		if m := deleteRe.FindStringSubmatch(src); m != nil {
+			t.Errorf("%s: DELETE FROM %s — IAM never removes rows", f, m[1])
+		}
+	}
+	return got
+}
+
+func stripComments(s string) string {
+	var out []string
+	for _, l := range strings.Split(s, "\n") {
+		if i := strings.Index(l, "--"); i >= 0 {
+			l = l[:i]
+		}
+		out = append(out, l)
+	}
+	return strings.Join(out, "\n")
+}
+
+// TestGoWritesOnlyItsColumns: every column IAM's SQL writes is one IAM owns.
+func TestGoWritesOnlyItsColumns(t *testing.T) {
+	got := writesIn(t)
+	if len(got["MerchantUser"]) == 0 || len(got["ConsumerAccount"]) == 0 || len(got["ClerkWebhookEvent"]) == 0 {
+		t.Fatalf("parsed too little (%v): the test would pass vacuously", got)
+	}
+	for table, cols := range got {
+		allowed, ok := iamColumns[table]
+		if !ok {
+			t.Errorf("IAM writes %s, which it does not own", table)
+			continue
+		}
+		for _, c := range cols {
+			if !slices.Contains(allowed, c) {
+				t.Errorf("IAM writes %s.%s, an Express-owned column (docs/table-ownership.md)", table, c)
+			}
+		}
+	}
+}
+
+// The two shared-row rules that a column list cannot express.
+func TestConsumerAccountSharedRules(t *testing.T) {
+	b, err := os.ReadFile("queries/webhooks.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := stripComments(string(b))
+	for _, m := range updateRe.FindAllStringSubmatch(src, -1) {
+		if m[1] != "ConsumerAccount" {
+			continue
+		}
+		set := m[2]
+		// Name and phone: at creation only (the Customer module owns them after).
+		for _, c := range []string{"fullName", "phone"} {
+			if strings.Contains(set, `"`+c+`"`) {
+				t.Errorf("an UPDATE writes ConsumerAccount.%s: %s", c, set)
+			}
+		}
+		// status: only ever to DELETED, and only from a live status.
+		if strings.Contains(set, `"status"`) && !regexp.MustCompile(`"status"\s*=\s*'DELETED'`).MatchString(set) {
+			t.Errorf("an UPDATE sets ConsumerAccount.status to something other than DELETED: %s", set)
+		}
+	}
+	if !regexp.MustCompile(`(?s)SET "status" = 'DELETED'.*WHERE "externalAuthId" = \$1 AND "status" <> 'DELETED'`).MatchString(src) {
+		t.Error("the customer deletion must be conditional on a live status (WHERE status <> 'DELETED')")
+	}
+}
+
+// A guard on the guard: a forbidden column is caught.
+func TestColumnParserCatchesAForbiddenWrite(t *testing.T) {
+	src := `UPDATE "MerchantUser" SET "isActive" = false, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = $1;`
+	m := updateRe.FindStringSubmatch(src)
+	if m == nil {
+		t.Fatal("no match")
+	}
+	var cols []string
+	for _, c := range setColRe.FindAllStringSubmatch(m[2], -1) {
+		cols = append(cols, c[1])
+	}
+	if !slices.Contains(cols, "isActive") || slices.Contains(iamColumns["MerchantUser"], "isActive") {
+		t.Fatalf("parser missed isActive: %v", cols)
+	}
+}

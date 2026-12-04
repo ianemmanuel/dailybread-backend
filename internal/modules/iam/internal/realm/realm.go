@@ -22,12 +22,39 @@ type Realm struct {
 	verifier *token.Verifier
 	dir      domain.Directory
 	tenants  domain.TenantResolver
+	prov     domain.Provisioner // merchant and customer realms; nil = no first-request provisioning
 }
 
 // New builds the realm of audience: its token verifier, where its principals
 // are read, and (merchant realm) which merchants a principal may act for.
 func New(audience auth.Audience, v *token.Verifier, dir domain.Directory, tenants domain.TenantResolver) *Realm {
 	return &Realm{audience: audience, verifier: v, dir: dir, tenants: tenants}
+}
+
+// WithProvisioner turns on first-request provisioning (ADR-0002 §2.8): a
+// verified token whose Clerk user has no principal gets one, its profile read
+// from the Clerk Backend API. Merchant and customer realms only; an admin is
+// linked, never created.
+func (rl *Realm) WithProvisioner(p domain.Provisioner) *Realm {
+	if rl.audience == auth.Merchant || rl.audience == auth.Customer {
+		rl.prov = p
+	}
+	return rl
+}
+
+// provision runs first-request provisioning; true when a principal now exists.
+// A failure is logged and the caller answers as if there were none.
+func (rl *Realm) provision(ctx context.Context, extID string) bool {
+	if rl.prov == nil {
+		return false
+	}
+	ok, err := rl.prov.Provision(ctx, rl.audience, extID)
+	if err != nil {
+		logger.FromContext(ctx).Error("First-request provisioning failed",
+			slog.String("realm", string(rl.audience)), slog.String("err", err.Error()))
+		return false
+	}
+	return ok
 }
 
 // Authenticate verifies the bearer token against this realm's issuer only, so
@@ -132,6 +159,11 @@ func (rl *Realm) resolveMerchant(ctx context.Context, extID string) (*domain.Act
 	if err != nil {
 		return nil, err
 	}
+	if rec == nil && rl.provision(ctx, extID) {
+		if rec, err = rl.dir.MerchantUser(ctx, extID); err != nil {
+			return nil, err
+		}
+	}
 	if rec == nil {
 		return nil, domain.ErrMerchantNotFound
 	}
@@ -163,6 +195,11 @@ func (rl *Realm) resolveCustomer(ctx context.Context, extID string) (*domain.Act
 	rec, err := rl.dir.Customer(ctx, extID)
 	if err != nil {
 		return nil, err
+	}
+	if rec == nil && rl.provision(ctx, extID) {
+		if rec, err = rl.dir.Customer(ctx, extID); err != nil {
+			return nil, err
+		}
 	}
 	if rec == nil {
 		logger.FromContext(ctx).Warn("No consumer account for a verified customer token", slog.String("externalAuthId", extID))
