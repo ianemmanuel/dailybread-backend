@@ -72,6 +72,9 @@ func loadClerk(get func(key, def string) string, env Env) (map[auth.Audience]Cle
 		if r.SecretKey != "" && !strings.HasPrefix(r.SecretKey, "sk_") {
 			errs = append(errs, fmt.Errorf("%sSECRET_KEY: not a Clerk secret key (sk_…)", p))
 		}
+		if env == EnvProduction && a == auth.Admin && r.SecretKey == "" {
+			errs = append(errs, fmt.Errorf("%sSECRET_KEY: required in production (admin invitations, suspension, deactivation)", p))
+		}
 		if env == EnvProduction && webhookRealms[a] {
 			if r.WebhookSecret == "" {
 				errs = append(errs, fmt.Errorf("%sWEBHOOK_SECRET: required in production (the realm's Clerk webhook)", p))

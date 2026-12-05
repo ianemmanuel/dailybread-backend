@@ -2,6 +2,7 @@ package iam
 
 import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/clerkapi"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/provision"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/admin"
@@ -82,12 +83,12 @@ type adminRoute struct {
 
 // adminIdentityRoutes are the 8F-1 reads (8F plan §1.1 R1-R8), which the
 // ERP's Identity pages reach through the gateway's GET-only rule, and the
-// 8F-2 writes built so far (8F-2a: W1, W5-W8, W13; 8F-2b: W3, W4), each with its Express
+// 8F-2 writes built so far (8F-2a: W1, W5-W8, W13; 8F-2b: W3, W4; 8F-2c: W2, W9-W12), each with its Express
 // route's permission. The writes are unrouted until the 8F-2 cutover: the
 // gateway sends every non-GET under /users to Express.
-func adminIdentityRoutes(db store.TxDB) []adminRoute {
+func adminIdentityRoutes(db store.TxDB, clerk *clerkapi.Client, inviteURL string) []adminRoute {
 	h := &identity.Reads{DB: db}
-	wr := &identity.Writes{DB: db}
+	wr := &identity.Writes{DB: db, Clerk: clerk, InviteURL: inviteURL}
 	perm := func(k admin.PermissionKey) auth.Policy { return admin.AnyPermission(k) }
 	read := admin.AnyPermission(admin.PermAdminUsersProfilesRead)
 	assign := admin.AnyPermission(admin.PermAdminUsersPermissionsManage, admin.PermAdminUsersPermissionsRecover)
@@ -115,6 +116,13 @@ func adminIdentityRoutes(db store.TxDB) []adminRoute {
 		// 8F-2b: grants (the route decides the mode).
 		{"PUT /api/admin/v1/users/{id}/permissions", perm(admin.PermAdminUsersPermissionsManage), wr.UpdatePermissions(identity.ModeDelegation)},
 		{"PUT /api/admin/v1/users/{id}/permissions/recovery", perm(admin.PermAdminUsersPermissionsRecover), wr.UpdatePermissions(identity.ModeRecovery)},
+
+		// 8F-2c: the lifecycle writes with Clerk.
+		{"POST /api/admin/v1/users/{id}/invite", perm(admin.PermAdminUsersInvitationsSend), wr.Invite},
+		{"POST /api/admin/v1/users/{id}/suspend", perm(admin.PermAdminUsersAccountsSuspend), wr.Suspend},
+		{"POST /api/admin/v1/users/{id}/reinstate", perm(admin.PermAdminUsersAccountsReinstate), wr.Reinstate},
+		{"POST /api/admin/v1/users/{id}/reactivate", perm(admin.PermAdminUsersAccountsReinstate), wr.Reactivate},
+		{"POST /api/admin/v1/users/{id}/deactivate", perm(admin.PermAdminUsersAccountsDeactivate), wr.Deactivate},
 	}
 }
 

@@ -151,6 +151,7 @@ type adminSpec struct {
 	middle, employee                         any
 	grantKeys                                []string // instead of the whole pool
 	setup                                    string   // an AdminPermissionSetup row in this status
+	external                                 bool     // linked to a made-up Clerk id (only the fake Clerk sees it)
 }
 
 func (r *runner) fixtures() error {
@@ -220,6 +221,14 @@ func (r *runner) fixtures() error {
 		{name: "t-courier-noscope", role: "courier_ops"},
 		{name: "t-norole2", scope: "COUNTRY", country: r.country},
 		{name: "t-gdeact", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "deactivated"},
+		// 8F-2c: the lifecycle with Clerk.
+		{name: "t-inv", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "pending", middle: "Inv"},
+		{name: "t-inv-norole", scope: "COUNTRY", country: r.country, status: "pending"},
+		{name: "t-inv-granted", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "pending", grants: true},
+		{name: "t-life", role: "merchant_ops", scope: "COUNTRY", country: r.country, external: true, grants: true},
+		{name: "t-life2", role: "finance", scope: "COUNTRY", country: r.country, status: "invited", setup: "PENDING", external: true},
+		{name: "t-life3", role: "merchant_ops", scope: "COUNTRY", country: r.country},
+		{name: "t-ldeact", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "deactivated"},
 	}
 	r.ids = map[string]string{}
 	r.sessions = map[string]*harness.Session{}
@@ -255,6 +264,12 @@ func (r *runner) admin(s adminSpec) error {
 		return err
 	}
 	r.ids[s.name] = id
+	if s.external {
+		if _, err := r.dev.pool.Exec(r.ctx, `UPDATE "AdminUser" SET "externalAuthId" = $2, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = $1`,
+			id, "user_dualrun_"+r.marker+"_"+strings.ReplaceAll(s.name, "-", "_")); err != nil {
+			return err
+		}
+	}
 	if s.grants && s.role != "" {
 		gr, err := r.dev.pool.Query(r.ctx, `INSERT INTO "AdminUserPermission" ("adminUserId", "permissionId", "grantedById")
 			SELECT $1, rp."permissionId", $1 FROM "AdminRolePermission" rp WHERE rp."roleId" = $2 RETURNING "id"`, id, roleID)
