@@ -1,8 +1,6 @@
 package app
 
 import (
-	"strings"
-
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
@@ -34,7 +32,7 @@ func newModules(d Deps) modules {
 	m.iam = iam.New(d.Config.Clerk, iam.Deps{
 		Directory:   iam.NewPostgresDirectory(d.DB),
 		DB:          d.DB,
-		ClerkAPIURL: clerkBackendURL(d.Config.ClerkAPIURL),
+		ClerkAPIURL: iam.ClerkBackendURL(d.Config.ClerkAPIURL),
 		// The admin lifecycle writes (8F-2c) send Clerk invitations.
 		AdminInviteRedirectURL: d.Config.ClerkAdminInviteRedirectURL,
 		Tenants:                m.merchant,
@@ -70,14 +68,4 @@ func (m modules) authenticators() map[auth.Audience]auth.Authenticator {
 		out[a] = authn
 	}
 	return out
-}
-
-// clerkBackendURL turns CLERK_API_URL, which means what it means to the
-// Express backend's SDK (the host, without the API version), into the
-// versioned base the Go client takes. Empty stays empty (the real Clerk).
-func clerkBackendURL(apiURL string) string {
-	if apiURL == "" {
-		return ""
-	}
-	return strings.TrimRight(apiURL, "/") + "/v1"
 }

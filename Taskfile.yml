@@ -51,6 +51,14 @@ tasks:
       OUT: '{{.OUT | default (print (env "TEMP" | default "/tmp") "/dualrun")}}'
     cmds: ['go run ./cmd/dualrun run -out "{{.OUT}}" {{.CLI_ARGS}}']
 
+  admincatalog:
+    desc: "Admin permission catalog sync (8F plan §4): -- sync (dry run), -- sync -apply, -- sync -apply -confirm-removals"
+    cmds: ['go run ./cmd/admincatalog {{.CLI_ARGS}}']
+
+  superadmin:
+    desc: "Create (or re-invite) a super admin: -- -email you@example.com -name \"First Last\" (needs CLERK_ADMIN_SECRET_KEY)"
+    cmds: ['go run ./cmd/superadmin {{.CLI_ARGS}}']
+
   sqlc:
     desc: Generate each module's store/sqlc package (fails with "no packages" until a module adds queries)
     cmds: [sqlc generate]

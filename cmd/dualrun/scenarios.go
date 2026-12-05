@@ -169,6 +169,8 @@ func (r *runner) scenarios() []scenario {
 		{"W9-W12 lifecycle", lifecycle()},
 		{"8F-2d admin webhook", r.adminWebhook()},
 		{"A1-A3 reviewer availability", reviewers()},
+		// Last: fix27 sets its accounts aside for the rest of the run.
+		{"8F-2e super-admin CLI", superadminCLI()},
 	}
 }
 
@@ -396,5 +398,34 @@ func reviewers() []step {
 		list("list: kenya", "idkenya"),
 		set("available again", "idglobal", "{id:t-rev1}", s(`{"availability":"AVAILABLE"}`)),
 		list("list: country after", "idcountry"),
+	}
+}
+
+// superadminCLI runs create-super-admin.ts (copy A) and cmd/superadmin
+// (copy B) with the same arguments and answers (cli.go): the refusals, a
+// creation in each name style, the re-invitation of an account that never
+// activated, and the declared fixes #25 (address case), #26 (expiry and
+// revocation) and #27 (no re-invitation of a suspended or deactivated
+// account), each a named rule in expectations.go.
+func superadminCLI() []step {
+	run := func(name, expect string, args []string, answers ...answer) step {
+		return step{name: name, expect: expect, cli: args, answers: answers}
+	}
+	yes := func(prompt string) answer { return answer{waitFor: prompt, reply: "y"} }
+	no := func(prompt string) answer { return answer{waitFor: prompt, reply: "n"} }
+	const cont, resend = "Continue?", "Resend the Clerk invitation"
+	return []step{
+		run("invalid email", "", []string{"--email", "not-an-email", "--name", "Ann Bee"}),
+		run("created (--name)", "fix26:sa-new", []string{"--email", "{email:sa-new}", "--name", "Sam Q New"}, yes(cont)),
+		run("re-invited while invited", "fix26:sa-new", []string{"--email", "{email:sa-new}"}, yes(resend)),
+		run("created, address in upper case", "fix25:sa-mixed,fix26:sa-mixed", []string{"--email", "{upper:sa-mixed}", "--name", "Mia Case"}, yes(cont)),
+		run("created (--first/--middle/--last)", "fix26:sa-parts", []string{"--email", "{email:sa-parts}", "--first", "Pat", "--middle", "  ", "--last", "Parts"}, yes(cont)),
+		run("active account refused", "", []string{"--email", "{email:idglobal}", "--name", "Id Global"}),
+		run("aborted at the summary", "", []string{"--email", "{email:sa-abort}", "--name", "Abe Rt"}, no(cont)),
+		run("--name of one word", "", []string{"--email", "{email:sa-one}", "--name", "Solo"}),
+		run("pending account re-invited", "fix26:sa-pending", []string{"--email", "{email:sa-pending}"}, yes(resend)),
+		run("re-invitation declined", "", []string{"--email", "{email:sa-pending}"}, no(resend)),
+		run("suspended account", "fix27:sa-susp", []string{"--email", "{email:sa-susp}"}, yes(resend)),
+		run("deactivated account", "fix27:sa-deact", []string{"--email", "{email:sa-deact}"}, yes(resend)),
 	}
 }

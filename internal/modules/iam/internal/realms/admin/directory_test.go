@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/admin/catalog"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/database"
 )
 
@@ -130,8 +131,18 @@ func TestPostgresDirectoryAdmins(t *testing.T) {
 	}
 }
 
-// TestEveryGoPermissionKeyIsSeeded pins the keys Go checks to the catalog,
-// which is seed data in @repo/db until 8F (ADR-0002 §3.4).
+// TestEveryGoPermissionKeyIsInTheCatalog: every key Go checks is in the Go
+// catalog (8F-2e), which `admincatalog sync` writes active.
+func TestEveryGoPermissionKeyIsInTheCatalog(t *testing.T) {
+	for _, k := range GoPermissionKeys {
+		if !catalog.Has(string(k)) {
+			t.Errorf("%s is checked by Go but is not in the catalog (realms/admin/catalog/data.go)", k)
+		}
+	}
+}
+
+// TestEveryGoPermissionKeyIsSeeded: and the database in use holds each one
+// active (skipped where the catalog was never synced or seeded).
 func TestEveryGoPermissionKeyIsSeeded(t *testing.T) {
 	tx := testTx(t)
 	active, err := ActivePermissionKeys(context.Background(), tx)
@@ -139,11 +150,11 @@ func TestEveryGoPermissionKeyIsSeeded(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(active) == 0 {
-		t.Skip("no permissions seeded: run pnpm db:seed in ../DailyBread")
+		t.Skip("no permissions in the database: run `task admincatalog -- sync -apply`")
 	}
 	for _, k := range GoPermissionKeys {
 		if !slices.Contains(active, string(k)) {
-			t.Errorf("%s is checked by Go but is not an active permission in the database (add it to permissions.data.ts)", k)
+			t.Errorf("%s is checked by Go but is not an active permission in the database (run the catalog sync)", k)
 		}
 	}
 }

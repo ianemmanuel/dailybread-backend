@@ -223,6 +223,10 @@ func (r *runner) startServers() error {
 	if out, err := exec.CommandContext(r.ctx, "go", "build", "-o", bin, "./cmd/api").CombinedOutput(); err != nil {
 		return fmt.Errorf("go build ./cmd/api: %w\n%s", err, out)
 	}
+	r.apiBin = bin
+	if out, err := exec.CommandContext(r.ctx, "go", "build", "-o", r.superadminBin(), "./cmd/superadmin").CombinedOutput(); err != nil {
+		return fmt.Errorf("go build ./cmd/superadmin: %w\n%s", err, out)
+	}
 	goCmd := exec.CommandContext(context.Background(), bin)
 	// The admin lifecycle writes (8F-2c) call Clerk with the admin realm's
 	// key and send the invitation's redirect URL: Go takes both from the

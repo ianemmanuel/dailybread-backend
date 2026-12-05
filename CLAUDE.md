@@ -22,6 +22,8 @@ The Go modular monolith that will replace the Express API (`../DailyBread/apps/b
 | `internal/modules/meals` · `geography` · `customer` | Skeletons holding the session reads: the flagged-dish dot (`meals/internal/store`); the `@repo/geo` model and rules (`geography/internal/geo`) and operating cities with the 60 s cache (`geography/internal/store`); the address book and markets (`customer/internal/session`) |
 | `cmd/sessiondiff` | The Express ↔ Go diff harness (`task session-diff`; see *Proving a route move* below) |
 | `cmd/dualrun` | The 8F-2 **write-parity** harness (`task dual-run`): Express (:8012, DB copy A) and Go (:8011, copy B), both cloned from one snapshot and pointed at a recording fake Clerk, run the same scripted writes; every step must give equal bytes, rows and Clerk calls. The rules are in `normalise.go`, the scenarios in `scenarios.go` (8F plan §3.2) |
+| `cmd/admincatalog` | The admin permission-catalog sync (`task admincatalog -- sync [-apply [-confirm-removals]]`): makes `AdminPermission`/`AdminRole`/`AdminRolePermission`, the super admins' grants and the system user equal the Go catalog (`iam/internal/realms/admin/catalog`, ADR-0002 §3.4). Dry run by default; not applied before the 8F-2 cutover |
+| `cmd/superadmin` | The super-admin bootstrap (`task superadmin -- -email … -name "First Last"`), the Go port of `create-super-admin.ts` with 8F plan fixes #25-#27 |
 | `cmd/internal/harness` | What the two harnesses share: the development-Clerk client (sign-in as a browser, `+clerk_test` users only) and the JSON diff |
 | `internal/modules/<name>/internal/<unit>` | Private, compiler-enforced. One sub-package per real unit (e.g. `domain`, `store`, `session`, `token`), not per layer for tidiness. `store/queries/*.sql` → `store/sqlc/` (generated) |
 | `db/schema/*.sql` | **Desired state.** Plain Postgres DDL, loaded in lexicographic order |
@@ -32,7 +34,7 @@ The Go modular monolith that will replace the Express API (`../DailyBread/apps/b
 
 ## Tasks (`Taskfile.yml`, go-task; loads `.env`)
 
-`task up` (db + gateway) · `task run` (:8001) · `task test` · `task lint` · `task check` (build, vet, test, lint) · `task session-diff` · `task dual-run` (starts its own servers on :8011/:8012; creates and drops only its own `dualrun_*_<marker>` databases; `dualrun cleanup -manifest …` finishes a run that died) · `task sqlc` · `task migrate-diff NAME=…` · `task migrate-apply` · `task migrate-status`. Database tests need `DATABASE_URL` (from `.env`), and only read or roll back.
+`task up` (db + gateway) · `task run` (:8001) · `task test` · `task lint` · `task check` (build, vet, test, lint) · `task session-diff` · `task dual-run` (starts its own servers on :8011/:8012; creates and drops only its own `dualrun_*_<marker>` databases; `dualrun cleanup -manifest …` finishes a run that died) · `task admincatalog -- sync` · `task superadmin -- -email …` · `task sqlc` · `task migrate-diff NAME=…` · `task migrate-apply` · `task migrate-status`. Database tests need `DATABASE_URL` (from `.env`), and only read or roll back.
 
 ## Ports and the local gateway
 
