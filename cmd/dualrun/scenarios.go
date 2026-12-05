@@ -158,6 +158,68 @@ func (r *runner) scenarios() []scenario {
 			req("self back", "idglobal", "PATCH", users+"/{id:idglobal}/availability", s(`{"availability":"AVAILABLE"}`)),
 			req("deactivated", "idglobal", "PATCH", users+"/{id:t-deact}/availability", s(`{"availability":"UNAVAILABLE"}`)),
 		}},
+		{"W3 permissions", w3()},
+		{"W4 recovery", w4()},
+	}
+}
+
+func w3() []step {
+	put := func(name, actor, target string, body *string) step {
+		return req(name, actor, "PUT", users+"/"+target+"/permissions", body)
+	}
+	return []step{
+		put("no body", "ops", "{id:t-g1}", nil),
+		put("mode refused", "ops", "{id:t-g1}", s(`{"permissionKeys":[],"mode":"recovery"}`)),
+		put("keys missing", "ops", "{id:t-g1}", s(`{}`)),
+		put("keys null", "ops", "{id:t-g1}", s(`{"permissionKeys":null}`)),
+		put("keys a string", "ops", "{id:t-g1}", s(`{"permissionKeys":"merchants:accounts:read"}`)),
+		put("bad key shape", "ops", "{id:t-g1}", s(`{"permissionKeys":["Merchants:accounts:read"]}`)),
+		put("duplicate keys", "ops", "{id:t-g1}", s(`{"permissionKeys":["merchants:accounts:read","merchants:accounts:read"]}`)),
+		put("baseline null", "ops", "{id:t-g1}", s(`{"permissionKeys":[],"expectedGrants":null}`)),
+		put("baseline not strings", "ops", "{id:t-g1}", s(`{"permissionKeys":[],"expectedGrants":[1]}`)),
+		put("unknown target", "ops", "nope", s(`{"permissionKeys":[]}`)),
+		put("self", "ops", "{id:ops}", s(`{"permissionKeys":[]}`)),
+		put("super_admin target", "ops", "{id:t-super}", s(`{"permissionKeys":[]}`)),
+		put("city grantor", "opscity", "{id:t-g1}", s(`{"permissionKeys":[]}`)),
+		put("no role", "ops", "{id:t-norole2}", s(`{"permissionKeys":[]}`)),
+		put("other role", "ops", "{id:t-fin}", s(`{"permissionKeys":[]}`)),
+		put("out of pool", "ops", "{id:t-g1}", s(`{"permissionKeys":["finance:tax:read"]}`)),
+		put("not held", "lead", "{id:t-g1}", s(`{"permissionKeys":["merchants:accounts:ban"]}`)),
+		put("deactivated (after policy)", "ops", "{id:t-gdeact}", s(`{"permissionKeys":["merchants:accounts:read"]}`)),
+		put("stale baseline", "ops", "{id:t-g2}", s(`{"permissionKeys":[],"expectedGrants":["merchants:accounts:read"]}`)),
+		put("granted, unsorted", "ops", "{id:t-g1}", s(`{"permissionKeys":["merchants:appeals:read","merchants:accounts:suspend","merchants:accounts:read"],"expectedGrants":[]}`)),
+		put("removal not held", "lead", "{id:t-g1}", s(`{"permissionKeys":["merchants:accounts:read"]}`)),
+		put("replaced", "ops", "{id:t-g1}", s(`{"permissionKeys":["merchants:accounts:ban","merchants:accounts:read"],"expectedGrants":["merchants:accounts:read","merchants:accounts:suspend","merchants:appeals:read"]}`)),
+		put("duplicate baseline matches", "ops", "{id:t-g1}", s(`{"permissionKeys":["merchants:accounts:read"],"expectedGrants":["merchants:accounts:read","merchants:accounts:read"]}`)),
+		put("lead within held keys", "lead", "{id:t-g1}", s(`{"permissionKeys":["merchants:accounts:read","merchants:accounts:suspend"]}`)),
+		put("setup completed", "ops", "{id:t-setup}", s(`{"permissionKeys":["merchants:accounts:read"],"expectedGrants":[]}`)),
+		put("someone completed the setup", "ops", "{id:t-setup}", s(`{"permissionKeys":["merchants:accounts:ban"],"expectedGrants":[]}`)),
+		put("suspended target accepted", "ops", "{id:t-susp}", s(`{"permissionKeys":["merchants:accounts:read"]}`)),
+		put("cleared", "ops", "{id:t-g2}", s(`{"permissionKeys":[]}`)),
+		put("cleared again", "ops", "{id:t-g2}", s(`{"permissionKeys":[],"expectedGrants":[]}`)),
+	}
+}
+
+func w4() []step {
+	put := func(name, actor, target string, body *string) step {
+		return req(name, actor, "PUT", users+"/"+target+"/permissions/recovery", body)
+	}
+	return []step{
+		put("no body", "idglobal", "{id:t-fin}", nil),
+		put("roleId refused", "idglobal", "{id:t-fin}", s(`{"permissionKeys":[],"roleId":"x"}`)),
+		put("no permission", "opscity", "{id:t-fin}", s(`{"permissionKeys":[]}`)),
+		put("self", "idglobal", "{id:idglobal}", s(`{"permissionKeys":[]}`)),
+		put("super_admin target", "idglobal", "{id:t-super}", s(`{"permissionKeys":[]}`)),
+		put("recovery-protected role", "idglobal", "{id:t-idadmin}", s(`{"permissionKeys":[]}`)),
+		put("no role", "idglobal", "{id:t-norole2}", s(`{"permissionKeys":[]}`)),
+		put("no scope, global actor", "idglobal", "{id:t-courier-noscope}", s(`{"permissionKeys":[]}`)),
+		put("no scope, country actor", "idcountry", "{id:t-courier-noscope}", s(`{"permissionKeys":[]}`)),
+		put("other country", "idkenya", "{id:t-fin}", s(`{"permissionKeys":[]}`)),
+		put("out of pool", "idglobal", "{id:t-fin}", s(`{"permissionKeys":["merchants:accounts:ban"]}`)),
+		put("deactivated", "idglobal", "{id:t-gdeact}", s(`{"permissionKeys":["merchants:accounts:read"]}`)),
+		put("keys the actor lacks", "idglobal", "{id:t-fin}", s(`{"permissionKeys":["finance:tax:read","admin_users:permissions:manage","finance:payouts:read"],"expectedGrants":[]}`)),
+		put("country recoverer replaces", "idcountry", "{id:t-fin}", s(`{"permissionKeys":["finance:tax:read"],"expectedGrants":["admin_users:permissions:manage","finance:payouts:read","finance:tax:read"]}`)),
+		put("stale baseline", "idcountry", "{id:t-fin}", s(`{"permissionKeys":[],"expectedGrants":[]}`)),
 	}
 }
 

@@ -149,6 +149,8 @@ type adminSpec struct {
 	name, role, scope, country, city, status string
 	actor, grants                            bool
 	middle, employee                         any
+	grantKeys                                []string // instead of the whole pool
+	setup                                    string   // an AdminPermissionSetup row in this status
 }
 
 func (r *runner) fixtures() error {
@@ -207,6 +209,17 @@ func (r *runner) fixtures() error {
 		{name: "t-pending", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "pending"},
 		{name: "t-avail", role: "merchant_ops", scope: "COUNTRY", country: r.country},
 		{name: "t-edit", role: "merchant_ops", scope: "COUNTRY", country: r.country, middle: "Q", employee: "E-9"},
+		// 8F-2b: grants.
+		{name: "lead", role: "merchant_ops", scope: "COUNTRY", country: r.country, actor: true,
+			grantKeys: []string{"admin_users:permissions:manage", "merchants:accounts:read", "merchants:accounts:suspend"}},
+		{name: "t-g1", role: "merchant_ops", scope: "COUNTRY", country: r.country},
+		{name: "t-g2", role: "merchant_ops", scope: "COUNTRY", country: r.country, grants: true},
+		{name: "t-setup", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "invited", setup: "PENDING"},
+		{name: "t-susp", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "suspended"},
+		{name: "t-fin", role: "finance", scope: "COUNTRY", country: r.country},
+		{name: "t-courier-noscope", role: "courier_ops"},
+		{name: "t-norole2", scope: "COUNTRY", country: r.country},
+		{name: "t-gdeact", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "deactivated"},
 	}
 	r.ids = map[string]string{}
 	r.sessions = map[string]*harness.Session{}
@@ -263,6 +276,38 @@ func (r *runner) admin(s adminSpec) error {
 				r.m.Rows = append(r.m.Rows, rowEntry{Table: "AdminUserPermission", ID: g})
 			}
 		}); err != nil {
+			return err
+		}
+	}
+	if len(s.grantKeys) > 0 {
+		var gids []string
+		gr, err := r.dev.pool.Query(r.ctx, `INSERT INTO "AdminUserPermission" ("adminUserId", "permissionId", "grantedById")
+			SELECT $1, p."id", $1 FROM "AdminPermission" p WHERE p."key" = ANY($2) RETURNING "id"`, id, s.grantKeys)
+		if err != nil {
+			return err
+		}
+		for gr.Next() {
+			var g string
+			if err := gr.Scan(&g); err != nil {
+				gr.Close()
+				return err
+			}
+			gids = append(gids, g)
+		}
+		gr.Close()
+		if len(gids) != len(s.grantKeys) {
+			return fmt.Errorf("granted %d of %d keys", len(gids), len(s.grantKeys))
+		}
+		if err := r.m.add(func() {
+			for _, g := range gids {
+				r.m.Rows = append(r.m.Rows, rowEntry{Table: "AdminUserPermission", ID: g})
+			}
+		}); err != nil {
+			return err
+		}
+	}
+	if s.setup != "" {
+		if _, err := r.ins("AdminPermissionSetup", []string{"adminUserId", "status"}, id, s.setup); err != nil {
 			return err
 		}
 	}
@@ -396,6 +441,7 @@ func (r *runner) step(scenario string, st step) (bool, error) {
 	}
 	diffs := compare(res[0], res[1], r.actorIDs)
 	label := scenario + " / " + st.name
+	r.record(label, res[0])
 	if len(diffs) == 0 {
 		return true, nil
 	}
@@ -573,4 +619,22 @@ func (r *runner) awaitActivation(id, clerkID string) error {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
+}
+
+var codeRe = regexp.MustCompile(`"code":"([A-Z_]+)"`)
+
+// record appends a step's outcome (status and error code only, never a body)
+// to steps-<marker>.txt in -out, so a reviewer can check that each step
+// reached the outcome it was written for, not merely the same one twice.
+func (r *runner) record(label string, res *result) {
+	code := "-"
+	if m := codeRe.FindSubmatch(res.body); m != nil {
+		code = string(m[1])
+	}
+	f, err := os.OpenFile(filepath.Join(r.out, "steps-"+r.marker+".txt"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer func() { _ = f.Close() }()
+	_, _ = fmt.Fprintf(f, "%-60s %d %s\n", label, res.status, code)
 }

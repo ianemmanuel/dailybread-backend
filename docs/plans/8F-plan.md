@@ -318,8 +318,10 @@ The harness already does what reads need. It signs in real `+clerk_test` admins 
 - **AuditLog** rows are compared only for entityType `AdminUser`/`SecurityEvent`: Express's scheduled jobs run against copy A.
 - **Clerk reads** that the fake forwards (JWKS, `GET /users/{id}`) are authentication plumbing and are not compared. Mutations are.
 - **Go runs first** in each step, then Express, so the retry rule can see Go's answer.
-- **Rate limit:** the development Frontend API answers 429 to a burst of sign-ins. The shared Clerk client (`cmd/internal/harness`) waits it out, at most 5 times.
+- **Rate limit:** the development Frontend API answers 429 to a burst of sign-ins. The shared Clerk client (`cmd/internal/harness`) waits it out, at most 8 times with backoff capped at 60 s; a run can still stop on a long limit, and is simply re-run later.
 - **Webhook side effects:** the actors are inserted invited and activated by the admin webhook, and the harness waits for it. The webhook's `admin_user.activated` audit rows join the manifest, because `AuditLog.adminUserId` is ON DELETE SET NULL. Late-delivery strays from a run made while the tunnel was down are swept by the next run (`harness.SweepStrays`).
+- **Step outcomes:** every run writes each step's status and error code (no body) to `steps-<marker>.txt` in `OUT`. A reviewer can then check that each step reached the outcome it was written for, not merely the same one on both sides.
+- **8F-2b (W3/W4):** `UNKNOWN_PERMISSION` is unreachable through the API, in Express and Go alike. The pool excludes inactive definitions, so an inactive key is refused first as `PERMISSIONS_OUT_OF_POOL`, or `PERMISSION_NOT_HELD` in delegation. The code is ported as defence in depth and not scripted.
 - **Mutation check:** with the Go W5 audit action deliberately misspelt, the run stopped at the first W5 step that writes an audit, naming `AuditLog … (columns: action)`.
 
 **Exit criterion for the 8F-2 cutover:** every scenario green twice, the session-diff read matrix still green (now against Go-written rows as well), and a rehearsal of the cutover on the dev stack (§7) green.
