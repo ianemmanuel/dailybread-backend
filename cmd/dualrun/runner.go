@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -44,6 +45,7 @@ type runner struct {
 	roles    map[string]string // role name → id
 
 	sideA, sideB *side
+	webhookDown  bool // the first actor's activation never arrived
 	steps        int
 	diffs        int
 	retries      int
@@ -226,10 +228,16 @@ func (r *runner) admin(s adminSpec) error {
 	if s.role != "" {
 		roleID = r.roles[s.role]
 	}
-	// The row exists, active, before its Clerk user does: the admin webhook
-	// (to the running Express backend) then leaves it alone.
+	// An actor's row is INVITED before its Clerk user exists, and the admin
+	// webhook (gateway → the running Express backend, :8000) activates it:
+	// waiting for that proves Clerk's user.created was handled while the row
+	// exists, so no delivery can arrive after cleanup and find nothing (which
+	// the webhook records as security.unauthorized_admin_signup).
+	if s.actor {
+		status = "invited"
+	}
 	id, err := r.ins("AdminUser", []string{"email", "firstName", "middleName", "lastName", "status", "isActive", "roleId", "employeeId"},
-		r.email(s.name), "Dual", s.middle, strings.TrimPrefix(s.name, "t-"), status, status != "deactivated", roleID, s.employee)
+		r.email(s.name), "Dual", s.middle, strings.TrimPrefix(s.name, "t-"), status, status == "active", roleID, s.employee)
 	if err != nil {
 		return err
 	}
@@ -288,7 +296,7 @@ func (r *runner) admin(s adminSpec) error {
 	if err := r.m.add(func() { r.m.Clerk = append(r.m.Clerk, cid) }); err != nil {
 		return err
 	}
-	if _, err := r.dev.pool.Exec(r.ctx, `UPDATE "AdminUser" SET "externalAuthId" = $2, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = $1`, id, cid); err != nil {
+	if err := r.activate(id, cid); err != nil {
 		return err
 	}
 	sess, err := r.clerk.SignIn(cid)
@@ -490,4 +498,79 @@ const maxRetries = 20
 func spuriousConflict(express, golang *result) bool {
 	return express.status == http.StatusConflict && golang.status != http.StatusConflict &&
 		bytes.Contains(express.body, []byte(`"code":"CONCURRENT_MODIFICATION"`))
+}
+
+// activate links an actor's row to its Clerk user. Normally the admin
+// webhook does it (awaitActivation). When it does not arrive for the first
+// actor, the webhook tunnel is down: the harness links every actor itself
+// and warns that Clerk will deliver those user.created events late, after
+// cleanup, where they leave strays that the next run (or `dualrun sweep`)
+// removes.
+func (r *runner) activate(id, clerkID string) error {
+	if !r.webhookDown {
+		err := r.awaitActivation(id, clerkID)
+		if err == nil || !errors.Is(err, errNotActivated) {
+			return err
+		}
+		r.webhookDown = true
+		log.Printf("WARNING: the admin webhook is not delivering (is ngrok → gateway :8080 → Express :8000 up?). " +
+			"Actors are linked by the harness instead; Clerk will deliver their user.created events late, " +
+			"and the next harness run (or `dualrun sweep`) removes what those deliveries write.")
+	}
+	_, err := r.dev.pool.Exec(r.ctx, `UPDATE "AdminUser" SET "status" = 'active', "isActive" = true, "externalAuthId" = $2,
+		"updatedAt" = CURRENT_TIMESTAMP WHERE "id" = $1`, id, clerkID)
+	return err
+}
+
+var errNotActivated = errors.New("the admin webhook did not activate a harness actor")
+
+// awaitActivation waits until the admin webhook has activated an actor's row
+// (status active, linked to its Clerk user), then records the webhook's
+// admin_user.activated audit row in the manifest: AuditLog.adminUserId is
+// ON DELETE SET NULL, so the row would outlive the fixture otherwise.
+func (r *runner) awaitActivation(id, clerkID string) error {
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		var status string
+		var linked *string
+		if err := r.dev.pool.QueryRow(r.ctx, `SELECT "status"::text, "externalAuthId" FROM "AdminUser" WHERE "id" = $1`, id).Scan(&status, &linked); err != nil {
+			return err
+		}
+		if status == "active" && linked != nil && *linked == clerkID {
+			break
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%w within 60 s", errNotActivated)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	// The webhook writes its audit row fire-and-forget, after the update.
+	deadline = time.Now().Add(10 * time.Second)
+	for {
+		rows, err := r.dev.pool.Query(r.ctx, `SELECT "id" FROM "AuditLog" WHERE "entityId" = $1 AND "action" = 'admin_user.activated'`, id)
+		if err != nil {
+			return err
+		}
+		var ids []string
+		for rows.Next() {
+			var a string
+			if err := rows.Scan(&a); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, a)
+		}
+		rows.Close()
+		if len(ids) > 0 {
+			return r.m.add(func() {
+				for _, a := range ids {
+					r.m.Rows = append(r.m.Rows, rowEntry{Table: "AuditLog", ID: a})
+				}
+			})
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("an actor was activated but its admin_user.activated audit row did not appear within 10 s")
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
 }

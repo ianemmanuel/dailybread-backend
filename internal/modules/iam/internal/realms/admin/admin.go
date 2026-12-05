@@ -105,7 +105,8 @@ func (r *Resolver) Resolve(ctx context.Context, extID string) (*core.Actor, erro
 		log.Warn("Blocked request — account not activated", slog.String("status", rec.Status))
 		return nil, ErrNotActivated
 	}
-	// lastSeenAt is NOT written: Express still owns AdminUser writes (ADR-0002 §3.5).
+	// lastSeenAt is NOT written yet: Express still owns AdminUser writes. From
+	// 8F-2d, TouchLastSeen (lastseen.go) is called here (ADR-0002 §3.5).
 
 	scope, invalid := ResolveScope(rec.RoleName, rec.HasRole, rec.Scopes)
 	if invalid != "" {

@@ -140,7 +140,7 @@ Tables: U, S, P, AL (reads R, RP).
 
 | Writer | Writes | Fate in 8F-2 |
 |---|---|---|
-| `modules/admin/middleware/checkIsActive.ts:54-57`: `lastSeenAt=now`, fire-and-forget, on **every** Express admin request; Prisma `@updatedAt` also bumps `updatedAt` | U | Removed from Express. Go writes it throttled (§3.5): `UPDATE … SET "lastSeenAt"=now, "updatedAt"=now WHERE id=$1 AND ("lastSeenAt" IS NULL OR "lastSeenAt" < now - 5 min)`, from the admin `Resolver`, best-effort, after the response is decided. The ERP's server components fetch the session (Go) on page renders (`apps/erp/lib/auth/session.ts:29-31`; Next's fetch cache is keyed by the bearer token and revalidates at 300 s), so the value stays within minutes of current even while most admin modules are still in Express. |
+| `modules/admin/middleware/checkIsActive.ts:54-57`: `lastSeenAt=now`, fire-and-forget, on **every** Express admin request; Prisma `@updatedAt` also bumps `updatedAt` | U | Removed from Express. Go writes it throttled (§3.5, amended 2026-12-05: **without** `updatedAt`): `UPDATE … SET "lastSeenAt"=now WHERE id=$1 AND ("lastSeenAt" IS NULL OR "lastSeenAt" < now - 5 min)` (`admin.TouchLastSeen`), from the admin `Resolver`, best-effort, after the response is decided. The ERP's server components fetch the session (Go) on page renders (`apps/erp/lib/auth/session.ts:29-31`; Next's fetch cache is keyed by the bearer token and revalidates at 300 s), so the value stays within minutes of current even while most admin modules are still in Express. |
 | `admin.reviewerAvailability.service.ts` | U | Moves (§1.2) |
 | `packages/database/src/seed/admin/sync-super-admin-permissions.seed.ts` | P | Becomes part of the Go catalog sync (§4) |
 | `packages/database/src/seed/system/system-user.seed.ts` (upserts the `SYSTEM_USER_ID` row; the update is empty) | U | Becomes part of the Go catalog sync (§4). Decided (§9). |
@@ -319,6 +319,7 @@ The harness already does what reads need. It signs in real `+clerk_test` admins 
 - **Clerk reads** that the fake forwards (JWKS, `GET /users/{id}`) are authentication plumbing and are not compared. Mutations are.
 - **Go runs first** in each step, then Express, so the retry rule can see Go's answer.
 - **Rate limit:** the development Frontend API answers 429 to a burst of sign-ins. The shared Clerk client (`cmd/internal/harness`) waits it out, at most 5 times.
+- **Webhook side effects:** the actors are inserted invited and activated by the admin webhook, and the harness waits for it. The webhook's `admin_user.activated` audit rows join the manifest, because `AuditLog.adminUserId` is ON DELETE SET NULL. Late-delivery strays from a run made while the tunnel was down are swept by the next run (`harness.SweepStrays`).
 - **Mutation check:** with the Go W5 audit action deliberately misspelt, the run stopped at the first W5 step that writes an audit, naming `AuditLog … (columns: action)`.
 
 **Exit criterion for the 8F-2 cutover:** every scenario green twice, the session-diff read matrix still green (now against Go-written rows as well), and a rehearsal of the cutover on the dev stack (§7) green.
@@ -437,7 +438,7 @@ The ERP has no `MFA_REQUIRED` (401) handling on sign-in yet. That belongs to the
 | An invitation sent by Express just before the switch is accepted after it | The row is `invited` with the same publicMetadata. Go's `user.created` activates it exactly as Express would (dual-run scenario "Express invites, Go activates") |
 | The catalog sync changes something unexpected | The first sync must be a proven no-op dry run; removals need `-confirm-removals` |
 | DailyBread CI cannot build the database's catalog | Its workflow gains a Go step; the cutover pair is merged Go first, as for migrations |
-| `lastSeenAt` still bumps `updatedAt`, so spurious 409s remain (throttled to once per 5 min instead of every request) | Ported as ADR-0002 §3.5 says; not bumping `updatedAt` for `lastSeenAt` is a §8 follow-up (#1) |
+| ~~`lastSeenAt` still bumps `updatedAt`, so spurious 409s remain~~ | **Resolved 2026-12-05:** Go's write does not bump `updatedAt` (ADR-0002 §3.5 amended). `TestLastSeenNeverCausesAVersionConflict` proves it can never cause a version-conflict 409. Express's write keeps bumping until the cutover removes it, so the dual-run's §8 #1 retry rule stays until then |
 | AuditLog has two insert-only writers until Express's other admin modules move | Already the case since 8E; recorded in `docs/table-ownership.md` |
 
 **Cutover steps:**
@@ -478,7 +479,7 @@ At the end: delete the test admin's Clerk user and rows (counted to zero), then 
 
 Recorded per the brief, and **ported as they are**, except the four fix-during-port exceptions in §9 (#20, #25, #26, #27). Paths are relative to `DailyBread/apps/backend/src/`, except where marked `packages/` or `apps/erp/`.
 
-1. **`lastSeenAt` bumps `updatedAt`:** `modules/admin/middleware/checkIsActive.ts:54-57` writes `lastSeenAt` on every request. Prisma `@updatedAt` also bumps `AdminUser.updatedAt`, which races `lockVersions` (`svc` 223-234) and `assertVersion` (660-668). The result is spurious `CONCURRENT_MODIFICATION` / `ACCOUNT_CHANGED` errors. ADR-0002 §3.5 keeps the bump, throttled.
+1. **`lastSeenAt` bumps `updatedAt`:** `modules/admin/middleware/checkIsActive.ts:54-57` writes `lastSeenAt` on every request. Prisma `@updatedAt` also bumps `AdminUser.updatedAt`, which races `lockVersions` (`svc` 223-234) and `assertVersion` (660-668). The result is spurious `CONCURRENT_MODIFICATION` / `ACCOUNT_CHANGED` errors. ~~ADR-0002 §3.5 keeps the bump, throttled.~~ **Fixed in Go (2026-12-05):** Go's throttled write does not set `updatedAt`. This is a declared divergence from Express, which the cutover removes.
 2. **Reviewer availability is an `AdminUser` writer outside identity management** (`admin.reviewerAvailability.service.ts:28-75`), with:
    - no lock;
    - no status check (a deactivated admin can be marked available);

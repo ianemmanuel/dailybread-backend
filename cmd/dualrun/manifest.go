@@ -63,6 +63,7 @@ func loadManifest(path string) (*manifest, error) {
 var fixtureTables = map[string]bool{
 	"Country": true, "City": true, "AdminUser": true, "AdminUserScope": true,
 	"AdminUserPermission": true, "AdminPermissionSetup": true,
+	"AuditLog": true, // only the admin_user.activated rows of the run's own actors
 }
 
 func keyColumn(table string) string {
@@ -138,6 +139,11 @@ func cleanup(ctx context.Context, dev *devDB, clerk *harness.Clerk, m *manifest,
 		fail("count AdminUser: %v", err)
 	}
 	left += marked
+	strays, err := harness.StraysFor(ctx, dev.pool, m.Marker)
+	if err != nil {
+		fail("count stray audit rows: %v", err)
+	}
+	left += strays
 	var dbs int
 	if err := dev.pool.QueryRow(ctx, `SELECT count(*) FROM pg_database WHERE datname LIKE $1`, "dualrun\\_%\\_"+m.Marker).Scan(&dbs); err != nil {
 		fail("count databases: %v", err)
@@ -148,7 +154,7 @@ func cleanup(ctx context.Context, dev *devDB, clerk *harness.Clerk, m *manifest,
 	} else {
 		clerkLeft = len(ids)
 	}
-	logf("  verify: %d fixture row(s), %d Clerk user(s), %d dualrun database(s) remain", left, clerkLeft, dbs)
+	logf("  verify: %d fixture row(s) (incl. %d webhook audit row(s)), %d Clerk user(s), %d dualrun database(s) remain", left, strays, clerkLeft, dbs)
 	if left > 0 || clerkLeft > 0 || dbs > 0 {
 		failures = append(failures, "something remains")
 	}
@@ -157,7 +163,7 @@ func cleanup(ctx context.Context, dev *devDB, clerk *harness.Clerk, m *manifest,
 	}
 	m.mu.Lock()
 	m.Cleaned = true
-	err := m.save()
+	err = m.save()
 	m.mu.Unlock()
 	return err
 }
