@@ -82,7 +82,7 @@ type adminRoute struct {
 
 // adminIdentityRoutes are the 8F-1 reads (8F plan §1.1 R1-R8), which the
 // ERP's Identity pages reach through the gateway's GET-only rule, and the
-// 8F-2 writes built so far (8F-2a: W1, W5-W8, W13), each with its Express
+// 8F-2 writes built so far (8F-2a: W1, W5-W8, W13; 8F-2b: W3, W4), each with its Express
 // route's permission. The writes are unrouted until the 8F-2 cutover: the
 // gateway sends every non-GET under /users to Express.
 func adminIdentityRoutes(db store.TxDB) []adminRoute {
@@ -111,6 +111,10 @@ func adminIdentityRoutes(db store.TxDB) []adminRoute {
 		{"PUT /api/admin/v1/users/{id}/assignment", perm(admin.PermAdminUsersRolesAssign), wr.UpdateAssignment},
 		{"PATCH /api/admin/v1/users/{id}/profile", perm(admin.PermAdminUsersProfilesUpdate), wr.UpdateProfile},
 		{"PATCH /api/admin/v1/users/{id}/availability", perm(admin.PermAdminUsersAccountsManageAvailability), wr.SetAvailability},
+
+		// 8F-2b: grants (the route decides the mode).
+		{"PUT /api/admin/v1/users/{id}/permissions", perm(admin.PermAdminUsersPermissionsManage), wr.UpdatePermissions(identity.ModeDelegation)},
+		{"PUT /api/admin/v1/users/{id}/permissions/recovery", perm(admin.PermAdminUsersPermissionsRecover), wr.UpdatePermissions(identity.ModeRecovery)},
 	}
 }
 

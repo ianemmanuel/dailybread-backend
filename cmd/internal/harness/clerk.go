@@ -89,7 +89,7 @@ func (e *ClerkError) Error() string {
 	return fmt.Sprintf("clerk %s: HTTP %d %s", e.call, e.status, e.code)
 }
 
-// do sends req, waiting out a rate limit (429) up to five times: the
+// do sends req, waiting out a rate limit (429) up to eight times (backoff capped at 60 s): the
 // development instance limits sign-ins per IP, and a harness signs in several
 // actors in a row. Request bodies are strings/bytes readers, so GetBody
 // replays them.
@@ -106,10 +106,10 @@ func (c *Clerk) do(req *http.Request, call string, out any) error {
 		if err != nil {
 			return fmt.Errorf("clerk %s: %w", call, errors.Unwrap(err))
 		}
-		if res.StatusCode != http.StatusTooManyRequests || attempt == 5 {
+		if res.StatusCode != http.StatusTooManyRequests || attempt == 8 {
 			break
 		}
-		wait := 2 * time.Second << attempt
+		wait := min(2*time.Second<<attempt, 60*time.Second)
 		if s, err := strconv.Atoi(res.Header.Get("Retry-After")); err == nil && s > 0 && s <= 60 {
 			wait = time.Duration(s) * time.Second
 		}
