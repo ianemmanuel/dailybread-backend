@@ -229,11 +229,19 @@ func (r *runner) startServers() error {
 	// Express backend's .env, so the two sides' Clerk calls can be equal.
 	// The key reaches only the fake Clerk (which forwards reads to the
 	// development instance; LoadClerk already refused a non-sk_test_ key).
+	//
+	// 8F-2d: both sides verify admin webhook deliveries with this run's own
+	// signing secret, and Go writes lastSeenAt (IAM_ADMIN_LAST_SEEN; off in
+	// every real environment until the cutover) so the run proves it never
+	// disturbs a write (rule 4 ignores the column on actors' rows).
 	exEnv := dotenvValues(filepath.Join(r.expressDir, ".env"))
+	r.hookSecret = newHookSecret()
 	goCmd.Env = environ(nil, map[string]string{
 		"PORT": strconv.Itoa(goPort), "DATABASE_URL": r.urlB, "CLERK_API_URL": r.fakeB.url, "LOG_LEVEL": "warn",
 		"CLERK_ADMIN_SECRET_KEY":          exEnv["CLERK_ADMIN_SECRET_KEY"],
 		"CLERK_ADMIN_INVITE_REDIRECT_URL": exEnv["CLERK_ADMIN_INVITE_REDIRECT_URL"],
+		"CLERK_ADMIN_WEBHOOK_SECRET":      r.hookSecret,
+		"IAM_ADMIN_LAST_SEEN":             "true",
 	})
 	if _, err := r.start("go", goCmd, goPort); err != nil {
 		return err
@@ -247,7 +255,7 @@ func (r *runner) startServers() error {
 	exCmd.Dir = r.expressDir
 	exCmd.Env = environ(dotenvKeys(".env"), map[string]string{
 		"PORT": strconv.Itoa(expressPort), "DATABASE_URL": prismaURL(r.urlA), "CLERK_API_URL": r.fakeA.url,
-		"NODE_ENV": "development",
+		"NODE_ENV": "development", "CLERK_ADMIN_WEBHOOK_SECRET": r.hookSecret,
 	})
 	_, err := r.start("express", exCmd, expressPort)
 	return err

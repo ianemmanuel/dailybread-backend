@@ -1,5 +1,10 @@
 package main
 
+import (
+	"fmt"
+	"strings"
+)
+
 // The 8F-2a scenarios (8F plan §1.2 W1, W5-W8, W13): every outcome the
 // Express service can produce, each from the actors who decide it. Steps run
 // in order on both sides; state carries from one step to the next.
@@ -162,6 +167,8 @@ func (r *runner) scenarios() []scenario {
 		{"W4 recovery", w4()},
 		{"W2 invite", w2()},
 		{"W9-W12 lifecycle", lifecycle()},
+		{"8F-2d admin webhook", r.adminWebhook()},
+		{"A1-A3 reviewer availability", reviewers()},
 	}
 }
 
@@ -307,5 +314,87 @@ func lifecycle() []step {
 		post("reactivated (setup reset)", "idcountry", "{id:t-life2}", "reactivate", nil),
 		post("reactivate: again", "idglobal", "{id:t-life}", "reactivate", nil),
 		post("invited again after reactivation", "idglobal", "{id:t-life}", "invite", nil),
+	}
+}
+
+// adminWebhook walks admin.clerk.webhook.service.ts: every refusal (security
+// audit + Clerk delete), the no-ops, the activation, and user.deleted, whose
+// audit row is the declared fix #20 (expectations.go).
+func (r *runner) adminWebhook() []step {
+	uid := func(name string) string { return "user_dualrun_" + r.marker + "_" + strings.ReplaceAll(name, "-", "_") }
+	created := func(name, fixture, email, verification string) step {
+		return step{name: name, hook: "user.created", method: "POST", body: clerkUserJSON(uid(fixture), email, verification)}
+	}
+	deleted := func(name, fixture, expect string) step {
+		return step{name: name, hook: "user.deleted", method: "POST", expect: expect,
+			body: s(fmt.Sprintf(`{"id":%q,"object":"user","deleted":true}`, uid(fixture)))}
+	}
+	return []step{
+		created("created: no admin row", "wh-nobody", "{email:wh-nobody}", "verified"),
+		created("created: pending row", "wh-pending", "{email:wh-pending}", "verified"),
+		created("created: invitation expired", "wh-expired", "{email:wh-expired}", "verified"),
+		created("created: email unverified", "wh-unverified", "{email:wh-unverified}", "unverified"),
+		created("created: already active", "wh-active-2", "{email:wh-active}", "verified"),
+		created("created: activated (address normalised)", "wh-invited", "  {upper:wh-invited} ", "verified"),
+		created("created: activated again", "wh-invited-2", "{email:wh-invited}", "verified"),
+		// The plan's "Express invites, Go activates" (§7 risks): each side
+		// invites with its own W2 (the step proves the invited rows equal),
+		// then accepts by webhook, so Go activates a row equal to one Express
+		// invited, with the invitation's real 30-day expiry.
+		req("invite, then accept: invited", "idglobal", "POST", users+"/{id:wh-flow}/invite", nil),
+		created("invite, then accept: accepted", "wh-flow", "{email:wh-flow}", "verified"),
+		{name: "updated: not handled", hook: "user.updated", method: "POST", body: clerkUserJSON(uid("wh-invited"), "{email:wh-invited}", "verified")},
+		deleted("deleted: active row", "wh-active", "fix20:wh-active"),
+		deleted("deleted: suspended row", "wh-susp", "fix20:wh-susp"),
+		deleted("deleted: the row just activated", "wh-invited", "fix20:wh-invited"),
+		deleted("deleted: again", "wh-active", ""),
+		deleted("deleted: unknown user", "wh-nobody", ""),
+	}
+}
+
+// reviewers is A1-A3 (/merchant-reviewers): self-service availability for
+// any admin, then the scoped write and list behind
+// merchants:reviewers:manage_availability (identity_admin's pool), whose
+// scope rule is its own: a COUNTRY admin reaches COUNTRY rows of its
+// country, not CITY rows (cityIds is empty for a COUNTRY scope).
+func reviewers() []step {
+	const rv = "/api/admin/v1/merchant-reviewers"
+	me := func(name, actor string, body *string) step {
+		return req(name, actor, "PATCH", rv+"/me/availability", body)
+	}
+	set := func(name, actor, target string, body *string) step {
+		return req(name, actor, "PATCH", rv+"/"+target+"/availability", body)
+	}
+	list := func(name, actor string) step { return req(name, actor, "GET", rv+"/unavailable", nil) }
+	away := s(`{"availability":"UNAVAILABLE"}`)
+	return []step{
+		// A1.
+		me("me: no body", "idcountry", nil),
+		me("me: invalid value", "ops", s(`{"availability":"AWAY"}`)),
+		me("me: unavailable (no reviewer permission needed)", "ops", s(`{"availability":"UNAVAILABLE","unavailableReason":"  Leave  "}`)),
+		me("me: city admin with a window", "opscity", s(`{"availability":"UNAVAILABLE","unavailableFrom":"2027-01-02T08:00:00Z","unavailableUntil":"2027-01-06"}`)),
+		me("me: until before from", "ops", s(`{"availability":"UNAVAILABLE","unavailableFrom":"2027-02-01","unavailableUntil":"2027-01-01"}`)),
+		me("me: available again", "ops", s(`{"availability":"AVAILABLE","unavailableReason":"ignored"}`)),
+		// A2.
+		set("no permission", "ops", "{id:t-rev1}", away),
+		set("other country", "idkenya", "{id:t-rev1}", away),
+		set("unknown target, scoped actor", "idcountry", "nope", away),
+		set("unknown target, global actor", "idglobal", "nope", away),
+		set("city row from a country admin", "idcountry", "{id:t-rev2}", away),
+		set("invalid value", "idcountry", "{id:t-rev1}", s(`{"availability":"away"}`)),
+		set("no body", "idcountry", "{id:t-rev1}", nil),
+		set("unavailable with window", "idcountry", "{id:t-rev1}", s(`{"availability":"UNAVAILABLE","unavailableFrom":"2027-01-05T08:00:00Z","unavailableUntil":"2027-01-09 17:30","unavailableReason":"Training"}`)),
+		set("city row from a global admin", "idglobal", "{id:t-rev2}", s(`{"availability":"UNAVAILABLE","unavailableFrom":"2027-01-03"}`)),
+		set("reason not a string", "idkenya", "{id:t-rev-ke}", s(`{"availability":"UNAVAILABLE","unavailableFrom":"2027-01-04","unavailableReason":12}`)),
+		set("kenya row from the kenya admin", "idkenya", "{id:t-rev-ke}", s(`{"availability":"UNAVAILABLE","unavailableFrom":"2027-01-04","unavailableReason":"Travel"}`)),
+		set("self through the reviewer route", "idcountry", "{id:idcountry}", away),
+		set("deactivated row", "idglobal", "{id:t-deact}", away),
+		// A3.
+		list("list: no permission", "ops"),
+		list("list: global", "idglobal"),
+		list("list: country", "idcountry"),
+		list("list: kenya", "idkenya"),
+		set("available again", "idglobal", "{id:t-rev1}", s(`{"availability":"AVAILABLE"}`)),
+		list("list: country after", "idcountry"),
 	}
 }

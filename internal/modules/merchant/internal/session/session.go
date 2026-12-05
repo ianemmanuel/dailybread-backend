@@ -241,3 +241,21 @@ var (
 	_ iam.MerchantSessions = (*Contributor)(nil)
 	_ iam.MerchantNavFlags = (*Contributor)(nil)
 )
+
+// OpenApplicationCounts implements the caseload half of
+// listUnavailableReviewersWithCaseload: open applications (SUBMITTED,
+// UNDER_REVIEW, NEEDS_REVISION) per assigned reviewer; absent = none.
+func (c *Contributor) OpenApplicationCounts(ctx context.Context, reviewerIDs []string) (map[string]int, error) {
+	out := map[string]int{}
+	if len(reviewerIDs) == 0 {
+		return out, nil
+	}
+	rows, err := c.q.OpenApplicationCounts(ctx, reviewerIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out[r.ReviewerID] = int(r.OpenCount)
+	}
+	return out, nil
+}

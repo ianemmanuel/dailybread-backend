@@ -27,9 +27,10 @@ const TouchLastSeenSQL = `UPDATE "AdminUser" SET "lastSeenAt" = $2
 // LastSeenThrottle, and reports whether it wrote. It is best-effort: callers
 // ignore its error.
 //
-// Not wired yet: while Express writes lastSeenAt on every admin request, a
-// second writer would break the one-writer rule (ADR-0004 §2). The admin
-// Resolver calls it from 8F-2d, and Express's write goes at the 8F-2 cutover.
+// The admin Resolver calls it when built WithLastSeen (IAM_ADMIN_LAST_SEEN),
+// which stays off while Express writes lastSeenAt on every admin request: a
+// second writer would break the one-writer rule (ADR-0004 §2). The 8F-2
+// cutover turns it on and removes Express's write in one step.
 func TouchLastSeen(ctx context.Context, db store.DB, id string, now time.Time) (bool, error) {
 	now = now.UTC().Truncate(time.Millisecond)
 	tag, err := db.Exec(ctx, TouchLastSeenSQL, id, now, now.Add(-LastSeenThrottle))

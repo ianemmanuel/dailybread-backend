@@ -43,6 +43,11 @@ type Config struct {
 	// backend: optional, except in production; without it, sending an
 	// invitation answers 500 INVITE_NOT_CONFIGURED.
 	ClerkAdminInviteRedirectURL string
+	// AdminLastSeen (IAM_ADMIN_LAST_SEEN, default false) makes Go write
+	// AdminUser.lastSeenAt on admin requests. Off while Express writes it
+	// (one writer per column); the 8F-2 cutover turns it on as it removes
+	// Express's write.
+	AdminLastSeen bool
 }
 
 // IsProduction reports whether the process runs in production.
@@ -114,6 +119,14 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		}
 	} else if cfg.Env == EnvProduction {
 		errs = append(errs, errors.New("CLERK_ADMIN_INVITE_REDIRECT_URL: required in production"))
+	}
+
+	if v := get("IAM_ADMIN_LAST_SEEN", "false"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("IAM_ADMIN_LAST_SEEN: %q is not true or false", v))
+		}
+		cfg.AdminLastSeen = b
 	}
 
 	clerk, clerkErrs := loadClerk(get, cfg.Env)

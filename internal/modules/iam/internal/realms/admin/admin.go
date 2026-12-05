@@ -11,8 +11,10 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/logger"
 )
@@ -77,10 +79,43 @@ var (
 )
 
 // Resolver is the admin realm's core.Resolver.
-type Resolver struct{ dir Directory }
+type Resolver struct {
+	dir Directory
+	// lastSeen, when set, receives the throttled lastSeenAt write
+	// (TouchLastSeen) for every resolved active admin.
+	lastSeen store.DB
+	// touched is called after each lastSeenAt attempt (tests).
+	touched func(id string, wrote bool, err error)
+}
 
 // NewResolver resolves admins from dir.
 func NewResolver(dir Directory) *Resolver { return &Resolver{dir: dir} }
+
+// WithLastSeen makes the resolver record lastSeenAt through db (8F plan §1.6):
+// throttled, without updatedAt (ADR-0002 §3.5), best-effort and off the
+// request's path. Only once Go is the column's one writer (the 8F-2 cutover).
+func (r *Resolver) WithLastSeen(db store.DB) *Resolver {
+	c := *r
+	c.lastSeen = db
+	return &c
+}
+
+// touch writes lastSeenAt in the background: the request never waits for it
+// and never fails because of it.
+func (r *Resolver) touch(ctx context.Context, id string) {
+	log := logger.FromContext(ctx)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		wrote, err := TouchLastSeen(ctx, r.lastSeen, id, time.Now())
+		if err != nil {
+			log.Warn("lastSeenAt update failed", slog.String("adminUserId", id), slog.String("err", err.Error()))
+		}
+		if r.touched != nil {
+			r.touched(id, wrote, err)
+		}
+	}()
+}
 
 // Resolve loads the admin and computes its authority, refusing an account
 // that is not active with the Express backend's code for it.
@@ -105,8 +140,11 @@ func (r *Resolver) Resolve(ctx context.Context, extID string) (*core.Actor, erro
 		log.Warn("Blocked request — account not activated", slog.String("status", rec.Status))
 		return nil, ErrNotActivated
 	}
-	// lastSeenAt is NOT written yet: Express still owns AdminUser writes. From
-	// 8F-2d, TouchLastSeen (lastseen.go) is called here (ADR-0002 §3.5).
+	// The account may act: record that it was seen (off until the cutover;
+	// see WithLastSeen). Express writes it on every request in checkIsActive.
+	if r.lastSeen != nil {
+		r.touch(ctx, rec.ID)
+	}
 
 	scope, invalid := ResolveScope(rec.RoleName, rec.HasRole, rec.Scopes)
 	if invalid != "" {

@@ -712,7 +712,8 @@ func parseAvailabilityInput(b jsBody) (availabilityInput, error) {
 
 // SetAvailability is the identity-managed "mark unavailable" (W13), which
 // follows the full target rule. Express runs it outside a transaction and
-// writes its audit fire-and-forget after the update (8F plan §8 #2).
+// writes its audit fire-and-forget after the update (8F plan §8 #2); Go
+// writes the update and its audit in one transaction.
 func (h *Writes) SetAvailability(w http.ResponseWriter, r *http.Request) error {
 	b, err := readBody(r)
 	if err != nil {

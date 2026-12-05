@@ -31,6 +31,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/token"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/webhook"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/admin/identity"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/config"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
@@ -51,6 +52,14 @@ type Deps struct {
 	// AdminInviteRedirectURL is CLERK_ADMIN_INVITE_REDIRECT_URL ("" = admin
 	// invitations not configured).
 	AdminInviteRedirectURL string
+	// Caseload answers the unavailable-reviewers list's open-application
+	// counts (Merchant Management).
+	Caseload ReviewerCaseload
+	// AdminLastSeen (IAM_ADMIN_LAST_SEEN) makes the admin Resolver write
+	// lastSeenAt (admin.TouchLastSeen). Off until the 8F-2 cutover, while
+	// Express writes the column on every admin request (one writer per
+	// column, ADR-0004 §2).
+	AdminLastSeen bool
 }
 
 // WebhookRealmHealth is one realm's Clerk webhook health (§2.10), for a later
@@ -76,10 +85,10 @@ type Module struct {
 	prov     *provision.Provisioner
 	hooks    map[auth.Audience]*webhook.Handler
 	db       store.TxDB
-	// adminClerk is the admin realm's Backend API client, for the lifecycle
-	// writes' invitations, bans and deletions (8F-2c).
-	adminClerk *clerkapi.Client
-	inviteURL  string
+	// adminWrites are the admin-identity writes (8F-2), with the admin
+	// realm's Backend API client for invitations, bans and deletions.
+	adminWrites *identity.Writes
+	caseload    ReviewerCaseload
 }
 
 // New builds a realm for every configured realm in realmDefs, and the
@@ -87,6 +96,9 @@ type Module struct {
 func New(realms map[auth.Audience]config.ClerkRealm, d Deps) *Module {
 	writers := map[auth.Audience]provision.Realm{}
 	for _, def := range webhookRealms() {
+		if def.principals == nil {
+			continue
+		}
 		writers[def.audience] = provision.Realm{
 			Clerk:      &clerkapi.Client{BaseURL: d.ClerkAPIURL, SecretKey: realms[def.audience].SecretKey, HTTP: d.HTTPClient},
 			Principals: def.principals,
@@ -95,12 +107,17 @@ func New(realms map[auth.Audience]config.ClerkRealm, d Deps) *Module {
 	m := &Module{
 		realms: map[auth.Audience]*core.Realm{}, sessions: d.Sessions,
 		prov: provision.New(d.DB, writers), hooks: map[auth.Audience]*webhook.Handler{}, db: d.DB,
-		adminClerk: &clerkapi.Client{BaseURL: d.ClerkAPIURL, SecretKey: realms[auth.Admin].SecretKey, HTTP: d.HTTPClient},
-		inviteURL:  d.AdminInviteRedirectURL,
+		adminWrites: &identity.Writes{DB: d.DB, InviteURL: d.AdminInviteRedirectURL,
+			Clerk: &clerkapi.Client{BaseURL: d.ClerkAPIURL, SecretKey: realms[auth.Admin].SecretKey, HTTP: d.HTTPClient}},
+		caseload: d.Caseload,
 	}
 	for _, def := range webhookRealms() {
 		a := def.audience
-		m.hooks[a] = &webhook.Handler{Realm: a, Secret: realms[a].WebhookSecret, DB: d.DB, Prov: m.prov}
+		h := &webhook.Handler{Realm: a, Secret: realms[a].WebhookSecret, DB: d.DB, Prov: m.prov}
+		if def.processor != nil {
+			h.Proc = def.processor(m.adminWrites)
+		}
+		m.hooks[a] = h
 	}
 	m.logWebhookConfig(realms, d.Log)
 	for _, def := range realmDefs {
@@ -148,7 +165,7 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 		path, policy, h := def.session(m.sessions)
 		groups[def.audience].Handle("GET "+path, policy, h)
 	}
-	for _, rt := range adminIdentityRoutes(m.db, m.adminClerk, m.inviteURL) {
+	for _, rt := range adminIdentityRoutes(m.adminWrites, m.caseload) {
 		r.Admin.Handle(rt.pattern, rt.policy, rt.h)
 	}
 

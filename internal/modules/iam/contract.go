@@ -138,6 +138,7 @@ type SessionContributors struct {
 type (
 	MerchantNavFlags  = admin.MerchantNavFlags
 	MealNavFlags      = admin.MealNavFlags
+	ReviewerCaseload  = admin.ReviewerCaseload
 	MerchantSessions  = merchant.Sessions
 	MerchantLifecycle = merchant.Lifecycle
 	CustomerSessions  = customer.Sessions

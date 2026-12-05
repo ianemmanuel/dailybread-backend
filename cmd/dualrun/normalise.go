@@ -154,6 +154,7 @@ func (r *runner) capture(s *side, body []byte, calls []clerkCall) (*result, erro
 		rows []map[string]any
 	}
 	cand := map[string]bool{}
+	var excused []map[string]any
 	var tables []table
 	for _, t := range comparedTables {
 		q := fmt.Sprintf(`SELECT row_to_json(x)::text FROM %q x`, t)
@@ -186,6 +187,10 @@ func (r *runner) capture(s *side, body []byte, calls []clerkCall) (*result, erro
 					continue
 				}
 				s.seenAL[id] = true
+				if r.excuse != "" && row["action"] == r.excuse {
+					excused = append(excused, row)
+					continue
+				}
 			}
 			if id != "" && !r.known[t][id] {
 				cand[id] = true
@@ -203,7 +208,7 @@ func (r *runner) capture(s *side, body []byte, calls []clerkCall) (*result, erro
 		tables = append(tables, tb)
 	}
 
-	res := &result{state: map[string][]string{}}
+	res := &result{state: map[string][]string{}, excused: excused}
 	s.ids.assign(string(body), cand)
 	res.body = []byte(s.text(string(body)))
 	for _, tb := range tables {

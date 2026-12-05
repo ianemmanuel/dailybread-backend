@@ -36,7 +36,18 @@ type Handler struct {
 	Secret string // whsec_…; "" refuses every delivery (503)
 	DB     store.TxDB
 	Prov   *provision.Provisioner
-	Now    func() time.Time // time.Now when nil
+	// Proc, when set, applies the realm's events instead of Prov: for a realm
+	// whose principals the core does not provision (admin, 8F-2d). It runs in
+	// the inbox transaction like Prov.
+	Proc Processor
+	Now  func() time.Time // time.Now when nil
+}
+
+// Processor applies one verified Clerk event inside the inbox transaction.
+// A *provision.Permanent error is recorded as failed and answered 200; any
+// other error rolls back and answers 503 (Svix retries).
+type Processor interface {
+	Process(ctx context.Context, tx pgx.Tx, typ string, u *clerkapi.User) (provision.Outcome, error)
 }
 
 type envelope struct {
@@ -148,7 +159,10 @@ func (h *Handler) parse(body []byte, svixID string) (store.InboxEvent, *clerkapi
 	return ev, &u
 }
 
-func (h *Handler) apply(ctx context.Context, tx store.TxDB, typ string, u *clerkapi.User) (provision.Outcome, error) {
+func (h *Handler) apply(ctx context.Context, tx pgx.Tx, typ string, u *clerkapi.User) (provision.Outcome, error) {
+	if h.Proc != nil {
+		return h.Proc.Process(ctx, tx, typ, u)
+	}
 	switch typ {
 	case "user.created", "user.updated":
 		return h.Prov.FromEvent(ctx, tx, h.Realm, u)

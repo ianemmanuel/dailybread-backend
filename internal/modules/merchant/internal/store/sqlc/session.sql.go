@@ -157,6 +157,42 @@ func (q *Queries) HasOpenComplianceCase(ctx context.Context, countryIds []string
 	return exists, err
 }
 
+const openApplicationCounts = `-- name: OpenApplicationCounts :many
+SELECT "assignedReviewerId"::text AS reviewer_id, count(*)::int AS open_count
+FROM "MerchantApplication"
+WHERE "assignedReviewerId" = ANY($1::text[])
+  AND "status" IN ('SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION')
+GROUP BY "assignedReviewerId"
+`
+
+type OpenApplicationCountsRow struct {
+	ReviewerID string
+	OpenCount  int32
+}
+
+// The caseload half of listUnavailableReviewersWithCaseload
+// (admin.reviewerAvailability.service.ts): open applications per assigned
+// reviewer. A reviewer with none has no row.
+func (q *Queries) OpenApplicationCounts(ctx context.Context, reviewerIds []string) ([]OpenApplicationCountsRow, error) {
+	rows, err := q.db.Query(ctx, openApplicationCounts, reviewerIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OpenApplicationCountsRow
+	for rows.Next() {
+		var i OpenApplicationCountsRow
+		if err := rows.Scan(&i.ReviewerID, &i.OpenCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const profileForAccount = `-- name: ProfileForAccount :one
 SELECT "isPublished", "reviewStatus"::text FROM "MerchantProfile" WHERE "merchantAccountId" = $1
 `

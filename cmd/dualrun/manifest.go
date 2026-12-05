@@ -64,6 +64,8 @@ var fixtureTables = map[string]bool{
 	"Country": true, "City": true, "AdminUser": true, "AdminUserScope": true,
 	"AdminUserPermission": true, "AdminPermissionSetup": true,
 	"AuditLog": true, // only the admin_user.activated rows of the run's own actors
+	// 8F-2d: open applications assigned to fixture reviewers (A3's caseload).
+	"MerchantApplication": true,
 }
 
 func keyColumn(table string) string {
