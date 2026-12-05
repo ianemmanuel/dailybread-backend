@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/clerkapi"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/admin"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
@@ -22,7 +23,27 @@ import (
 // same order of checks, so the same request is refused with the same code
 // and an accepted one writes the same rows. Merged unrouted: the gateway
 // sends these paths to Express until the 8F-2 cutover.
-type Writes struct{ DB store.TxDB }
+type Writes struct {
+	DB store.TxDB
+	// Clerk is the admin realm's Backend API (invitations, bans, deletions:
+	// the lifecycle writes, 8F-2c).
+	Clerk *clerkapi.Client
+	// InviteURL is CLERK_ADMIN_INVITE_REDIRECT_URL ("" = not configured).
+	InviteURL string
+	// audit replaces auditInTx in tests (nil = auditInTx).
+	audit func(ctx context.Context, db store.DB, actorID, action, entityID string, changes, metadata any) error
+}
+
+// auditTx writes a write's audit row in the write's own transaction, so the
+// change and its audit commit together or not at all: a failed audit insert
+// fails the write (TestAuditFailureRollsBackTheWrite). Express writes these
+// rows fire-and-forget after the change; the stored rows are the same.
+func (h *Writes) auditTx(ctx context.Context, tx pgx.Tx, actorID, action, entityID string, changes, metadata any) error {
+	if h.audit != nil {
+		return h.audit(ctx, tx, actorID, action, entityID, changes, metadata)
+	}
+	return auditInTx(ctx, tx, actorID, action, entityID, changes, metadata)
+}
 
 func (h *Writes) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
 	return pgx.BeginFunc(ctx, h.DB, fn)
@@ -173,7 +194,7 @@ func (h *Writes) Create(w http.ResponseWriter, r *http.Request) error {
 		if err := insertScope(ctx, tx, created.ID, scope); err != nil {
 			return err
 		}
-		return auditInTx(ctx, tx, me, "admin_user.created", created.ID, map[string]any{
+		return h.auditTx(ctx, tx, me, "admin_user.created", created.ID, map[string]any{
 			"after": map[string]any{
 				"email":       normalized,
 				"displayName": formatDisplayName(&firstS, middleS, &lastS),
@@ -265,7 +286,7 @@ func (h *Writes) UpdateRole(w http.ResponseWriter, r *http.Request) error {
 		}
 		before := target.grantKeys()
 		cleared = len(before)
-		return auditInTx(ctx, tx, me, "admin_user.role_updated", targetID, map[string]any{
+		return h.auditTx(ctx, tx, me, "admin_user.role_updated", targetID, map[string]any{
 			"before": map[string]any{"roleId": target.u.RoleID, "roleName": target.roleNameOrNil(), "permissions": before},
 			"after":  map[string]any{"roleId": newRole.ID, "roleName": newRole.Name, "permissions": []string{}},
 		}, map[string]any{"note": "All permission grants cleared. Re-grant from new role pool."})
@@ -353,7 +374,7 @@ func (h *Writes) UpdateScopes(w http.ResponseWriter, r *http.Request) error {
 		}
 		before := target.grantKeys()
 		cleared = len(before)
-		return auditInTx(ctx, tx, me, "admin_user.scopes_updated", targetID, map[string]any{
+		return h.auditTx(ctx, tx, me, "admin_user.scopes_updated", targetID, map[string]any{
 			"before": map[string]any{"scopes": target.rawScopes(), "permissions": before},
 			"after":  map[string]any{"scopes": []*scopeAudit{scopeForAudit(&scope)}, "permissions": []string{}},
 		}, map[string]any{"roleName": target.roleNameOrNil(), "note": "Scope changed — all permission grants cleared. Re-grant for the new scope."})
@@ -511,7 +532,7 @@ func (h *Writes) UpdateProfile(w http.ResponseWriter, r *http.Request) error {
 		if _, err := tx.Exec(ctx, `UPDATE "AdminUser" SET `+strings.Join(sets, ", ")+` WHERE "id" = $1`, args...); err != nil {
 			return err
 		}
-		return auditInTx(ctx, tx, me, "admin_user.profile_updated", targetID,
+		return h.auditTx(ctx, tx, me, "admin_user.profile_updated", targetID,
 			map[string]any{"before": before.json(), "after": after.json()}, nil)
 	})
 	if err != nil {
@@ -640,7 +661,7 @@ func (h *Writes) UpdateAssignment(w http.ResponseWriter, r *http.Request) error 
 		}
 		cleared := target.grantKeys()
 		res = assignmentResult{Success: true, PermissionsCleared: len(cleared), RoleChanged: roleChanged, ScopeChanged: scopeChanged}
-		return auditInTx(ctx, tx, me, "admin_user.assignment_updated", targetID, map[string]any{
+		return h.auditTx(ctx, tx, me, "admin_user.assignment_updated", targetID, map[string]any{
 			"before": map[string]any{"roleId": target.u.RoleID, "roleName": target.roleNameOrNil(), "scope": scopeForAudit(subj.Scope), "permissions": cleared},
 			"after":  map[string]any{"roleId": role.ID, "roleName": role.Name, "scope": scopeForAudit(&scope), "permissions": []string{}},
 		}, map[string]any{"roleChanged": roleChanged, "scopeChanged": scopeChanged, "note": "All permission grants cleared. Re-grant for the new role and scope."})
@@ -722,7 +743,7 @@ func (h *Writes) SetAvailability(w http.ResponseWriter, r *http.Request) error {
 	if s := target.u.Status; s == statusPending || s == statusInvited || s == statusDeactivated {
 		return badRequest("INVALID_STATUS", "Cannot change availability for a user with status: "+s)
 	}
-	updated, err := applyAvailabilityChange(ctx, h.DB, target.u, in, me, false)
+	updated, err := h.applyAvailabilityChange(ctx, target.u, in, me, false)
 	if err != nil {
 		return err
 	}
@@ -732,7 +753,10 @@ func (h *Writes) SetAvailability(w http.ResponseWriter, r *http.Request) error {
 // applyAvailabilityChange is shared with the reviewer routes (A1/A2, 8F-2d):
 // AVAILABLE clears the unavailable* fields; UNAVAILABLE without a from date
 // defaults it to now.
-func applyAvailabilityChange(ctx context.Context, db store.TxDB, target *userRow, in availabilityInput, me string, isSelf bool) (*userRow, error) {
+//
+// The update and its audit row are one transaction (Express: the update,
+// then a fire-and-forget audit).
+func (h *Writes) applyAvailabilityChange(ctx context.Context, target *userRow, in availabilityInput, me string, isSelf bool) (*userRow, error) {
 	var from, until *time.Time
 	var reason *string
 	if in.availability == "UNAVAILABLE" {
@@ -756,24 +780,31 @@ func applyAvailabilityChange(ctx context.Context, db store.TxDB, target *userRow
 			return nil, err
 		}
 	}
-	us, err := queryUsers(ctx, db, `UPDATE "AdminUser" SET "reviewAvailability" = $2::text::"AdminReviewAvailability",
-		"unavailableFrom" = $3, "unavailableUntil" = $4, "unavailableReason" = $5, "updatedAt" = $6
-		WHERE "id" = $1 RETURNING `+userColumns, target.ID, in.availability, from, until, reason, now())
+	var updated *userRow
+	err := h.inTx(ctx, func(tx pgx.Tx) error {
+		us, err := queryUsers(ctx, tx, `UPDATE "AdminUser" SET "reviewAvailability" = $2::text::"AdminReviewAvailability",
+			"unavailableFrom" = $3, "unavailableUntil" = $4, "unavailableReason" = $5, "updatedAt" = $6
+			WHERE "id" = $1 RETURNING `+userColumns, target.ID, in.availability, from, until, reason, now())
+		if err != nil {
+			return err
+		}
+		if len(us) == 0 {
+			return httpx.NewError(http.StatusNotFound, "NOT_FOUND", "Record not found.") // P2025
+		}
+		updated = us[0]
+		var reasonMeta any
+		if in.reasonProvided {
+			reasonMeta = in.reason
+		}
+		return h.auditTx(ctx, tx, me, "admin_user.availability_changed", target.ID, map[string]any{
+			"before": map[string]any{"reviewAvailability": target.ReviewAvailability},
+			"after":  map[string]any{"reviewAvailability": in.availability},
+		}, map[string]any{"isSelfChange": isSelf, "changedByAdminId": me, "targetAdminId": target.ID, "unavailableReason": reasonMeta})
+	})
 	if err != nil {
 		return nil, err
 	}
-	if len(us) == 0 {
-		return nil, httpx.NewError(http.StatusNotFound, "NOT_FOUND", "Record not found.") // P2025
-	}
-	var reasonMeta any
-	if in.reasonProvided {
-		reasonMeta = in.reason
-	}
-	err = auditInTx(ctx, db, me, "admin_user.availability_changed", target.ID, map[string]any{
-		"before": map[string]any{"reviewAvailability": target.ReviewAvailability},
-		"after":  map[string]any{"reviewAvailability": in.availability},
-	}, map[string]any{"isSelfChange": isSelf, "changedByAdminId": me, "targetAdminId": target.ID, "unavailableReason": reasonMeta})
-	return us[0], err
+	return updated, nil
 }
 
 // exists runs a query and reports whether it returned a row.

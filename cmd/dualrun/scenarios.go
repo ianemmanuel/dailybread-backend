@@ -160,6 +160,8 @@ func (r *runner) scenarios() []scenario {
 		}},
 		{"W3 permissions", w3()},
 		{"W4 recovery", w4()},
+		{"W2 invite", w2()},
+		{"W9-W12 lifecycle", lifecycle()},
 	}
 }
 
@@ -240,3 +242,70 @@ var (
 		return out
 	}()
 )
+
+func w2() []step {
+	post := func(name, actor, target string) step {
+		return req(name, actor, "POST", users+"/"+target+"/invite", nil)
+	}
+	return []step{
+		post("no permission", "ops", "{id:t-inv}"),
+		post("unknown target", "idglobal", "nope"),
+		post("self", "idglobal", "{id:idglobal}"),
+		post("super_admin target", "idglobal", "{id:t-super}"),
+		post("other country", "idkenya", "{id:t-inv}"),
+		post("active account", "idglobal", "{id:t-life3}"),
+		post("deactivated account", "idglobal", "{id:t-ldeact}"),
+		post("sent", "idcountry", "{id:t-inv}"),
+		post("resent (the first link revoked)", "idglobal", "{id:t-inv}"),
+		post("no role", "idglobal", "{id:t-inv-norole}"),
+		post("holding grants (no setup opened)", "idglobal", "{id:t-inv-granted}"),
+	}
+}
+
+func lifecycle() []step {
+	post := func(name, actor, target, action string, body *string) step {
+		return req(name, actor, "POST", users+"/"+target+"/"+action, body)
+	}
+	reason := s(`{"reason":"Policy breach"}`)
+	return []step{
+		// W9 suspend: the controller's reason check, then the service.
+		post("suspend: no body", "idglobal", "{id:t-life}", "suspend", nil),
+		post("suspend: no reason", "idglobal", "{id:t-life}", "suspend", s(`{}`)),
+		post("suspend: empty reason", "idglobal", "{id:t-life}", "suspend", s(`{"reason":""}`)),
+		post("suspend: array body", "idglobal", "{id:t-life}", "suspend", s(`[1]`)),
+		post("suspend: no permission", "ops", "{id:t-life}", "suspend", reason),
+		post("suspend: unknown target", "idglobal", "nope", "suspend", reason),
+		post("suspend: self", "idglobal", "{id:idglobal}", "suspend", reason),
+		post("suspend: super_admin", "idglobal", "{id:t-super}", "suspend", reason),
+		post("suspend: other country", "idkenya", "{id:t-life}", "suspend", reason),
+		post("suspend: pending", "idglobal", "{id:t-inv-norole}", "suspend", reason),
+		post("suspend: deactivated", "idglobal", "{id:t-ldeact}", "suspend", reason),
+		post("suspend: reason not a string", "idglobal", "{id:t-life3}", "suspend", s(`{"reason":5}`)),
+		post("suspended (Clerk ban)", "idcountry", "{id:t-life}", "suspend", reason),
+		post("suspend: already", "idglobal", "{id:t-life}", "suspend", reason),
+		post("suspended, unlinked", "idglobal", "{id:t-life3}", "suspend", s(`{"reason":"  spaced  "}`)),
+		// W10 reinstate.
+		post("reinstate: not suspended", "idglobal", "{id:t-inv-norole}", "reinstate", nil),
+		post("reinstate: no permission", "ops", "{id:t-life}", "reinstate", nil),
+		post("reinstated (Clerk unban)", "idglobal", "{id:t-life}", "reinstate", s(`{"ignored":true}`)),
+		post("reinstated, unlinked", "idcountry", "{id:t-life3}", "reinstate", nil),
+		post("reinstate: again", "idglobal", "{id:t-life}", "reinstate", nil),
+		// W12 deactivate.
+		post("deactivate: no body", "idglobal", "{id:t-life}", "deactivate", nil),
+		post("deactivate: no reason", "idglobal", "{id:t-life}", "deactivate", s(`{"reason":null}`)),
+		post("deactivate: reason an object", "idglobal", "{id:t-life3}", "deactivate", s(`{"reason":{"a":1}}`)),
+		post("deactivate: no permission", "ops", "{id:t-life}", "deactivate", reason),
+		post("deactivated (Clerk delete, grants cleared)", "idglobal", "{id:t-life}", "deactivate", s(`{"reason":"Left the company"}`)),
+		post("deactivated while invited (setup cancelled)", "idcountry", "{id:t-life2}", "deactivate", reason),
+		post("deactivate: already", "idglobal", "{id:t-life}", "deactivate", reason),
+		// W11 reactivate.
+		post("reactivate: not deactivated", "idglobal", "{id:t-life3}", "reactivate", nil),
+		post("reactivate: no permission", "ops", "{id:t-life}", "reactivate", nil),
+		post("reactivate: self", "idglobal", "{id:idglobal}", "reactivate", nil),
+		post("reactivate: other country", "idkenya", "{id:t-life}", "reactivate", nil),
+		post("reactivated", "idglobal", "{id:t-life}", "reactivate", nil),
+		post("reactivated (setup reset)", "idcountry", "{id:t-life2}", "reactivate", nil),
+		post("reactivate: again", "idglobal", "{id:t-life}", "reactivate", nil),
+		post("invited again after reactivation", "idglobal", "{id:t-life}", "invite", nil),
+	}
+}

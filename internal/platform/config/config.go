@@ -38,6 +38,11 @@ type Config struct {
 	// Harness-only: empty (the default) is the real Clerk; cmd/dualrun points
 	// it at its recording fake (8F plan §3.2). Refused in production.
 	ClerkAPIURL string
+	// ClerkAdminInviteRedirectURL (CLERK_ADMIN_INVITE_REDIRECT_URL) is where an
+	// admin invitation's link lands (the ERP's accept page), as in the Express
+	// backend: optional, except in production; without it, sending an
+	// invitation answers 500 INVITE_NOT_CONFIGURED.
+	ClerkAdminInviteRedirectURL string
 }
 
 // IsProduction reports whether the process runs in production.
@@ -100,6 +105,15 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		} else if cfg.Env == EnvProduction {
 			errs = append(errs, errors.New("CLERK_API_URL: a test-harness setting, refused in production"))
 		}
+	}
+
+	cfg.ClerkAdminInviteRedirectURL = get("CLERK_ADMIN_INVITE_REDIRECT_URL", "")
+	if v := cfg.ClerkAdminInviteRedirectURL; v != "" {
+		if u, err := url.Parse(v); err != nil || u.Scheme == "" || u.Host == "" {
+			errs = append(errs, fmt.Errorf("CLERK_ADMIN_INVITE_REDIRECT_URL: %q is not a URL", v))
+		}
+	} else if cfg.Env == EnvProduction {
+		errs = append(errs, errors.New("CLERK_ADMIN_INVITE_REDIRECT_URL: required in production"))
 	}
 
 	clerk, clerkErrs := loadClerk(get, cfg.Env)

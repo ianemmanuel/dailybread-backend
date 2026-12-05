@@ -144,6 +144,29 @@ func dotenvKeys(path string) map[string]bool {
 	return keys
 }
 
+// dotenvValues reads a .env file's KEY=value lines (quotes trimmed).
+func dotenvValues(path string) map[string]string {
+	vals := map[string]string{}
+	f, err := os.Open(path)
+	if err != nil {
+		return vals
+	}
+	defer func() { _ = f.Close() }()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		k, v, ok := strings.Cut(strings.TrimSpace(sc.Text()), "=")
+		if !ok || strings.HasPrefix(k, "#") {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+			v = v[1 : len(v)-1]
+		}
+		vals[strings.TrimSpace(k)] = v
+	}
+	return vals
+}
+
 func environ(drop map[string]bool, set map[string]string) []string {
 	var env []string
 	for _, kv := range os.Environ() {
@@ -201,8 +224,16 @@ func (r *runner) startServers() error {
 		return fmt.Errorf("go build ./cmd/api: %w\n%s", err, out)
 	}
 	goCmd := exec.CommandContext(context.Background(), bin)
+	// The admin lifecycle writes (8F-2c) call Clerk with the admin realm's
+	// key and send the invitation's redirect URL: Go takes both from the
+	// Express backend's .env, so the two sides' Clerk calls can be equal.
+	// The key reaches only the fake Clerk (which forwards reads to the
+	// development instance; LoadClerk already refused a non-sk_test_ key).
+	exEnv := dotenvValues(filepath.Join(r.expressDir, ".env"))
 	goCmd.Env = environ(nil, map[string]string{
 		"PORT": strconv.Itoa(goPort), "DATABASE_URL": r.urlB, "CLERK_API_URL": r.fakeB.url, "LOG_LEVEL": "warn",
+		"CLERK_ADMIN_SECRET_KEY":          exEnv["CLERK_ADMIN_SECRET_KEY"],
+		"CLERK_ADMIN_INVITE_REDIRECT_URL": exEnv["CLERK_ADMIN_INVITE_REDIRECT_URL"],
 	})
 	if _, err := r.start("go", goCmd, goPort); err != nil {
 		return err

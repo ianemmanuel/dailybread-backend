@@ -126,7 +126,7 @@ func (h *Writes) UpdatePermissions(mode Mode) httpx.HandlerFunc {
 					return err
 				}
 			}
-			return auditInTx(ctx, tx, me, "admin_user.permissions_updated", targetID,
+			return h.auditTx(ctx, tx, me, "admin_user.permissions_updated", targetID,
 				map[string]any{"before": map[string]any{"permissions": current}, "after": map[string]any{"permissions": after}},
 				map[string]any{"added": keyStrings(added), "removed": keyStrings(removed), "mode": string(mode)})
 		})

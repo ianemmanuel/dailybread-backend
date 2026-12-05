@@ -48,6 +48,9 @@ type Deps struct {
 	DB store.TxDB
 	// ClerkAPIURL overrides Clerk's Backend API base URL (tests).
 	ClerkAPIURL string
+	// AdminInviteRedirectURL is CLERK_ADMIN_INVITE_REDIRECT_URL ("" = admin
+	// invitations not configured).
+	AdminInviteRedirectURL string
 }
 
 // WebhookRealmHealth is one realm's Clerk webhook health (§2.10), for a later
@@ -73,6 +76,10 @@ type Module struct {
 	prov     *provision.Provisioner
 	hooks    map[auth.Audience]*webhook.Handler
 	db       store.TxDB
+	// adminClerk is the admin realm's Backend API client, for the lifecycle
+	// writes' invitations, bans and deletions (8F-2c).
+	adminClerk *clerkapi.Client
+	inviteURL  string
 }
 
 // New builds a realm for every configured realm in realmDefs, and the
@@ -88,6 +95,8 @@ func New(realms map[auth.Audience]config.ClerkRealm, d Deps) *Module {
 	m := &Module{
 		realms: map[auth.Audience]*core.Realm{}, sessions: d.Sessions,
 		prov: provision.New(d.DB, writers), hooks: map[auth.Audience]*webhook.Handler{}, db: d.DB,
+		adminClerk: &clerkapi.Client{BaseURL: d.ClerkAPIURL, SecretKey: realms[auth.Admin].SecretKey, HTTP: d.HTTPClient},
+		inviteURL:  d.AdminInviteRedirectURL,
 	}
 	for _, def := range webhookRealms() {
 		a := def.audience
@@ -139,7 +148,7 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 		path, policy, h := def.session(m.sessions)
 		groups[def.audience].Handle("GET "+path, policy, h)
 	}
-	for _, rt := range adminIdentityRoutes(m.db) {
+	for _, rt := range adminIdentityRoutes(m.db, m.adminClerk, m.inviteURL) {
 		r.Admin.Handle(rt.pattern, rt.policy, rt.h)
 	}
 
