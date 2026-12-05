@@ -40,6 +40,17 @@
 		reverse_proxy {$GO_UPSTREAM}
 	}
 
+	# 8F-1: the identity reads, GET only (byte-equal per `task session-diff`:
+	# R1-R8 for 12 admin actors). Writes under the same paths stay in Express
+	# until 8F-2.
+	@goIdentityReads {
+		method GET
+		path /api/admin/v1/users /api/admin/v1/users/*
+	}
+	handle @goIdentityReads {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+
 	handle {
 		reverse_proxy {$EXPRESS_UPSTREAM}
 	}

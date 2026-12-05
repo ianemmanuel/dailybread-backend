@@ -51,6 +51,7 @@ type runner struct {
 	payMethod                           string
 	countryAdmin                        string
 	flagMerchant, suspendedMerchant     string
+	ix                                  *identityFixtures
 }
 
 var paths = map[realmName]string{
@@ -591,7 +592,7 @@ func runFixtures(ctx context.Context, r *runner) (ok bool, err error) {
 	steps := []struct {
 		name string
 		fn   func() error
-	}{{"geography", r.geography}, {"admins", r.admins}, {"merchants", r.merchants}, {"flags", r.flags}, {"customers", r.customers}}
+	}{{"geography", r.geography}, {"admins", r.admins}, {"identity", r.identity}, {"merchants", r.merchants}, {"flags", r.flags}, {"customers", r.customers}}
 	geoReady := time.Now()
 	for _, s := range steps {
 		if err := s.fn(); err != nil {
@@ -631,5 +632,9 @@ func runFixtures(ctx context.Context, r *runner) (ok bool, err error) {
 		}
 		r.logf("%-29s %-7s %-4s %-4s %5s  %-6s %s", c.name, c.realm, strconv.Itoa(o.expStatus), strconv.Itoa(o.goStatus), strconv.Itoa(o.size), res, o.what)
 	}
-	return ok, nil
+	idOK, err := r.compareIdentity(ctx)
+	if err != nil {
+		return false, err
+	}
+	return ok && idOK, nil
 }

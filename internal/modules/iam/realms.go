@@ -5,6 +5,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/provision"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/admin"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/admin/identity"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/customer"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/merchant"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
@@ -69,6 +70,34 @@ var realmDefs = []realmDef{
 		principals:  customer.Principals{},
 		webhookPath: customer.WebhookPath,
 	},
+}
+
+// adminRoute is one admin identity-management route (8F), with the policy the
+// Express backend's router gives it (admin.user.routes.ts).
+type adminRoute struct {
+	pattern string
+	policy  auth.Policy
+	h       httpx.HandlerFunc
+}
+
+// adminIdentityRoutes are the 8F-1 reads (8F plan §1.1 R1-R8). The ERP's
+// Identity pages reach them through the gateway's GET-only rule.
+func adminIdentityRoutes(db store.DB) []adminRoute {
+	h := &identity.Reads{DB: db}
+	read := admin.AnyPermission(admin.PermAdminUsersProfilesRead)
+	assign := admin.AnyPermission(admin.PermAdminUsersPermissionsManage, admin.PermAdminUsersPermissionsRecover)
+	const base = "GET /api/admin/v1/users"
+	return []adminRoute{
+		{base + "/meta/roles", read, h.Roles},
+		{base + "/meta/roles/{roleId}/pool", read, h.RolePool},
+		{base + "/delegable", assign, h.Delegable},
+		{base + "/permission-setup", assign, h.Setups},
+		{base + "/permission-setup/summary", assign, h.SetupSummary},
+		{base + "/{id}/permission-options", assign, h.PermissionOptions},
+		{base, read, h.List},
+		{base + "/{$}", read, h.List}, // Express routes are not strict: "/users/" is the list
+		{base + "/{id}", read, h.Detail},
+	}
 }
 
 // webhookAliases maps every old webhook path to its realm.

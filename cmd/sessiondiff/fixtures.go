@@ -78,10 +78,19 @@ func loadManifest(path string) (*manifest, error) {
 var fixtureTables = map[string]bool{
 	"Country": true, "City": true, "Zone": true,
 	"AdminUser": true, "AdminUserScope": true, "AdminUserPermission": true,
+	"AdminPermissionSetup": true, "AdminPermission": true,
 	"MerchantUser": true, "MerchantApplication": true, "MerchantAccount": true, "MerchantProfile": true,
 	"Outlet": true, "CountryPaymentMethod": true, "MerchantPayoutAccount": true,
 	"MerchantComplianceCase": true, "MerchantAppeal": true, "MenuItem": true,
 	"ConsumerAccount": true, "ConsumerAddress": true, "ConsumerMarket": true,
+}
+
+// keyColumn is a fixture table's primary key: "id" but where named here.
+func keyColumn(table string) string {
+	if table == "AdminPermissionSetup" {
+		return "adminUserId"
+	}
+	return "id"
 }
 
 // principalTables are written by the Express webhooks too, keyed by
@@ -118,7 +127,7 @@ func (f *fixtures) insert(ctx context.Context, table string, cols []string, vals
 		q[i] = `"` + c + `"`
 	}
 	var id string
-	sql := fmt.Sprintf(`INSERT INTO %q (%s) VALUES (%s) RETURNING "id"`, table, strings.Join(q, ", "), strings.Join(ph, ", "))
+	sql := fmt.Sprintf(`INSERT INTO %q (%s) VALUES (%s) RETURNING %q`, table, strings.Join(q, ", "), strings.Join(ph, ", "), keyColumn(table))
 	if err := f.db.QueryRow(ctx, sql, vals...).Scan(&id); err != nil {
 		return "", fmt.Errorf("insert %s: %w", table, err)
 	}
@@ -186,7 +195,7 @@ func cleanup(ctx context.Context, db *pgxpool.Pool, clerk map[realmName]*clerkRe
 			fail("skipped %s (not a fixture table)", r.Table)
 			continue
 		}
-		tag, err := db.Exec(ctx, fmt.Sprintf(`DELETE FROM %q WHERE "id" = $1`, r.Table), r.ID)
+		tag, err := db.Exec(ctx, fmt.Sprintf(`DELETE FROM %q WHERE %q = $1`, r.Table, keyColumn(r.Table)), r.ID)
 		if err != nil {
 			fail("delete %s %s: %v", r.Table, r.ID, err)
 			continue
@@ -244,7 +253,7 @@ func cleanup(ctx context.Context, db *pgxpool.Pool, clerk map[realmName]*clerkRe
 	left := 0
 	for _, r := range m.Rows {
 		var n int
-		if err := db.QueryRow(ctx, fmt.Sprintf(`SELECT count(*) FROM %q WHERE "id" = $1`, r.Table), r.ID).Scan(&n); err != nil {
+		if err := db.QueryRow(ctx, fmt.Sprintf(`SELECT count(*) FROM %q WHERE %q = $1`, r.Table, keyColumn(r.Table)), r.ID).Scan(&n); err != nil {
 			fail("count %s: %v", r.Table, err)
 		}
 		left += n

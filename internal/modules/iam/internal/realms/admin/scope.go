@@ -147,6 +147,11 @@ func deriveScope(rows []ScopeRow) (Scope, bool) {
 	return NoScope, false
 }
 
+// DeriveScope is the single-scope rule alone (Express deriveScopeContext),
+// without the role and city-status checks of ResolveScope: how a TARGET's
+// stored scope is read, so a broken assignment stays reachable for repair.
+func DeriveScope(rows []ScopeRow) (Scope, bool) { return deriveScope(rows) }
+
 // roleScopeRules is which tiers each role may hold (Express scope-rules.ts).
 // An unknown role is refused, not waved through.
 var roleScopeRules = map[string][]Tier{
@@ -157,6 +162,16 @@ var roleScopeRules = map[string][]Tier{
 	"customer_care":    {TierGlobal, TierCountry, TierCity},
 	"courier_ops":      {TierGlobal, TierCountry, TierCity},
 	"operations_admin": {TierGlobal, TierCountry, TierCity},
+}
+
+// AllowedTiers returns the tiers a role may hold, in rule order; empty for an
+// unknown role (Express getAllowedScopesForRole).
+func AllowedTiers(role string) []Tier { return slices.Clone(roleScopeRules[role]) }
+
+// HasScopeRule reports whether a rule exists for role.
+func HasScopeRule(role string) bool {
+	_, ok := roleScopeRules[role]
+	return ok
 }
 
 func scopeAllowedForRole(role string, t Tier) bool {
