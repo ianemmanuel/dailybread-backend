@@ -31,6 +31,8 @@ type runner struct {
 
 	fakeA, fakeB *fakeClerk
 	hookSecret   string // both servers' CLERK_ADMIN_WEBHOOK_SECRET (this run's own)
+	apiBin       string // the Go API binary (cmd/superadmin is built beside it)
+	declared     declared
 	excuse       string // the AuditLog action the current step's declared difference concerns
 	urlA, urlB   string
 	poolA, poolB *pgxpool.Pool
@@ -245,6 +247,10 @@ func (r *runner) fixtures() error {
 		{name: "t-rev1", role: "merchant_ops", scope: "COUNTRY", country: r.country},
 		{name: "t-rev2", role: "merchant_ops", scope: "CITY", country: r.country, city: "A"},
 		{name: "t-rev-ke", role: "merchant_ops", scope: "COUNTRY", country: "KE"},
+		// 8F-2e: the super-admin CLI's existing accounts.
+		{name: "sa-pending", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "pending"},
+		{name: "sa-susp", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "suspended", grants: true},
+		{name: "sa-deact", role: "finance", scope: "COUNTRY", country: r.country, status: "deactivated"},
 	}
 	r.ids = map[string]string{}
 	r.sessions = map[string]*harness.Session{}
@@ -424,8 +430,13 @@ type step struct {
 	// hook, when set, makes the step a signed admin webhook delivery of
 	// this event type (body = the event's data) instead of a request.
 	hook string
-	// expect names a declared difference (expectations.go) the step shows.
+	// expect names the declared differences (expectations.go) the step
+	// shows, comma-separated.
 	expect string
+	// cli, when set, makes the step a run of the super-admin command with
+	// these arguments (cli.go), answering its prompts in order.
+	cli     []string
+	answers []answer
 }
 
 type result struct {
@@ -488,7 +499,7 @@ func (r *runner) step(scenario string, st step) (bool, error) {
 	r.steps++
 	var tok string
 	var err error
-	if st.hook == "" {
+	if st.hook == "" && st.cli == nil {
 		if tok, err = r.sessions[st.actor].Token(); err != nil {
 			return false, fmt.Errorf("token for %s: %w", st.actor, err)
 		}
@@ -514,7 +525,7 @@ func (r *runner) step(scenario string, st step) (bool, error) {
 		r.sideA.windows = r.sideA.windows[:len(r.sideA.windows)-1] // the retry is the same step
 	}
 	label := scenario + " / " + st.name
-	if st.expect != "" {
+	if st.expect != "" || r.declared.any() {
 		if err := r.expected(st.expect, res); err != nil {
 			r.diffs++
 			log.Printf("DIFF %s: declared difference %s not as declared: %v", label, st.expect, err)
@@ -541,6 +552,9 @@ func (r *runner) step(scenario string, st step) (bool, error) {
 // quiet: the response, then the state after its asynchronous writes (Express
 // writes some audit rows fire-and-forget) have landed.
 func (r *runner) send(s *side, st step, tok string) (*result, error) {
+	if st.cli != nil {
+		return r.sendCLI(s, st)
+	}
 	path, err := r.resolve(s, st.path)
 	if err != nil {
 		return nil, err

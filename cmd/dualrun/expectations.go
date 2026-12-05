@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -96,13 +98,46 @@ func excusedAction(rule string) string {
 	return ""
 }
 
-func (r *runner) expected(rule string, res [2]*result) error {
-	name, arg, _ := strings.Cut(rule, ":")
-	switch name {
-	case "fix20":
-		return r.fix20(arg, res)
+func (r *runner) expected(rules string, res [2]*result) error {
+	byName := map[string]string{}
+	for _, rule := range strings.Split(rules, ",") {
+		if rule = strings.TrimSpace(rule); rule == "" {
+			continue
+		}
+		name, arg, _ := strings.Cut(rule, ":")
+		if _, ok := map[string]bool{"fix20": true, "fix25": true, "fix26": true, "fix27": true}[name]; !ok {
+			return fmt.Errorf("unknown rule %q", rule)
+		}
+		byName[name] = arg
 	}
-	return fmt.Errorf("unknown rule %q", rule)
+	// In this order: the email first (#25), so the invitation's body (#26)
+	// and the rows compare with Express's spelling.
+	if arg, ok := byName["fix20"]; ok {
+		if err := r.fix20(arg, res); err != nil {
+			return err
+		}
+	}
+	if arg, ok := byName["fix25"]; ok {
+		if err := r.fix25(arg, res); err != nil {
+			return err
+		}
+	}
+	r.declared.mapEmails(res[1])
+	if arg, ok := byName["fix26"]; ok {
+		if err := r.fix26(arg, res); err != nil {
+			return err
+		}
+	}
+	if err := r.declared.expiries(res); err != nil {
+		return err
+	}
+	if arg, ok := byName["fix27"]; ok {
+		if err := r.fix27(arg, res); err != nil {
+			return err
+		}
+	}
+	r.declared.dropFrozen(res)
+	return nil
 }
 
 func (r *runner) fix20(fixture string, res [2]*result) error {
@@ -134,4 +169,219 @@ func (r *runner) fix20(fixture string, res [2]*result) error {
 		}
 	}
 	return nil
+}
+
+// ---- #25-#27: the super-admin CLI (8F-2e) -------------------------------------
+//
+//   fix25:<fixture>  the address is given upper-cased; Express stores and
+//                    invites it as given, Go trimmed and lower-cased. The
+//                    rule requires exactly that, then (in this step and every
+//                    later one) reads Go's spelling as Express's.
+//   fix26:<fixture>  Express invites without expiry; Go sends Express's
+//                    body plus expires_in_days 30 and ignore_existing, then
+//                    lists the address's pending invitations and revokes the
+//                    others, and sets invitationExpiresAt (NOW+30d). The rule
+//                    requires exactly that; from then on the account's
+//                    invitationExpiresAt must stay null on Express and a
+//                    "+30d" stamp on Go, and is then set aside.
+//   fix27:<fixture>  a suspended or deactivated account: Express re-invites
+//                    it (exit 0, status invited, one invitation); Go refuses
+//                    (exit 1, no change, no Clerk call). The account's row is
+//                    then set aside on both sides for the rest of the run.
+
+// declared holds the rules' lasting effects: rows that stay different.
+type declared struct {
+	emails  map[string]string // Go's (normalised) address → Express's
+	expires map[string]bool   // Express's address of an account invited by the CLI
+	frozen  map[string]bool   // Express's address of a fix27 account
+}
+
+func (d *declared) any() bool { return len(d.emails)+len(d.expires)+len(d.frozen) > 0 }
+
+func (r *runner) fix25(fixture string, res [2]*result) error {
+	lower, upper := r.email(fixture), strings.ToUpper(r.email(fixture))
+	has := func(x *result, v string) bool {
+		q := `"` + v + `"`
+		for _, rows := range x.state {
+			for _, row := range rows {
+				if strings.Contains(row, q) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if !has(res[0], upper) || has(res[0], lower) {
+		return fmt.Errorf("the Express backend did not store the address as given")
+	}
+	if !has(res[1], lower) || has(res[1], upper) {
+		return fmt.Errorf("go did not store the normalised address")
+	}
+	if r.declared.emails == nil {
+		r.declared.emails = map[string]string{}
+	}
+	r.declared.emails[lower] = upper
+	return nil
+}
+
+// mapEmails reads Go's normalised spellings as Express's (fix25).
+func (d *declared) mapEmails(x *result) {
+	if len(d.emails) == 0 {
+		return
+	}
+	swap := func(s string) string {
+		for lower, upper := range d.emails {
+			s = strings.ReplaceAll(s, `"`+lower+`"`, `"`+upper+`"`)
+		}
+		return s
+	}
+	for t, rows := range x.state {
+		for i := range rows {
+			rows[i] = swap(rows[i])
+		}
+		x.state[t] = rows
+	}
+	// capture orders AdminUser by email: order again by the new spelling.
+	emailKey := func(row string) string {
+		var m map[string]any
+		_ = json.Unmarshal([]byte(row), &m)
+		b, _ := json.Marshal(m["email"])
+		return string(b)
+	}
+	slices.SortStableFunc(x.state["AdminUser"], func(a, b string) int { return strings.Compare(emailKey(a), emailKey(b)) })
+	for i := range x.calls {
+		x.calls[i] = swap(x.calls[i])
+	}
+}
+
+func (r *runner) fix26(fixture string, res [2]*result) error {
+	email := r.email(fixture)
+	if up, ok := r.declared.emails[email]; ok {
+		email = up
+	}
+	ex, gc := res[0].calls, res[1].calls
+	if len(ex) != 1 || !strings.HasPrefix(ex[0], "POST /v1/invitations? ") {
+		return fmt.Errorf("the Express backend made %d Clerk call(s), want one invitation", len(ex))
+	}
+	if len(gc) < 2 || !strings.HasPrefix(gc[0], "POST /v1/invitations? ") || !strings.HasPrefix(gc[1], "GET /v1/invitations?status=pending&query=") {
+		return fmt.Errorf("go's Clerk calls are not invitation, list, revokes")
+	}
+	for _, c := range gc[2:] {
+		if !strings.HasPrefix(c, "POST /v1/invitations/") || !strings.Contains(c, "/revoke?") {
+			return fmt.Errorf("go made a Clerk call other than a revoke after the list")
+		}
+	}
+	var eb, gb map[string]any
+	if json.Unmarshal([]byte(strings.TrimPrefix(ex[0], "POST /v1/invitations? ")), &eb) != nil ||
+		json.Unmarshal([]byte(strings.TrimPrefix(gc[0], "POST /v1/invitations? ")), &gb) != nil {
+		return fmt.Errorf("an invitation body is not JSON")
+	}
+	if eb["email_address"] != email {
+		return fmt.Errorf("the invitation is not for the fixture's address")
+	}
+	if gb["expires_in_days"] != float64(30) || gb["ignore_existing"] != true || eb["expires_in_days"] != nil {
+		return fmt.Errorf("the invitations' expiry fields are not as declared")
+	}
+	delete(gb, "expires_in_days")
+	delete(gb, "ignore_existing")
+	a, _ := json.Marshal(eb)
+	b, _ := json.Marshal(gb)
+	if !bytes.Equal(a, b) {
+		return fmt.Errorf("go's invitation body differs beyond the declared fields")
+	}
+	res[1].calls = res[0].calls
+	if r.declared.expires == nil {
+		r.declared.expires = map[string]bool{}
+	}
+	r.declared.expires[email] = true
+	return nil
+}
+
+var plus30d = regexp.MustCompile(`^(NOW|STEP\d+)\+30d$`)
+
+// expiries checks and sets aside fix26's invitationExpiresAt.
+func (d *declared) expiries(res [2]*result) error {
+	if len(d.expires) == 0 {
+		return nil
+	}
+	for side, x := range res {
+		rows := x.state["AdminUser"]
+		for i, row := range rows {
+			var m map[string]any
+			if json.Unmarshal([]byte(row), &m) != nil {
+				continue
+			}
+			email, _ := m["email"].(string)
+			if !d.expires[email] {
+				continue
+			}
+			v, _ := m["invitationExpiresAt"].(string)
+			if side == 0 && m["invitationExpiresAt"] != nil {
+				return fmt.Errorf("the Express backend set invitationExpiresAt on a CLI-invited account")
+			}
+			if side == 1 && !plus30d.MatchString(v) {
+				return fmt.Errorf("go's CLI-invited account has no 30-day invitationExpiresAt")
+			}
+			m["invitationExpiresAt"] = nil
+			b, _ := json.Marshal(m)
+			rows[i] = string(b)
+		}
+	}
+	return nil
+}
+
+func (r *runner) fix27(fixture string, res [2]*result) error {
+	email := r.email(fixture)
+	before := ""
+	if res[0].status != 0 || res[1].status != 1 {
+		return fmt.Errorf("exit codes express %d, go %d; want 0 and 1", res[0].status, res[1].status)
+	}
+	if len(res[1].calls) != 0 || len(res[0].calls) != 1 || !strings.HasPrefix(res[0].calls[0], "POST /v1/invitations? ") {
+		return fmt.Errorf("clerk calls: express %d, go %d; want one and none", len(res[0].calls), len(res[1].calls))
+	}
+	status := func(x *result) string {
+		for _, row := range x.state["AdminUser"] {
+			var m map[string]any
+			if json.Unmarshal([]byte(row), &m) == nil && m["email"] == email {
+				s, _ := m["status"].(string)
+				return s
+			}
+		}
+		return ""
+	}
+	if before = status(res[1]); before != "suspended" && before != "deactivated" {
+		return fmt.Errorf("go's account is %q, want it unchanged (suspended or deactivated)", before)
+	}
+	if status(res[0]) != "invited" {
+		return fmt.Errorf("the Express backend did not re-invite the account")
+	}
+	if len(res[0].state["AuditLog"])+len(res[1].state["AuditLog"]) != 0 {
+		return fmt.Errorf("a resend wrote an audit row")
+	}
+	res[1].status, res[1].calls = res[0].status, res[0].calls
+	if r.declared.frozen == nil {
+		r.declared.frozen = map[string]bool{}
+	}
+	r.declared.frozen[email] = true
+	return nil
+}
+
+// dropFrozen sets fix27's accounts aside on both sides.
+func (d *declared) dropFrozen(res [2]*result) {
+	if len(d.frozen) == 0 {
+		return
+	}
+	for _, x := range res {
+		var keep []string
+		for _, row := range x.state["AdminUser"] {
+			var m map[string]any
+			if json.Unmarshal([]byte(row), &m) == nil {
+				if e, _ := m["email"].(string); d.frozen[e] {
+					continue
+				}
+			}
+			keep = append(keep, row)
+		}
+		x.state["AdminUser"] = keep
+	}
 }
