@@ -21,6 +21,8 @@
 package main
 
 import (
+	"github.com/ianemmanuel/dailybread-backend/cmd/internal/harness"
+
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -85,7 +87,7 @@ func cmdRun(args []string) error {
 	if err := os.MkdirAll(*out, 0o700); err != nil {
 		return err
 	}
-	clerk, err := loadClerk(*envFile)
+	clerk, err := harness.LoadClerk(*envFile)
 	if err != nil {
 		return err
 	}
@@ -141,7 +143,7 @@ func cmdCleanup(args []string) error {
 	if err != nil {
 		return err
 	}
-	clerk, err := loadClerk(*envFile)
+	clerk, err := harness.LoadClerk(*envFile)
 	if err != nil {
 		return err
 	}
@@ -170,7 +172,7 @@ func cmdShadow(args []string) error {
 	if err != nil {
 		return err
 	}
-	h := &harness{goURL: strings.TrimSuffix(*goURL, "/"), out: *out, client: &http.Client{Timeout: 15 * time.Second}}
+	h := &shadow{goURL: strings.TrimSuffix(*goURL, "/"), out: *out, client: &http.Client{Timeout: 15 * time.Second}}
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	proxy.ModifyResponse = h.compare
 	log.Printf("sessiondiff shadow: %s → %s (shadow %s)", *listen, *express, *goURL)
@@ -178,7 +180,7 @@ func cmdShadow(args []string) error {
 	return srv.ListenAndServe()
 }
 
-type harness struct {
+type shadow struct {
 	goURL  string
 	out    string
 	client *http.Client
@@ -199,7 +201,7 @@ func shadowed(path string) (string, bool) {
 }
 
 // compare runs after Express answered and before the client sees it.
-func (h *harness) compare(res *http.Response) error {
+func (h *shadow) compare(res *http.Response) error {
 	req := res.Request
 	realm, ok := shadowed(req.URL.Path)
 	if req.Method != http.MethodGet || !ok || !strings.HasPrefix(req.Header.Get("Authorization"), "Bearer ") {
@@ -236,7 +238,7 @@ func (h *harness) compare(res *http.Response) error {
 		// so it says which kind of match this is.
 		verdict = "MATCH (but lastSeenAt/updatedAt)"
 	default:
-		verdict = "DIFF " + strings.Join(jsonDiff(expressBody, goBody), "; ")
+		verdict = "DIFF " + strings.Join(harness.JSONDiff(expressBody, goBody), "; ")
 	}
 	if strings.HasPrefix(verdict, "DIFF") {
 		h.mu.Lock()

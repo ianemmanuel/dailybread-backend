@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/ianemmanuel/dailybread-backend/cmd/internal/harness"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,8 +32,8 @@ type manifest struct {
 }
 
 type clerkEntry struct {
-	Realm realmName `json:"realm"`
-	ID    string    `json:"id"`
+	Realm harness.Realm `json:"realm"`
+	ID    string        `json:"id"`
 }
 
 type rowEntry struct {
@@ -51,7 +53,7 @@ func (m *manifest) save() error {
 	return os.Rename(tmp, m.path)
 }
 
-func (m *manifest) addClerk(r realmName, id string) error {
+func (m *manifest) addClerk(r harness.Realm, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.Clerk = append(m.Clerk, clerkEntry{r, id})
@@ -182,7 +184,7 @@ func (f *fixtures) owns(table, id string) bool {
 // cleanup deletes every row in the manifest (newest first), then any principal
 // row a late webhook created for one of the run's Clerk users, then the Clerk
 // users, then sweeps once more. It never stops at the first failure.
-func cleanup(ctx context.Context, db *pgxpool.Pool, clerk map[realmName]*clerkRealm, m *manifest, logf func(string, ...any)) error {
+func cleanup(ctx context.Context, db *pgxpool.Pool, clerk map[harness.Realm]*harness.Clerk, m *manifest, logf func(string, ...any)) error {
 	var failures []string
 	fail := func(format string, a ...any) {
 		failures = append(failures, fmt.Sprintf(format, a...))
@@ -228,19 +230,19 @@ func cleanup(ctx context.Context, db *pgxpool.Pool, clerk map[realmName]*clerkRe
 	sweep()
 
 	for _, c := range m.Clerk {
-		if err := clerk[c.Realm].deleteUser(c.ID); err != nil {
+		if err := clerk[c.Realm].DeleteUser(c.ID); err != nil {
 			fail("delete clerk user (%s): %v", c.Realm, err)
 		}
 	}
 	// A user the manifest missed (a crash between create and record).
-	for _, r := range realms {
-		extra, err := clerk[r].usersMatching(m.Marker)
+	for _, r := range harness.Realms {
+		extra, err := clerk[r].UsersMatching(m.Marker)
 		if err != nil {
 			fail("list clerk users (%s): %v", r, err)
 			continue
 		}
 		for _, id := range extra {
-			if err := clerk[r].deleteUser(id); err != nil {
+			if err := clerk[r].DeleteUser(id); err != nil {
 				fail("delete clerk user (%s): %v", r, err)
 			}
 		}
@@ -275,8 +277,8 @@ func cleanup(ctx context.Context, db *pgxpool.Pool, clerk map[realmName]*clerkRe
 	}
 	left += inboxLeft
 	clerkLeft := 0
-	for _, r := range realms {
-		ids, err := clerk[r].usersMatching(m.Marker)
+	for _, r := range harness.Realms {
+		ids, err := clerk[r].UsersMatching(m.Marker)
 		if err != nil {
 			fail("count clerk users (%s): %v", r, err)
 		}

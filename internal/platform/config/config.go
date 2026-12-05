@@ -34,6 +34,10 @@ type Config struct {
 	LogLevel        string                       // LOG_LEVEL: debug | info | warn | error (default info)
 	ShutdownTimeout time.Duration                // SHUTDOWN_TIMEOUT (default 15s, the Express backend's value)
 	Clerk           map[auth.Audience]ClerkRealm // per-realm Clerk instance (clerk.go)
+	// ClerkAPIURL (CLERK_API_URL) overrides Clerk's Backend API base URL.
+	// Harness-only: empty (the default) is the real Clerk; cmd/dualrun points
+	// it at its recording fake (8F plan §3.2). Refused in production.
+	ClerkAPIURL string
 }
 
 // IsProduction reports whether the process runs in production.
@@ -88,6 +92,15 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		errs = append(errs, fmt.Errorf("SHUTDOWN_TIMEOUT: %q is not a positive duration such as 15s", get("SHUTDOWN_TIMEOUT", "15s")))
 	}
 	cfg.ShutdownTimeout = timeout
+
+	cfg.ClerkAPIURL = get("CLERK_API_URL", "")
+	if cfg.ClerkAPIURL != "" {
+		if u, err := url.Parse(cfg.ClerkAPIURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			errs = append(errs, fmt.Errorf("CLERK_API_URL: %q is not an http(s) URL", cfg.ClerkAPIURL))
+		} else if cfg.Env == EnvProduction {
+			errs = append(errs, errors.New("CLERK_API_URL: a test-harness setting, refused in production"))
+		}
+	}
 
 	clerk, clerkErrs := loadClerk(get, cfg.Env)
 	cfg.Clerk = clerk

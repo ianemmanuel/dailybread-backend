@@ -1,0 +1,180 @@
+package main
+
+// The 8F-2a scenarios (8F plan §1.2 W1, W5-W8, W13): every outcome the
+// Express service can produce, each from the actors who decide it. Steps run
+// in order on both sides; state carries from one step to the next.
+//
+// Placeholders, resolved per side: {id:NAME} a fixture admin, {new:NAME} the
+// admin whose email is NAME's (created by a step), {ver:NAME} that admin's
+// current updatedAt as the ERP sends it, {role:ROLE} a role id ("-" for
+// "_"), {email:NAME} a fixture email, {country} {cityA} {cityOff} {kenya}.
+
+type scenario struct {
+	name  string
+	steps []step
+}
+
+func s(v string) *string { return &v }
+
+const users = "/api/admin/v1/users"
+
+func req(name, actor, method, path string, body *string) step {
+	return step{name: name, actor: actor, method: method, path: path, body: body}
+}
+
+func (r *runner) scenarios() []scenario {
+	countryScope := `[{"scopeType":"COUNTRY","countryId":"{country}"}]`
+	cityScope := `[{"scopeType":"CITY","countryId":"{country}","cityId":"{cityA}"}]`
+	return []scenario{
+		{"W1 create", []step{
+			req("no body", "idglobal", "POST", users, nil),
+			{name: "empty JSON body", actor: "idglobal", method: "POST", path: users, body: s("")},
+			req("array body", "idglobal", "POST", users, s(`[]`)),
+			req("missing fields", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B"}`)),
+			req("falsy roleId", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":0}`)),
+			req("non-string email", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":7,"roleId":"{role:finance}"}`)),
+			req("permission keys", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","permissionKeys":["admin_users:accounts:create"]}`)),
+			req("permission keys not array", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","permissionKeys":"x"}`)),
+			req("empty permission keys", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"{email:w1-empty-keys}","roleId":"{role:finance}","permissionKeys":[],"scopes":[{"scopeType":"GLOBAL"}]}`)),
+			req("no permission", "ops", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}"}`)),
+			req("city-scoped provisioner", "opscity", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}"}`)),
+			req("unknown role", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"nope","scopes":`+countryScope+`}`)),
+			req("no scopes", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}"}`)),
+			req("two scopes", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"GLOBAL"},{"scopeType":"GLOBAL"}]}`)),
+			req("scope not array", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":{"scopeType":"GLOBAL"}}`)),
+			req("scope entry a string", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":["GLOBAL"]}`)),
+			req("unknown scope type", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"PLANET"}]}`)),
+			req("global with country", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"GLOBAL","countryId":"{country}"}]}`)),
+			req("country with city", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"COUNTRY","countryId":"{country}","cityId":"{cityA}"}]}`)),
+			req("city without country", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"CITY","cityId":"{cityA}"}]}`)),
+			req("unknown country", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"COUNTRY","countryId":"nope"}]}`)),
+			req("unknown city", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"CITY","countryId":"{country}","cityId":"nope"}]}`)),
+			req("city of another country", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"CITY","countryId":"{kenya}","cityId":"{cityA}"}]}`)),
+			req("inactive city", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"CITY","countryId":"{country}","cityId":"{cityOff}"}]}`)),
+			req("super_admin not assignable", "super", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:super-admin}","scopes":[{"scopeType":"GLOBAL"}]}`)),
+			req("role/scope mismatch", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:identity-admin}","scopes":`+cityScope+`}`)),
+			req("outside own scope", "idcountry", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"GLOBAL"}]}`)),
+			req("other country", "idkenya", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":`+countryScope+`}`)),
+			req("duplicate email", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"  {email:t-ops}  ","roleId":"{role:finance}","scopes":`+countryScope+`}`)),
+			req("duplicate employee id", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"{email:w1-dup-emp}","employeeId":"E-1","roleId":"{role:finance}","scopes":`+countryScope+`}`)),
+			req("employee id not a string", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"{email:w1-emp-num}","employeeId":12,"roleId":"{role:finance}","scopes":`+countryScope+`}`)),
+			req("created, country", "idcountry", "POST", users, s(`{"firstName":"  Ada ","middleName":"","lastName":"Lovelace","email":"{email:w1-country}","employeeId":"E-77","roleId":"{role:merchant-ops}","scopes":`+countryScope+`}`)),
+			req("created, city, upper-case email", "idglobal", "POST", users, s(`{"firstName":"Grace","middleName":"B","lastName":"Hopper","email":" {upper:w1-city}","roleId":"{role:finance}","scopes":`+cityScope+`}`)),
+			req("created, global", "super", "POST", users+"/", s(`{"firstName":"Alan","lastName":"Turing","email":"{email:w1-global}","roleId":"{role:identity-admin}","scopes":[{"scopeType":"GLOBAL","countryId":null}]}`)),
+			req("unknown fields ignored", "idglobal", "POST", users, s(`{"firstName":"K","lastName":"J","email":"{email:w1-extra}","roleId":"{role:courier-ops}","scopes":`+countryScope+`,"status":"active","isActive":false}`)),
+		}},
+		{"W5 role", []step{
+			req("no body", "idglobal", "PATCH", users+"/{id:t-ops}/role", nil),
+			req("missing roleId", "idglobal", "PATCH", users+"/{id:t-ops}/role", s(`{}`)),
+			req("permission keys refused", "idglobal", "PATCH", users+"/{id:t-ops}/role", s(`{"roleId":"{role:finance}","permissionKeys":[]}`)),
+			req("scopes refused", "idglobal", "PATCH", users+"/{id:t-ops}/role", s(`{"roleId":"{role:finance}","scopes":[]}`)),
+			req("no permission", "ops", "PATCH", users+"/{id:t-ops}/role", s(`{"roleId":"{role:finance}"}`)),
+			req("unknown target", "idglobal", "PATCH", users+"/nope/role", s(`{"roleId":"{role:finance}"}`)),
+			req("out-of-scope target is 404", "idkenya", "PATCH", users+"/{id:t-ops}/role", s(`{"roleId":"{role:finance}"}`)),
+			req("self", "idglobal", "PATCH", users+"/{id:idglobal}/role", s(`{"roleId":"{role:finance}"}`)),
+			req("super_admin target", "idglobal", "PATCH", users+"/{id:t-super}/role", s(`{"roleId":"{role:finance}"}`)),
+			req("unknown role", "idglobal", "PATCH", users+"/{id:t-ops}/role", s(`{"roleId":"nope"}`)),
+			req("super_admin not assignable", "super", "PATCH", users+"/{id:t-ops}/role", s(`{"roleId":"{role:super-admin}"}`)),
+			req("scope incompatible", "idglobal", "PATCH", users+"/{id:t-city}/role", s(`{"roleId":"{role:identity-admin}"}`)),
+			req("deactivated", "idglobal", "PATCH", users+"/{id:t-deact}/role", s(`{"roleId":"{role:finance}"}`)),
+			req("bad version", "idglobal", "PATCH", users+"/{id:t-ops}/role", s(`{"roleId":"{role:finance}","expectedUpdatedAt":"yesterday"}`)),
+			req("version not a string", "idglobal", "PATCH", users+"/{id:t-ops}/role", s(`{"roleId":"{role:finance}","expectedUpdatedAt":5}`)),
+			req("stale version", "idglobal", "PATCH", users+"/{id:t-ops}/role", s(`{"roleId":"{role:finance}","expectedUpdatedAt":"2020-01-01T00:00:00.000Z"}`)),
+			req("same role", "idglobal", "PATCH", users+"/{id:t-ops}/role", s(`{"roleId":"{role:merchant-ops}","expectedUpdatedAt":"{ver:t-ops}"}`)),
+			req("changed, grants cleared", "idcountry", "PATCH", users+"/{id:t-ops}/role", s(`{"roleId":"{role:finance}","expectedUpdatedAt":"{ver:t-ops}"}`)),
+			req("changed, no role before", "idglobal", "PATCH", users+"/{id:t-norole}/role", s(`{"roleId":"{role:customer-care}"}`)),
+			req("changed, no scope", "idglobal", "PATCH", users+"/{id:t-noscope}/role", s(`{"roleId":"{role:finance}"}`)),
+			req("created admin", "idglobal", "PATCH", users+"/{new:w1-country}/role", s(`{"roleId":"{role:customer-care}","expectedUpdatedAt":"{ver:w1-country}"}`)),
+		}},
+		{"W6 scopes", []step{
+			req("no body", "idglobal", "PATCH", users+"/{id:t-city}/scopes", nil),
+			req("missing scopes", "idglobal", "PATCH", users+"/{id:t-city}/scopes", s(`{}`)),
+			req("permission keys refused", "idglobal", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":`+countryScope+`,"permissionKeys":[]}`)),
+			req("no permission", "opscity", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":`+countryScope+`}`)),
+			req("out-of-scope target", "idkenya", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":`+countryScope+`}`)),
+			req("self", "idcountry", "PATCH", users+"/{id:idcountry}/scopes", s(`{"scopes":`+countryScope+`}`)),
+			req("outside own scope", "idcountry", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":[{"scopeType":"GLOBAL"}]}`)),
+			req("into another country", "idcountry", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":[{"scopeType":"COUNTRY","countryId":"{kenya}"}]}`)),
+			req("role does not allow", "idglobal", "PATCH", users+"/{id:t-idadmin}/scopes", s(`{"scopes":`+cityScope+`}`)),
+			req("inactive city", "idglobal", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":[{"scopeType":"CITY","countryId":"{country}","cityId":"{cityOff}"}]}`)),
+			req("same scope", "idglobal", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":`+cityScope+`}`)),
+			req("stale version", "idglobal", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":`+countryScope+`,"expectedUpdatedAt":"2020-01-01T00:00:00.000Z"}`)),
+			req("city to country", "idcountry", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":`+countryScope+`,"expectedUpdatedAt":"{ver:t-city}"}`)),
+			req("invalid city scope repaired", "idglobal", "PATCH", users+"/{id:t-city-off}/scopes", s(`{"scopes":`+cityScope+`}`)),
+			req("none to global", "idglobal", "PATCH", users+"/{id:t-noscope}/scopes", s(`{"scopes":[{"scopeType":"GLOBAL"}]}`)),
+			req("idadmin country to global", "super", "PATCH", users+"/{id:t-idadmin}/scopes", s(`{"scopes":[{"scopeType":"GLOBAL"}]}`)),
+		}},
+		{"W7 assignment", []step{
+			req("no body", "idglobal", "PUT", users+"/{id:t-global}/assignment", nil),
+			req("nothing", "idglobal", "PUT", users+"/{id:t-global}/assignment", s(`{}`)),
+			req("permission keys refused", "idglobal", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:finance}","scopes":`+countryScope+`,"permissionKeys":["x"]}`)),
+			req("missing scopes", "idglobal", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:finance}"}`)),
+			req("no permission", "ops", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:finance}","scopes":`+countryScope+`}`)),
+			req("unknown target", "idglobal", "PUT", users+"/nope/assignment", s(`{"roleId":"{role:finance}","scopes":`+countryScope+`}`)),
+			req("country admin, global target", "idcountry", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:finance}","scopes":`+countryScope+`}`)),
+			req("unchanged", "idglobal", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:finance}","scopes":[{"scopeType":"GLOBAL"}]}`)),
+			req("role/scope mismatch", "idglobal", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:identity-admin}","scopes":`+cityScope+`}`)),
+			req("stale version", "idglobal", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:finance}","scopes":`+countryScope+`,"expectedUpdatedAt":"2020-01-01T00:00:00.000Z"}`)),
+			req("scope only", "idglobal", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:finance}","scopes":`+countryScope+`,"expectedUpdatedAt":"{ver:t-global}"}`)),
+			req("role only", "idcountry", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:courier-ops}","scopes":`+countryScope+`}`)),
+			req("both", "idcountry", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:merchant-ops}","scopes":`+cityScope+`}`)),
+			req("created admin", "super", "PUT", users+"/{new:w1-global}/assignment", s(`{"roleId":"{role:identity-admin}","scopes":`+countryScope+`}`)),
+			req("deactivated", "idglobal", "PUT", users+"/{id:t-deact}/assignment", s(`{"roleId":"{role:finance}","scopes":`+countryScope+`}`)),
+		}},
+		{"W8 profile", []step{
+			req("no body", "idglobal", "PATCH", users+"/{id:t-edit}/profile", nil),
+			req("email refused", "idglobal", "PATCH", users+"/{id:t-edit}/profile", s(`{"email":"a@b.c"}`)),
+			req("authority fields refused", "idglobal", "PATCH", users+"/{id:t-edit}/profile", s(`{"roleId":"x","status":"active","firstName":"Z"}`)),
+			req("nothing", "idglobal", "PATCH", users+"/{id:t-edit}/profile", s(`{}`)),
+			req("no permission", "opscity", "PATCH", users+"/{id:t-edit}/profile", s(`{"firstName":"Z"}`)),
+			req("out-of-scope", "idkenya", "PATCH", users+"/{id:t-edit}/profile", s(`{"firstName":"Z"}`)),
+			req("deactivated", "idglobal", "PATCH", users+"/{id:t-deact}/profile", s(`{"firstName":"Z"}`)),
+			req("first name blank", "idglobal", "PATCH", users+"/{id:t-edit}/profile", s(`{"firstName":"   "}`)),
+			req("first name not a string", "idglobal", "PATCH", users+"/{id:t-edit}/profile", s(`{"firstName":4}`)),
+			req("last name too long", "idglobal", "PATCH", users+"/{id:t-edit}/profile", s(`{"lastName":"`+longName+`"}`)),
+			req("astral characters count twice", "idglobal", "PATCH", users+"/{id:t-edit}/profile", s(`{"lastName":"`+astral+`"}`)),
+			req("duplicate employee id", "idglobal", "PATCH", users+"/{id:t-edit}/profile", s(`{"employeeId":"E-1"}`)),
+			req("stale version", "idglobal", "PATCH", users+"/{id:t-edit}/profile", s(`{"firstName":"Z","expectedUpdatedAt":"2020-01-01T00:00:00.000Z"}`)),
+			req("same values", "idglobal", "PATCH", users+"/{id:t-edit}/profile", s(`{"firstName":"Dual","middleName":"Q","employeeId":"E-9"}`)),
+			req("edited", "idcountry", "PATCH", users+"/{id:t-edit}/profile", s(`{"firstName":" Zed ","middleName":"","lastName":"Écrit","employeeId":" E-10 ","expectedUpdatedAt":"{ver:t-edit}"}`)),
+			req("middle name null", "idglobal", "PATCH", users+"/{id:t-edit}/profile", s(`{"middleName":null,"employeeId":null}`)),
+			req("own profile", "idglobal", "PATCH", users+"/{id:idglobal}/profile", s(`{"middleName":"Self"}`)),
+			req("pending account", "idglobal", "PATCH", users+"/{id:t-pending}/profile", s(`{"lastName":"Waiting"}`)),
+		}},
+		{"W13 availability", []step{
+			req("no body", "idglobal", "PATCH", users+"/{id:t-avail}/availability", nil),
+			req("invalid value", "idglobal", "PATCH", users+"/{id:t-avail}/availability", s(`{"availability":"AWAY"}`)),
+			req("lower case", "idglobal", "PATCH", users+"/{id:t-avail}/availability", s(`{"availability":"unavailable"}`)),
+			req("no permission", "opscity", "PATCH", users+"/{id:t-avail}/availability", s(`{"availability":"UNAVAILABLE"}`)),
+			req("out-of-scope", "idkenya", "PATCH", users+"/{id:t-avail}/availability", s(`{"availability":"UNAVAILABLE"}`)),
+			req("unknown target", "idglobal", "PATCH", users+"/nope/availability", s(`{"availability":"UNAVAILABLE"}`)),
+			req("bad date", "idglobal", "PATCH", users+"/{id:t-avail}/availability", s(`{"availability":"UNAVAILABLE","unavailableFrom":"soon"}`)),
+			req("until before from", "idglobal", "PATCH", users+"/{id:t-avail}/availability", s(`{"availability":"UNAVAILABLE","unavailableFrom":"2027-02-01","unavailableUntil":"2027-01-01"}`)),
+			req("unavailable with window", "idglobal", "PATCH", users+"/{id:t-avail}/availability", s(`{"availability":"UNAVAILABLE","unavailableFrom":"2027-01-05T08:00:00Z","unavailableUntil":"2027-01-09 17:30","unavailableReason":"  Leave  "}`)),
+			req("date forms", "idglobal", "PATCH", users+"/{id:t-avail}/availability", s(`{"availability":"UNAVAILABLE","unavailableFrom":"2027-01-31T24:00:00.123456Z","unavailableUntil":1800000000000,"unavailableReason":""}`)),
+			req("numeric reason", "idglobal", "PATCH", users+"/{id:t-avail}/availability", s(`{"availability":"UNAVAILABLE","unavailableReason":12}`)),
+			req("available again", "idcountry", "PATCH", users+"/{id:t-avail}/availability", s(`{"availability":"AVAILABLE","unavailableReason":"ignored"}`)),
+			req("self", "idglobal", "PATCH", users+"/{id:idglobal}/availability", s(`{"availability":"UNAVAILABLE","unavailableReason":"Self"}`)),
+			req("self back", "idglobal", "PATCH", users+"/{id:idglobal}/availability", s(`{"availability":"AVAILABLE"}`)),
+			req("deactivated", "idglobal", "PATCH", users+"/{id:t-deact}/availability", s(`{"availability":"UNAVAILABLE"}`)),
+		}},
+	}
+}
+
+var (
+	longName = func() string {
+		b := make([]byte, 101)
+		for i := range b {
+			b[i] = 'n'
+		}
+		return string(b)
+	}()
+	// 50 astral characters: 50 code points, 100 UTF-16 units.
+	astral = func() string {
+		out := ""
+		for range 51 {
+			out += "😀"
+		}
+		return out
+	}()
+)

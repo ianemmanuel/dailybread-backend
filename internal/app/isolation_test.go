@@ -99,7 +99,8 @@ func newMatrix(t *testing.T) matrix {
 }
 
 func (m matrix) call(method, path, token string) (int, string, string) {
-	req := httptest.NewRequest(method, strings.ReplaceAll(path, "{", "x"), nil)
+	// "{$}" is the trailing slash itself; any other wildcard becomes a literal segment.
+	req := httptest.NewRequest(method, strings.ReplaceAll(strings.ReplaceAll(path, "{$}", ""), "{", "x"), nil)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}

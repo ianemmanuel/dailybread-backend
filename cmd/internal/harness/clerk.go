@@ -1,4 +1,4 @@
-package main
+package harness
 
 import (
 	"bufio"
@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -19,34 +20,34 @@ import (
 // must start with sk_test_; anything else stops the run before a request is
 // made. Errors never carry a key, a token or a response body.
 
-type realmName string
+type Realm string
 
 const (
-	realmAdmin    realmName = "admin"
-	realmMerchant realmName = "merchant"
-	realmCustomer realmName = "customer"
+	Admin    Realm = "admin"
+	Merchant Realm = "merchant"
+	Customer Realm = "customer"
 )
 
-var realms = []realmName{realmAdmin, realmMerchant, realmCustomer}
+var Realms = []Realm{Admin, Merchant, Customer}
 
 // origins are the apps' origins, sent as Origin when the Frontend API mints a
 // token, so azp is what a browser session would carry.
-var origins = map[realmName]string{
-	realmAdmin:    "http://localhost:3002",
-	realmMerchant: "http://localhost:3000",
-	realmCustomer: "http://localhost:3003",
+var Origins = map[Realm]string{
+	Admin:    "http://localhost:3002",
+	Merchant: "http://localhost:3000",
+	Customer: "http://localhost:3003",
 }
 
-type clerkRealm struct {
-	name   realmName
+type Clerk struct {
+	name   Realm
 	secret string // sk_test_…
 	fapi   string // the instance's Frontend API origin (its issuer)
 	http   *http.Client
 }
 
-// loadClerk reads CLERK_<REALM>_SECRET_KEY and CLERK_<REALM>_ISSUER from the
+// LoadClerk reads CLERK_<REALM>_SECRET_KEY and CLERK_<REALM>_ISSUER from the
 // Express backend's .env (the development instances).
-func loadClerk(envFile string) (map[realmName]*clerkRealm, error) {
+func LoadClerk(envFile string) (map[Realm]*Clerk, error) {
 	f, err := os.Open(envFile)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", envFile, err)
@@ -61,8 +62,8 @@ func loadClerk(envFile string) (map[realmName]*clerkRealm, error) {
 		}
 		vals[k] = strings.Trim(strings.TrimSpace(v), `"'`)
 	}
-	out := map[realmName]*clerkRealm{}
-	for _, r := range realms {
+	out := map[Realm]*Clerk{}
+	for _, r := range Realms {
 		up := strings.ToUpper(string(r))
 		key, iss := vals["CLERK_"+up+"_SECRET_KEY"], strings.TrimSuffix(vals["CLERK_"+up+"_ISSUER"], "/")
 		if !strings.HasPrefix(key, "sk_test_") {
@@ -72,26 +73,48 @@ func loadClerk(envFile string) (map[realmName]*clerkRealm, error) {
 		if err != nil || u.Scheme != "https" || !strings.HasSuffix(u.Host, ".clerk.accounts.dev") {
 			return nil, fmt.Errorf("CLERK_%s_ISSUER is not a development instance (*.clerk.accounts.dev): refusing to run", up)
 		}
-		out[r] = &clerkRealm{name: r, secret: key, fapi: iss, http: &http.Client{Timeout: 20 * time.Second}}
+		out[r] = &Clerk{name: r, secret: key, fapi: iss, http: &http.Client{Timeout: 20 * time.Second}}
 	}
 	return out, nil
 }
 
-// clerkError is a failed call, described without its body.
-type clerkError struct {
+// ClerkError is a failed call, described without its body.
+type ClerkError struct {
 	call   string
 	status int
 	code   string
 }
 
-func (e *clerkError) Error() string {
+func (e *ClerkError) Error() string {
 	return fmt.Sprintf("clerk %s: HTTP %d %s", e.call, e.status, e.code)
 }
 
-func (c *clerkRealm) do(req *http.Request, call string, out any) error {
-	res, err := c.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("clerk %s: %w", call, errors.Unwrap(err))
+// do sends req, waiting out a rate limit (429) up to five times: the
+// development instance limits sign-ins per IP, and a harness signs in several
+// actors in a row. Request bodies are strings/bytes readers, so GetBody
+// replays them.
+func (c *Clerk) do(req *http.Request, call string, out any) error {
+	var res *http.Response
+	for attempt := 0; ; attempt++ {
+		var err error
+		if attempt > 0 && req.GetBody != nil {
+			if req.Body, err = req.GetBody(); err != nil {
+				return err
+			}
+		}
+		res, err = c.http.Do(req)
+		if err != nil {
+			return fmt.Errorf("clerk %s: %w", call, errors.Unwrap(err))
+		}
+		if res.StatusCode != http.StatusTooManyRequests || attempt == 5 {
+			break
+		}
+		wait := 2 * time.Second << attempt
+		if s, err := strconv.Atoi(res.Header.Get("Retry-After")); err == nil && s > 0 && s <= 60 {
+			wait = time.Duration(s) * time.Second
+		}
+		_ = res.Body.Close()
+		time.Sleep(wait)
 	}
 	defer func() { _ = res.Body.Close() }()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
@@ -106,7 +129,7 @@ func (c *clerkRealm) do(req *http.Request, call string, out any) error {
 		if len(e.Errors) > 0 {
 			code = e.Errors[0].Code
 		}
-		return &clerkError{call: call, status: res.StatusCode, code: code}
+		return &ClerkError{call: call, status: res.StatusCode, code: code}
 	}
 	if out != nil {
 		return json.Unmarshal(b, out)
@@ -114,7 +137,7 @@ func (c *clerkRealm) do(req *http.Request, call string, out any) error {
 	return nil
 }
 
-func (c *clerkRealm) backend(method, path string, body any, out any) error {
+func (c *Clerk) backend(method, path string, body any, out any) error {
 	var r io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
@@ -129,8 +152,8 @@ func (c *clerkRealm) backend(method, path string, body any, out any) error {
 	return c.do(req, string(c.name)+" "+method+" "+strings.SplitN(path, "?", 2)[0], out)
 }
 
-// createUser creates a test user. The email must be a +clerk_test address.
-func (c *clerkRealm) createUser(email string) (string, error) {
+// CreateUser creates a test user. The email must be a +clerk_test address.
+func (c *Clerk) CreateUser(email string) (string, error) {
 	if !strings.Contains(email, "+clerk_test@") {
 		return "", fmt.Errorf("refusing to create a non-test user")
 	}
@@ -143,17 +166,17 @@ func (c *clerkRealm) createUser(email string) (string, error) {
 	return u.ID, err
 }
 
-func (c *clerkRealm) deleteUser(id string) error {
+func (c *Clerk) DeleteUser(id string) error {
 	err := c.backend("DELETE", "/users/"+url.PathEscape(id), nil, nil)
-	var ce *clerkError
+	var ce *ClerkError
 	if errors.As(err, &ce) && ce.status == http.StatusNotFound {
 		return nil // already gone
 	}
 	return err
 }
 
-// usersMatching lists the ids of users whose email contains marker.
-func (c *clerkRealm) usersMatching(marker string) ([]string, error) {
+// UsersMatching lists the ids of users whose email contains marker.
+func (c *Clerk) UsersMatching(marker string) ([]string, error) {
 	var users []struct {
 		ID             string `json:"id"`
 		EmailAddresses []struct {
@@ -177,16 +200,16 @@ func (c *clerkRealm) usersMatching(marker string) ([]string, error) {
 
 // session is a signed-in browser session, held through the Frontend API the
 // way the apps' browsers hold theirs.
-type session struct {
-	realm     *clerkRealm
+type Session struct {
+	realm     *Clerk
 	devBrowse string // the development instance's browser token
 	id        string
 }
 
-// signIn signs the user in through the Frontend API with a sign-in token
+// SignIn signs the user in through the Frontend API with a sign-in token
 // (strategy "ticket"), as a browser at the app's origin would. Its tokens are
 // therefore exactly the kind the apps send, azp included.
-func (c *clerkRealm) signIn(userID string) (*session, error) {
+func (c *Clerk) SignIn(userID string) (*Session, error) {
 	var ticket struct {
 		Token string `json:"token"`
 	}
@@ -199,7 +222,7 @@ func (c *clerkRealm) signIn(userID string) (*session, error) {
 	if err := c.frontend("POST", "/v1/dev_browser", "", nil, &db); err != nil {
 		return nil, err
 	}
-	s := &session{realm: c, devBrowse: db.Token}
+	s := &Session{realm: c, devBrowse: db.Token}
 	var res struct {
 		Response struct {
 			Status           string `json:"status"`
@@ -218,7 +241,7 @@ func (c *clerkRealm) signIn(userID string) (*session, error) {
 }
 
 // token mints a fresh session token (they live about 60 s).
-func (s *session) token() (string, error) {
+func (s *Session) Token() (string, error) {
 	var t struct {
 		JWT string `json:"jwt"`
 	}
@@ -229,7 +252,7 @@ func (s *session) token() (string, error) {
 	return t.JWT, err
 }
 
-func (c *clerkRealm) frontend(method, path, devBrowser string, form url.Values, out any) error {
+func (c *Clerk) frontend(method, path, devBrowser string, form url.Values, out any) error {
 	u := c.fapi + path
 	if devBrowser != "" {
 		u += "?__clerk_db_jwt=" + url.QueryEscape(devBrowser)
@@ -245,12 +268,12 @@ func (c *clerkRealm) frontend(method, path, devBrowser string, form url.Values, 
 	if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
-	req.Header.Set("Origin", origins[c.name])
+	req.Header.Set("Origin", Origins[c.name])
 	return c.do(req, string(c.name)+" frontend "+strings.SplitN(path, "/tokens", 2)[0], out)
 }
 
-// claimFacts reports, without the token, what the harness must know about it.
-func claimFacts(jwt string) (azp string, sub string) {
+// ClaimFacts reports, without the token, what the harness must know about it.
+func ClaimFacts(jwt string) (azp string, sub string) {
 	parts := strings.Split(jwt, ".")
 	if len(parts) != 3 {
 		return "", ""
