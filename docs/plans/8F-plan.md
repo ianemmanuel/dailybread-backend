@@ -486,6 +486,8 @@ The ERP has no `MFA_REQUIRED` (401) handling on sign-in yet. That belongs to the
 
 ### 7.1 Soak (8F-2)
 
+> **Superseded 2026-12-05 (owner):** replaced by the same-day verification checklist of the cutover runbook (`8F-2-cutover.md` §8) and same-day removal of the Express code (§10). Kept below for the record.
+
 **7 days, counted only with active use.** A day counts when at least one item below was exercised through the ERP against Go that day, and every item has been exercised at least once before the soak ends. The owner does these:
 
 - [ ] Invite a test admin (`+clerk_test`), accept the invitation, and see the account become active (webhook in Go).
@@ -572,7 +574,7 @@ Recorded per the brief, and **ported as they are**, except the four fix-during-p
 1. **System user:** moves into the Go catalog sync (§4).
 2. **Fake Clerk for Express:** the explicit `CLERK_API_URL` option (default real Clerk, only the harness sets it), not a startup redirect (§3.2).
 3. **MFA notice:** fixed text in the ERP invite dialog. "Remove the notice" is a line in ADR-0002 §2.5's launch checklist (§6).
-4. **Soak:** 7 days, counted only with active use, with the checklist in §7.1.
+4. **Soak:** ~~7 days, counted only with active use, with the checklist in §7.1.~~ Replaced 2026-12-05 by the same-day verification in `8F-2-cutover.md` §8 (automated live flows + ERP click-through), then same-day deletion of the Express code (§10).
 5. **Dual-run databases:** the harness may create and drop its own `dualrun_*` databases (never the main dev database) and must verify by count that none remain.
 
 **Fix-during-port exceptions.** Declared, tested, and expected by the dual-run harness as known divergences (each one a named rule in its expectations file, asserting Go's corrected result and Express's old one):
