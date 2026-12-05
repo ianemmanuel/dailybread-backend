@@ -23,6 +23,7 @@ The Go modular monolith that will replace the Express API (`../DailyBread/apps/b
 | `cmd/sessiondiff` | The Express ↔ Go diff harness (`task session-diff`; see *Proving a route move* below) |
 | `cmd/dualrun` | The 8F-2 **write-parity** harness (`task dual-run`): Express (:8012, DB copy A) and Go (:8011, copy B), both cloned from one snapshot and pointed at a recording fake Clerk, run the same scripted writes; every step must give equal bytes, rows and Clerk calls. The rules are in `normalise.go`, the scenarios in `scenarios.go` (8F plan §3.2) |
 | `cmd/admincatalog` | The admin permission-catalog sync (`task admincatalog -- sync [-apply [-confirm-removals]]`): makes `AdminPermission`/`AdminRole`/`AdminRolePermission`, the super admins' grants and the system user equal the Go catalog (`iam/internal/realms/admin/catalog`, ADR-0002 §3.4). Dry run by default; not applied before the 8F-2 cutover |
+| `cmd/livecheck` | The 8F-2 same-day verification (`task live-check`): the admin flows through the gateway on the dev database with real development Clerk and the real admin webhook (super-admin CLI, invite, re-invite, accept, grants, assignment, availability, lifecycle), each step checked in response, rows, audit and Clerk; cleanup verified to zero (runbook `docs/plans/8F-2-cutover.md` §8.4) |
 | `cmd/superadmin` | The super-admin bootstrap (`task superadmin -- -email … -name "First Last"`), the Go port of `create-super-admin.ts` with 8F plan fixes #25-#27 |
 | `cmd/internal/harness` | What the two harnesses share: the development-Clerk client (sign-in as a browser, `+clerk_test` users only) and the JSON diff |
 | `internal/modules/<name>/internal/<unit>` | Private, compiler-enforced. One sub-package per real unit (e.g. `domain`, `store`, `session`, `token`), not per layer for tidiness. `store/queries/*.sql` → `store/sqlc/` (generated) |
@@ -34,7 +35,7 @@ The Go modular monolith that will replace the Express API (`../DailyBread/apps/b
 
 ## Tasks (`Taskfile.yml`, go-task; loads `.env`)
 
-`task up` (db + gateway) · `task run` (:8001) · `task test` · `task lint` · `task check` (build, vet, test, lint) · `task session-diff` · `task dual-run` (starts its own servers on :8011/:8012; creates and drops only its own `dualrun_*_<marker>` databases; `dualrun cleanup -manifest …` finishes a run that died) · `task admincatalog -- sync` · `task superadmin -- -email …` · `task sqlc` · `task migrate-diff NAME=…` · `task migrate-apply` · `task migrate-status`. Database tests need `DATABASE_URL` (from `.env`), and only read or roll back.
+`task up` (db + gateway) · `task run` (:8001) · `task test` · `task lint` · `task check` (build, vet, test, lint) · `task session-diff` · `task live-check` (gateway :8080 and both backends up; `livecheck cleanup -manifest …` finishes a run that died) · `task dual-run` (starts its own servers on :8011/:8012; creates and drops only its own `dualrun_*_<marker>` databases; `dualrun cleanup -manifest …` finishes a run that died) · `task admincatalog -- sync` · `task superadmin -- -email …` · `task sqlc` · `task migrate-diff NAME=…` · `task migrate-apply` · `task migrate-status`. Database tests need `DATABASE_URL` (from `.env`), and only read or roll back.
 
 ## Ports and the local gateway
 
@@ -42,7 +43,7 @@ The Go modular monolith that will replace the Express API (`../DailyBread/apps/b
 |---|---|
 | 8080 | **Gateway** (Caddy, `compose.yaml` service `gateway`). The Next.js apps' `BACKEND_API_URL` points here |
 | 8000 | Express backend (`DailyBread/apps/backend`), the gateway's default upstream; plus the webhooks in the gateway's `@expressWebhooks` |
-| 8001 | Go backend; the gateway sends it only the paths its `deploy/local/Caddyfile` matchers name (`@go`, `@goIdentityReads`, …) |
+| 8001 | Go backend; the gateway sends it only the paths its `deploy/local/Caddyfile` matchers name (`@go`: sessions, every webhook but Flutterwave's, the admin identity and reviewer-availability routes since 8F-2) |
 
 **Webhook tunnel:** ngrok points at the **gateway (`:8080`)**, never at a backend, so moving a webhook is a Caddyfile change.
 
@@ -55,7 +56,7 @@ Moving a route to Go = build it here, prove it byte-equal with the diff harness,
 - **Cases:** sessions for every realm and lifecycle state, plus the 8F-1 identity-read matrix (12 admin actors × 91 requests × 14 targets). The full list and why the fixtures avoid exact ties: `docs/sessiondiff-cases.md`.
 - **The two unprovisioned cases differ from Express by design (8E):** Go provisions on the first request. They pass when Express answers 401 `MERCHANT_USER_NOT_FOUND` / 503 `CUSTOMER_ACCOUNT_PENDING`, Go then answers 200 (its log shows `iam_provisioned_without_webhook`), and Express, asked again, returns Go's bytes from the row Go created. That last step also proves the provisioned row is what Express itself would serve.
 - **Safety, enforced in code:** only `sk_test_` keys and `*.clerk.accounts.dev` issuers (read from `../DailyBread/apps/backend/.env`); only `+clerk_test` users whose email carries the run's marker; only `DATABASE_URL` on localhost; only the tables in `fixtureTables`; every user and row is written to a manifest **before** the run goes on. It never prints a token, a key or a body: a DIFF names JSON paths and kinds, and both bodies go to `OUT` (default the OS temp dir; keep it outside the repository).
-- **Webhooks:** creating users fires the Clerk webhooks: merchant and customer to Go (each delivery becomes a `ClerkWebhookEvent` row, swept by Clerk id at cleanup and counted in the verify), admin to Express. Admin rows are inserted `active` before their Clerk user (otherwise the admin webhook deletes the user and writes a security audit); database rows are deleted before Clerk users, so `user.deleted` finds nothing.
+- **Webhooks:** creating users fires the Clerk webhooks, all three to Go since 8F-2 (each delivery becomes a `ClerkWebhookEvent` row, swept by Clerk id at cleanup and counted in the verify). Admin rows are inserted `active` before their Clerk user (otherwise the admin webhook deletes the user and writes a security audit); database rows are deleted before Clerk users, so `user.deleted` finds nothing.
 - **Late deliveries:** while the tunnel (ngrok) is down, Clerk retries for hours. A delivery that arrives after cleanup finds no row and writes a stray: a SecurityEvent audit (admin), or a re-provisioned principal plus an inbox row (Go).
   - Both harnesses first sweep strays older than 15 min that name a harness test address (`harness.SweepStrays`; `dualrun sweep` on demand).
   - `cmd/dualrun` inserts its actors **invited** and waits for the admin webhook to activate them, which proves each `user.created` was handled while its row existed. If the first activation doesn't arrive within 60 s, the run links the actors itself and warns. Every run prints which case it was.

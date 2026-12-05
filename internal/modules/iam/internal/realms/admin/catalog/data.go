@@ -5,8 +5,9 @@ package catalog
 //
 // Generated ONCE on 2026-12-05 from the DailyBread TS seed data
 // (packages/database/src/seed/admin/data/{permissions,roles,role-permissions}.data.ts)
-// and maintained by hand from then on. Until the 8F-2 cutover deletes those
-// files, TestCatalogEqualsTheTSSeed keeps the two identical.
+// and maintained by hand from then on. Since the 8F-2 cutover (2026-12-05)
+// those files are deleted and this is the only copy: a key is added here
+// first, then used in Express or Go.
 
 // Permissions are every key, in the TS file's order.
 var Permissions = []Permission{
