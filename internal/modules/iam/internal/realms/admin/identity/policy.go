@@ -179,6 +179,33 @@ func assertAssignableRoleAndScope(role string, scope ResolvedScope) error {
 	return validateScopeForRole(role, scope.Tier)
 }
 
+// sameScope: the same tier and ids.
+func sameScope(a, b ResolvedScope) bool {
+	return a.Tier == b.Tier && sameID(a.CountryID, b.CountryID) && sameID(a.CityID, b.CityID)
+}
+
+// assertCanProvision: a provisioner holds key and is GLOBAL or COUNTRY
+// scoped; a CITY (or scope-less) admin never provisions. Returns the
+// actor's scope.
+func assertCanProvision(a Actor, key admin.PermissionKey) (ResolvedScope, error) {
+	if err := assertActorHolds(a, key); err != nil {
+		return ResolvedScope{}, err
+	}
+	if a.Scope == nil || a.Scope.Tier == admin.TierCity {
+		return ResolvedScope{}, forbid("Only globally- or country-scoped administrators can provision administrators", "PROVISIONER_SCOPE_REQUIRED")
+	}
+	return *a.Scope, nil
+}
+
+// assertProvisioningScope: the actor may place a target at target's scope —
+// any tier inside the actor's own (inclusive), never broader.
+func assertProvisioningScope(actor, target ResolvedScope) error {
+	if !scopeContains(actor, target) {
+		return forbid("You cannot assign a scope outside your own scope", "SCOPE_FORBIDDEN")
+	}
+	return nil
+}
+
 // assertCanManageTarget: provisioning/lifecycle authority over an existing target.
 func assertCanManageTarget(a Actor, t Target) error {
 	if a.ID == t.ID {

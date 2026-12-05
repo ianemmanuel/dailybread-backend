@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/ianemmanuel/dailybread-backend/cmd/internal/harness"
+
 	"context"
 	"fmt"
 	"io"
@@ -136,7 +138,7 @@ func (r *runner) identity() error {
 		{"id-recover", "identity_admin", "COUNTRY", []string{permRecover, permRead}},
 		{"id-reader", "identity_admin", "COUNTRY", []string{permRead}},
 	} {
-		c := &tcase{name: "admin-" + s.name, realm: realmAdmin}
+		c := &tcase{name: "admin-" + s.name, realm: harness.Admin}
 		id, err := r.ins("AdminUser", []string{"email", "firstName", "lastName", "status", "isActive", "roleId", "employeeId"},
 			r.email(c.name), "Ident", s.name, "active", true, roles[s.role], "EMP-"+s.name)
 		if err != nil {
@@ -163,7 +165,7 @@ func (r *runner) identity() error {
 	// Every admin case is an actor, but admin-country-quiet: it is scoped to
 	// the seeded Kenya, whose real admins may be in use while the run goes on.
 	for _, c := range r.cases {
-		if c.realm == realmAdmin && c.name != "admin-country-quiet" {
+		if c.realm == harness.Admin && c.name != "admin-country-quiet" {
 			ix.actors = append(ix.actors, c)
 		}
 	}
@@ -312,33 +314,31 @@ func sameIdentityBody(e, g []byte, actors map[string]bool) bool {
 	if volatileFields.ReplaceAllString(string(e), `"$1":0`) != volatileFields.ReplaceAllString(string(g), `"$1":0`) {
 		return false
 	}
-	x, err1 := parseOrdered(e)
-	y, err2 := parseOrdered(g)
+	x, err1 := harness.ParseOrdered(e)
+	y, err2 := harness.ParseOrdered(g)
 	if err1 != nil || err2 != nil {
 		return false
 	}
 	normalise(x, actors)
 	normalise(y, actors)
-	var d []string
-	diffNode("$", x, y, &d)
-	return len(d) == 0
+	return len(harness.DiffNodes("$", x, y)) == 0
 }
 
-func normalise(n *jnode, actors map[string]bool) {
-	if n.kind == "object" {
+func normalise(n *harness.Node, actors map[string]bool) {
+	if n.Kind == "object" {
 		isActor := false
-		for i, k := range n.keys {
-			if k == "id" && n.vals[i].kind == "string" && actors[n.vals[i].lit] {
+		for i, k := range n.Keys {
+			if k == "id" && n.Vals[i].Kind == "string" && actors[n.Vals[i].Lit] {
 				isActor = true
 			}
 		}
-		for i, k := range n.keys {
+		for i, k := range n.Keys {
 			if isActor && (k == "lastSeenAt" || k == "updatedAt") {
-				n.vals[i] = &jnode{kind: "null"}
+				n.Vals[i] = &harness.Node{Kind: "null"}
 			}
 		}
 	}
-	for _, c := range n.vals {
+	for _, c := range n.Vals {
 		normalise(c, actors)
 	}
 }
@@ -377,7 +377,7 @@ func (r *runner) compareIdentity(ctx context.Context) (bool, error) {
 	ok := true
 	n := 0
 	for _, c := range r.ix.actors {
-		s, err := r.clerk[c.realm].signIn(c.clerkID)
+		s, err := r.clerk[c.realm].SignIn(c.clerkID)
 		if err != nil {
 			return false, fmt.Errorf("%s sign-in: %w", c.name, err)
 		}
@@ -385,7 +385,7 @@ func (r *runner) compareIdentity(ctx context.Context) (bool, error) {
 		var minted time.Time
 		for _, path := range r.identityRequests(c.rowID) {
 			if time.Since(minted) > 30*time.Second {
-				if tok, err = s.token(); err != nil {
+				if tok, err = s.Token(); err != nil {
 					return false, fmt.Errorf("%s token: %w", c.name, err)
 				}
 				minted = time.Now()
@@ -424,7 +424,7 @@ func (r *runner) compareIdentity(ctx context.Context) (bool, error) {
 			if es != gs {
 				diffs = append(diffs, fmt.Sprintf("status %d vs %d", es, gs))
 			}
-			diffs = append(diffs, jsonDiff(eb, gb)...)
+			diffs = append(diffs, harness.JSONDiff(eb, gb)...)
 			base := filepath.Join(r.out, fmt.Sprintf("%s-identity-%03d", r.marker, n))
 			_ = os.WriteFile(base+".express.json", eb, 0o600)
 			_ = os.WriteFile(base+".go.json", gb, 0o600)

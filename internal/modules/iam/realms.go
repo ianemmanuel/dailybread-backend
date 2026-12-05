@@ -80,10 +80,15 @@ type adminRoute struct {
 	h       httpx.HandlerFunc
 }
 
-// adminIdentityRoutes are the 8F-1 reads (8F plan §1.1 R1-R8). The ERP's
-// Identity pages reach them through the gateway's GET-only rule.
-func adminIdentityRoutes(db store.DB) []adminRoute {
+// adminIdentityRoutes are the 8F-1 reads (8F plan §1.1 R1-R8), which the
+// ERP's Identity pages reach through the gateway's GET-only rule, and the
+// 8F-2 writes built so far (8F-2a: W1, W5-W8, W13), each with its Express
+// route's permission. The writes are unrouted until the 8F-2 cutover: the
+// gateway sends every non-GET under /users to Express.
+func adminIdentityRoutes(db store.TxDB) []adminRoute {
 	h := &identity.Reads{DB: db}
+	wr := &identity.Writes{DB: db}
+	perm := func(k admin.PermissionKey) auth.Policy { return admin.AnyPermission(k) }
 	read := admin.AnyPermission(admin.PermAdminUsersProfilesRead)
 	assign := admin.AnyPermission(admin.PermAdminUsersPermissionsManage, admin.PermAdminUsersPermissionsRecover)
 	const base = "GET /api/admin/v1/users"
@@ -97,6 +102,15 @@ func adminIdentityRoutes(db store.DB) []adminRoute {
 		{base, read, h.List},
 		{base + "/{$}", read, h.List}, // Express routes are not strict: "/users/" is the list
 		{base + "/{id}", read, h.Detail},
+
+		// 8F-2a: provisioning and assignment.
+		{"POST /api/admin/v1/users", perm(admin.PermAdminUsersAccountsCreate), wr.Create},
+		{"POST /api/admin/v1/users/{$}", perm(admin.PermAdminUsersAccountsCreate), wr.Create},
+		{"PATCH /api/admin/v1/users/{id}/role", perm(admin.PermAdminUsersRolesAssign), wr.UpdateRole},
+		{"PATCH /api/admin/v1/users/{id}/scopes", perm(admin.PermAdminUsersRolesAssign), wr.UpdateScopes},
+		{"PUT /api/admin/v1/users/{id}/assignment", perm(admin.PermAdminUsersRolesAssign), wr.UpdateAssignment},
+		{"PATCH /api/admin/v1/users/{id}/profile", perm(admin.PermAdminUsersProfilesUpdate), wr.UpdateProfile},
+		{"PATCH /api/admin/v1/users/{id}/availability", perm(admin.PermAdminUsersAccountsManageAvailability), wr.SetAvailability},
 	}
 }
 

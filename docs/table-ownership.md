@@ -36,7 +36,7 @@ Express writes move.
 |---|---|---|---|
 | `MerchantUser` | create; `externalAuthId`, `email`, `isDeleted`, `clerkUpdatedAt` | `isBanned`, `banReason`, `bannedAt`, `isActive` (ERP ban/unban) | Go's `user.deleted` sets `isDeleted`, never `isActive` |
 | `ConsumerAccount` | create (incl. initial `fullName`, `phone`); `externalAuthId`, `email`, `deletedAt`, `clerkUpdatedAt`; `status` **only** to `DELETED`, conditionally (`WHERE status <> 'DELETED'`) | `fullName`, `phone` (`PATCH /me`), `countryId`, `suspendedAt`, `suspensionReason`; `status` only between `ACTIVE` and `SUSPENDED`, conditionally on the status read | `status` is the one shared column. The conditional updates on both sides are the guard |
-| `AdminUser` | nothing until 8F | everything | The admin webhook moves with 8F, when Go becomes the only writer |
+| `AdminUser` | nothing until 8F | everything | The admin webhook moves with 8F, when Go becomes the only writer. From 8F-2a, Go **has the code** for the admin-identity writes (`iam/internal/realms/admin/identity`, inline SQL; W1, W5-W8, W13 so far) on `AdminUser`, `AdminUserScope`, `AdminUserPermission`, `AdminPermissionSetup` and their `AuditLog` rows, registered but **unrouted**: the gateway sends every non-GET under `/api/admin/v1/users` to Express, so Express stays the only writer until the one-step 8F-2 cutover |
 
 `AuditLog` is append-only for Go: IAM inserts one system entry
 (`adminUserId` = the seeded system user `SYSTEM_USER_ID`, NULL where it is

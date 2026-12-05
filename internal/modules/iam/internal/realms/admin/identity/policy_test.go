@@ -360,3 +360,41 @@ func TestSetupAudience(t *testing.T) {
 		t.Error("the target staffs its own department")
 	}
 }
+
+// delegation-policy.test.ts "assertCanProvision".
+func TestAssertCanProvision(t *testing.T) {
+	create := admin.PermissionKey("admin_users:accounts:create")
+	for _, s := range []ResolvedScope{gGLOBAL, gKE} {
+		if got, err := assertCanProvision(tActor("identity_admin", sc(s), keys(string(create)), "", nil), create); code(err) != "NO_ERROR" || !sameScope(got, s) {
+			t.Errorf("%v: %s", s.Tier, code(err))
+		}
+	}
+	for _, s := range []*ResolvedScope{sc(gNBO), nil} {
+		if _, err := assertCanProvision(tActor("identity_admin", s, keys(string(create)), "", nil), create); code(err) != "PROVISIONER_SCOPE_REQUIRED" {
+			t.Errorf("CITY/none: %s", code(err))
+		}
+	}
+	if _, err := assertCanProvision(tActor("identity_admin", sc(gGLOBAL), nil, "", nil), create); code(err) != "FORBIDDEN" {
+		t.Errorf("without the key: %s", code(err))
+	}
+}
+
+// delegation-policy.test.ts "assertProvisioningScope — never broader than the creator".
+func TestAssertProvisioningScope(t *testing.T) {
+	for _, s := range []ResolvedScope{gGLOBAL, gKE, gUG, gNBO, gKLA} {
+		if c := code(assertProvisioningScope(gGLOBAL, s)); c != "NO_ERROR" {
+			t.Errorf("GLOBAL → %v: %s", s, c)
+		}
+	}
+	for s, want := range map[*ResolvedScope]string{&gKE: "NO_ERROR", &gNBO: "NO_ERROR", &gGLOBAL: "SCOPE_FORBIDDEN", &gUG: "SCOPE_FORBIDDEN", &gKLA: "SCOPE_FORBIDDEN"} {
+		if c := code(assertProvisioningScope(gKE, *s)); c != want {
+			t.Errorf("KE → %v: %s, want %s", *s, c, want)
+		}
+	}
+}
+
+func TestSameScope(t *testing.T) {
+	if !sameScope(gKE, ResolvedScope{Tier: admin.TierCountry, CountryID: ptr("ke")}) || sameScope(gKE, gUG) || sameScope(gNBO, gMSA) || sameScope(gGLOBAL, gKE) {
+		t.Fatal("sameScope compares tier and both ids")
+	}
+}

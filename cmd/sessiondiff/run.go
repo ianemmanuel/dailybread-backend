@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/ianemmanuel/dailybread-backend/cmd/internal/harness"
+
 	"context"
 	"fmt"
 	"io"
@@ -20,7 +22,7 @@ import (
 
 type tcase struct {
 	name    string
-	realm   realmName
+	realm   harness.Realm
 	email   string
 	clerkID string
 	rowID   string // the principal row (AdminUser / MerchantUser / ConsumerAccount)
@@ -36,7 +38,7 @@ type tcase struct {
 type runner struct {
 	ctx     context.Context
 	fx      *fixtures
-	clerk   map[realmName]*clerkRealm
+	clerk   map[harness.Realm]*harness.Clerk
 	marker  string
 	cases   []*tcase
 	express string
@@ -54,10 +56,10 @@ type runner struct {
 	ix                                  *identityFixtures
 }
 
-var paths = map[realmName]string{
-	realmAdmin:    "/api/admin/v1/auth/session",
-	realmMerchant: "/api/merchant/v1/auth/session",
-	realmCustomer: "/api/customer/v1/auth/session",
+var paths = map[harness.Realm]string{
+	harness.Admin:    "/api/admin/v1/auth/session",
+	harness.Merchant: "/api/merchant/v1/auth/session",
+	harness.Customer: "/api/customer/v1/auth/session",
 }
 
 func (r *runner) email(name string) string {
@@ -67,7 +69,7 @@ func (r *runner) email(name string) string {
 // user creates the Clerk user of a case and records it.
 func (r *runner) user(c *tcase) error {
 	c.email = r.email(c.name)
-	id, err := r.clerk[c.realm].createUser(c.email)
+	id, err := r.clerk[c.realm].CreateUser(c.email)
 	if err != nil {
 		return err
 	}
@@ -183,7 +185,7 @@ func (r *runner) admins() error {
 		{name: "admin-unlinked", role: "merchant_ops", scope: "COUNTRY", scopeCountry: r.country},
 	}
 	for _, s := range specs {
-		c := &tcase{name: s.name, realm: realmAdmin}
+		c := &tcase{name: s.name, realm: harness.Admin}
 		var roleID any
 		if s.role != "" {
 			roleID = roles[s.role]
@@ -375,7 +377,7 @@ func (r *runner) merchants() error {
 		{"merchant-unprovisioned", nil},
 	}
 	for _, s := range specs {
-		c := &tcase{name: s.name, realm: realmMerchant}
+		c := &tcase{name: s.name, realm: harness.Merchant}
 		if err := r.user(c); err != nil {
 			return err
 		}
@@ -426,7 +428,7 @@ func (r *runner) deprovision(table string, c *tcase) func(context.Context) error
 func (r *runner) customers() error {
 	at := func(s string) time.Time { t, _ := time.Parse(time.RFC3339, s); return t.UTC() }
 	for _, name := range []string{"customer-empty", "customer-book", "customer-suspended", "customer-unprovisioned"} {
-		c := &tcase{name: name, realm: realmCustomer}
+		c := &tcase{name: name, realm: harness.Customer}
 		if err := r.user(c); err != nil {
 			return err
 		}
@@ -497,18 +499,18 @@ type outcome struct {
 
 func (r *runner) compare(c *tcase) outcome {
 	o := outcome{c: c}
-	s, err := r.clerk[c.realm].signIn(c.clerkID)
+	s, err := r.clerk[c.realm].SignIn(c.clerkID)
 	if err != nil {
 		o.err = err
 		return o
 	}
-	tok, err := s.token()
+	tok, err := s.Token()
 	if err != nil {
 		o.err = err
 		return o
 	}
-	if azp, sub := claimFacts(tok); azp != origins[c.realm] || sub != c.clerkID {
-		o.err = fmt.Errorf("token does not look like the app's (azp ok=%v, sub ok=%v)", azp == origins[c.realm], sub == c.clerkID)
+	if azp, sub := harness.ClaimFacts(tok); azp != harness.Origins[c.realm] || sub != c.clerkID {
+		o.err = fmt.Errorf("token does not look like the app's (azp ok=%v, sub ok=%v)", azp == harness.Origins[c.realm], sub == c.clerkID)
 		return o
 	}
 	get := func(base string) (int, []byte, error) {
@@ -540,7 +542,7 @@ func (r *runner) compare(c *tcase) outcome {
 		o.diffs = append(o.diffs, fmt.Sprintf("status %d vs %d", o.expStatus, o.goStatus))
 	}
 	if string(eb) != string(gb) {
-		o.diffs = append(o.diffs, jsonDiff(eb, gb)...)
+		o.diffs = append(o.diffs, harness.JSONDiff(eb, gb)...)
 		base := filepath.Join(r.out, r.marker+"-"+c.name)
 		_ = os.WriteFile(base+".express.json", eb, 0o600)
 		_ = os.WriteFile(base+".go.json", gb, 0o600)
@@ -559,7 +561,7 @@ func (r *runner) compareProvisioned(c *tcase, o outcome, get func(string) (int, 
 	}
 	// Record the row Go created, so the manifest lists it (the sweep would
 	// catch it anyway, by Clerk id).
-	table := map[realmName]string{realmMerchant: "MerchantUser", realmCustomer: "ConsumerAccount"}[c.realm]
+	table := map[harness.Realm]string{harness.Merchant: "MerchantUser", harness.Customer: "ConsumerAccount"}[c.realm]
 	var id string
 	if err := r.fx.db.QueryRow(r.ctx, fmt.Sprintf(`SELECT "id" FROM %q WHERE "externalAuthId" = $1`, table), c.clerkID).Scan(&id); err != nil {
 		o.err = fmt.Errorf("go answered 200 but no %s row: %w", table, err)
@@ -579,7 +581,7 @@ func (r *runner) compareProvisioned(c *tcase, o outcome, get func(string) (int, 
 		o.diffs = append(o.diffs, fmt.Sprintf("express again answered %d", st))
 	}
 	if string(eb2) != string(gb) {
-		o.diffs = append(o.diffs, jsonDiff(eb2, gb)...)
+		o.diffs = append(o.diffs, harness.JSONDiff(eb2, gb)...)
 		base := filepath.Join(r.out, r.marker+"-"+c.name)
 		_ = os.WriteFile(base+".express.json", eb2, 0o600)
 		_ = os.WriteFile(base+".go.json", gb, 0o600)

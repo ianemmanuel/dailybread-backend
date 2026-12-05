@@ -311,6 +311,16 @@ The harness already does what reads need. It signs in real `+clerk_test` admins 
   - `dualrun cleanup -manifest …` finishes a run that died.
 - **Output:** no token, key or body is printed. A DIFF names the table, the row key and the column, or the JSON path. Bodies go to `OUT`, outside the repository.
 
+**As built (8F-2a, `cmd/dualrun`).** Differences from the text above, each with its reason:
+- **Timestamps of earlier steps.** The two sides run a step at different instants, so a value an earlier step wrote (an `updatedAt`) can never be equal literally. A timestamp inside step *n*'s window becomes `STEP<n>` (the current step's stays `NOW`), so it must still have been written by the same step on both sides.
+- **Actors' own rows** (rule 4 in `normalise.go`): their `lastSeenAt` and `updatedAt` are ignored, in rows and bodies, because Express writes them fire-and-forget on every request (§8 #1). Go gains that write in 8F-2d.
+- **The §8 #1 race, retried.** That same write races `lockVersions` inside Express's own request: Express answers a spurious 409 `CONCURRENT_MODIFICATION`: about half the attempts on some steps, 17 to 40 retries per full run of 120 steps. A cap of 5 was once exhausted, by six spurious 409s in a row. When Express answers it and Go does not, the harness re-sends to Express, at most 20 times with a short pause. The 409 rolls back, so the state is unchanged. Each step's retries and the total are printed. A real 409 divergence (Go answers 409, or Express answers 409 on all 21 attempts) still fails.
+- **AuditLog** rows are compared only for entityType `AdminUser`/`SecurityEvent`: Express's scheduled jobs run against copy A.
+- **Clerk reads** that the fake forwards (JWKS, `GET /users/{id}`) are authentication plumbing and are not compared. Mutations are.
+- **Go runs first** in each step, then Express, so the retry rule can see Go's answer.
+- **Rate limit:** the development Frontend API answers 429 to a burst of sign-ins. The shared Clerk client (`cmd/internal/harness`) waits it out, at most 5 times.
+- **Mutation check:** with the Go W5 audit action deliberately misspelt, the run stopped at the first W5 step that writes an audit, naming `AuditLog … (columns: action)`.
+
 **Exit criterion for the 8F-2 cutover:** every scenario green twice, the session-diff read matrix still green (now against Go-written rows as well), and a rehearsal of the cutover on the dev stack (§7) green.
 
 ---
