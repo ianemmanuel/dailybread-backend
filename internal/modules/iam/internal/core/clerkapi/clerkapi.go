@@ -48,6 +48,11 @@ type User struct {
 type EmailAddress struct {
 	ID           string `json:"id"`
 	EmailAddress string `json:"email_address"`
+	// Verification is absent on some hand-fired test events: absent reads as
+	// NOT verified (PrimaryEmailVerified).
+	Verification *struct {
+		Status *string `json:"status"`
+	} `json:"verification"`
 }
 
 // PhoneNumber is one of a user's phone numbers.
@@ -124,6 +129,32 @@ func (u *User) PrimaryEmail() string {
 		return normalize(u.EmailAddresses[0].EmailAddress)
 	}
 	return ""
+}
+
+// RawPrimaryEmail is extractPrimaryEmail (clerk.webhook.utils.ts): the
+// address the primary pointer names, else the first one, NOT normalised; ""
+// when the user has none.
+func (u *User) RawPrimaryEmail() string {
+	for _, e := range u.EmailAddresses {
+		if e.ID == u.PrimaryEmailAddressID {
+			return e.EmailAddress
+		}
+	}
+	if len(u.EmailAddresses) > 0 {
+		return u.EmailAddresses[0].EmailAddress
+	}
+	return ""
+}
+
+// PrimaryEmailVerified is isPrimaryEmailVerified: the address the primary
+// pointer names (no fallback) has verification.status "verified".
+func (u *User) PrimaryEmailVerified() bool {
+	for _, e := range u.EmailAddresses {
+		if e.ID == u.PrimaryEmailAddressID {
+			return e.Verification != nil && e.Verification.Status != nil && *e.Verification.Status == "verified"
+		}
+	}
+	return false
 }
 
 // PrimaryPhone is resolved like the email; nil when the user gave none.

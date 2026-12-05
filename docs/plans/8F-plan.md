@@ -191,6 +191,7 @@ Contents:
 - **Cutting over:** the cutover is one PR pair, Go and DailyBread, switched in one step. The routes cannot cut over separately: every write route and the webhook write the same four tables, so any partial cutover is two writers.
   - **Go cutover PR:**
     - the Caddyfile routes `/api/admin/v1/users` (all methods), `/api/admin/v1/merchant-reviewers` and `/webhooks/clerk/admin` to Go;
+    - `IAM_ADMIN_LAST_SEEN=true` in every environment's Go configuration, switched together with the DailyBread PR's removal of Express's `lastSeenAt` write (one writer of the column);
     - the Go-only routes go into `docs/table-ownership.md`;
     - `TestGoWritesOnlyItsColumns` is replaced for these four tables by "Go is the sole writer".
   - **DailyBread cutover PR:**
@@ -329,6 +330,16 @@ The harness already does what reads need. It signs in real `+clerk_test` admins 
   - The harness gives Go the admin key and redirect URL from the Express backend's `.env`, so both sides' Clerk calls can be equal. The key reaches only the fake Clerk.
   - Clerk error messages: Go reproduces the SDK's `error.message` (the HTTP status text, or `fetch failed` with no answer) and the invite's reason (`long_message` ?? `message`). The fake Clerk never fails, so these paths are not scripted.
 - **Mutation check:** with the Go W5 audit action deliberately misspelt, the run stopped at the first W5 step that writes an audit, naming `AuditLog … (columns: action)`.
+- **8F-2d (the admin webhook, A1-A3, `lastSeenAt`):** 250 dual-run steps equal, twice (57 and 35 §8 #1 retries).
+  - **Webhook.** `identity.Webhook` is the admin realm's `webhook.Processor`, run by the 8E core inside its inbox transaction. It ports `admin.clerk.webhook.service.ts` branch for branch, and its audit rows go in that transaction (divergence 2 above). `/webhooks/clerk/admin` is registered in Go and stays dark: the gateway's `@expressWebhooks` sends it to Express until the cutover.
+  - **Accepted inbox differences, not scripted:** a bad signature (Express 400, Go 401), a payload without id or email (Express 400 and a Svix retry, Go 200 and a Permanent failure on the inbox row), and a redelivery (Express reprocesses, Go's inbox makes it a no-op). They are proven by the Go tests (`TestAdminWebhook`, the 8E webhook tests).
+  - **Deliveries in the dual run:** both servers get the run's own signing secret (`CLERK_ADMIN_WEBHOOK_SECRET`, made per run), and the harness posts one signed event to each. The deliveries cover every refusal (security audit + Clerk delete), the no-ops, activation with a normalised address, and `user.deleted` from active, suspended and just-activated rows.
+  - **"Express invites, Go activates"** (§7 risks) is realised as an invite-then-accept flow: each side invites with its own W2 (the step proves the invited rows equal), then the delivery activates both. Go thus activates a row equal to one Express invited, with the real 30-day expiry.
+  - **#20 is a named rule** (`expectations.go`, `fix20:<fixture>`): the Express side must store no `admin_user.deactivated` row (its FK failure drops it); the Go side exactly one, for that fixture, by the system user, with Express's intended changes and metadata. The rule removes that row and everything else must be equal. It is the only declared difference.
+  - **Actor activation** went through the real admin webhook (ngrok → gateway → Express :8000) in every 8F-2d run: no "NOT delivering" warning.
+  - **A1-A3** are ported with the service's own scope rule (COUNTRY rows in the actor's countries, CITY rows in its cities), so a COUNTRY admin does not reach a CITY admin of its country, as in Express. The caseload comes from Merchant Management (`merchant.Module.OpenApplicationCounts`, the `iam.ReviewerCaseload` contract). The harness assigns one reviewer applications in all six statuses (three open) and another one open application.
+  - **`lastSeenAt`** is written by the admin Resolver (`Resolver.WithLastSeen`): throttled, off the request's path, never fails a request, never sets `updatedAt` (`TestResolverWritesLastSeen`, `TestLastSeenNeverCausesAVersionConflict`). It is off unless `IAM_ADMIN_LAST_SEEN=true`, because Express writes the column on every request until the cutover. The dual run turns it on for Go (:8011) in every run, where a spurious Go 409 would be a DIFF (the retry rule re-sends only to Express); none occurred. The retries the run still counts are Express's own §8 #1 race, which ends when the cutover removes Express's write.
+  - **`TestSweepStrays`** now sweeps the dev database's real strays inside its own rolled-back transaction first. Late Svix retries from runs made while the tunnel was down arrived during 8F-2d and made its counts depend on the database.
 
 **Exit criterion for the 8F-2 cutover:** every scenario green twice, the session-diff read matrix still green (now against Go-written rows as well), and a rehearsal of the cutover on the dev stack (§7) green.
 
@@ -451,7 +462,7 @@ The ERP has no `MFA_REQUIRED` (401) handling on sign-in yet. That belongs to the
 
 **Cutover steps:**
 1. Rehearse on the dev stack with a fresh `pg_dump` taken first.
-2. Merge the Go cutover PR.
+2. Merge the Go cutover PR; set `IAM_ADMIN_LAST_SEEN=true` and restart the Go backend.
 3. Run `admincatalog sync` dry-run (expect 0), then `-apply`.
 4. Merge the DailyBread PR and restart Express.
 5. Restart the gateway.
@@ -460,7 +471,7 @@ The ERP has no `MFA_REQUIRED` (401) handling on sign-in yet. That belongs to the
 
 **Rollback:** revert the Caddy lines (users, merchant-reviewers, `/webhooks/clerk/admin`). That alone works:
 - **The Express code is still there**, unrouted, and reads the same rows. Go wrote them by Express's own rules, as the dual run proves row equality.
-- **The DailyBread cutover PR is reverted** to restore the `lastSeenAt` write and the seed steps (the catalog rows are unchanged, see §4).
+- **The DailyBread cutover PR is reverted** to restore the `lastSeenAt` write and the seed steps (the catalog rows are unchanged, see §4), and `IAM_ADMIN_LAST_SEEN` goes back to false, so the column keeps one writer.
 - **There is no data migration either way**, because no schema changes in 8F (ADR-0002 §5).
 - **Clerk state is shared.** Invitations, bans and deletions made by Go are what Express would have made.
 - **Rollback stays cheap until the follow-up deletes the Express code.** That follow-up waits for the soak in §7.1.
@@ -544,6 +555,7 @@ Recorded per the brief, and **ported as they are**, except the four fix-during-p
 27. **Super-admin CLI resend applies to any non-active status** (`create-super-admin.ts:239-258`), including `suspended` and `deactivated`. It resets such a row to `invited` while keeping its grants, bypassing reactivation's rules (ADR-0002 §3.3). On a Clerk failure after the create, it deletes an audit row (376-378).
 28. **The ERP has no handling for `MFA_REQUIRED`** (401) on sign-in. It is needed for the §2.5 launch gate, not for 8F.
 29. **Derived state stored twice:** `AdminUser.isActive` duplicates `status` (written together by every transition), against the "derive state" invariant.
+30. **An availability window may end before it starts:** `applyAvailabilityChange` (`services/admin.reviewerAvailability.service.ts` 28-75) stores `unavailableUntil` earlier than `unavailableFrom` without complaint (the controllers, e.g. `controllers/admin.reviewerAvailability.controller.ts` 13-27, parse each date alone). W13 and A1 both answer 200; found in 8F-2d, ported as is.
 
 ---
 

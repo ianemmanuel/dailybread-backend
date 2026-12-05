@@ -59,7 +59,13 @@ func (m *Module) HasFlaggedProfiles(ctx context.Context, countryIDs []string) (b
 	return m.sessions.HasFlaggedProfiles(ctx, countryIDs)
 }
 
+// OpenApplicationCounts implements iam.ReviewerCaseload.
+func (m *Module) OpenApplicationCounts(ctx context.Context, reviewerIDs []string) (map[string]int, error) {
+	return m.sessions.OpenApplicationCounts(ctx, reviewerIDs)
+}
+
 var (
+	_ iam.ReviewerCaseload = (*Module)(nil)
 	_ iam.TenantResolver   = (*Module)(nil)
 	_ iam.MerchantSessions = (*Module)(nil)
 	_ iam.MerchantNavFlags = (*Module)(nil)

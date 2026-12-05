@@ -2,9 +2,9 @@ package iam
 
 import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core"
-	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/clerkapi"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/provision"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/store"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/webhook"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/admin"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/admin/identity"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/customer"
@@ -27,10 +27,14 @@ type realmDef struct {
 	// session is the realm's GET …/auth/session handler and its policy.
 	session func(c SessionContributors) (path string, policy auth.Policy, h httpx.HandlerFunc)
 	// principals are the realm's IAM-owned writes; nil when IAM does not
-	// create the realm's principals (admin until 8F).
+	// create the realm's principals (admin: invited by an admin, not
+	// provisioned from Clerk).
 	principals provision.Principals
+	// processor applies the realm's webhook events when the core's
+	// provisioner does not (admin, 8F-2d).
+	processor func(w *identity.Writes) webhook.Processor
 	// webhookPath is the realm's Clerk webhook endpoint, served by Go when
-	// principals is set; "" while it is not Go's.
+	// principals or processor is set; "" while it is not Go's.
 	webhookPath string
 	// webhookAliases are the realm's old webhook paths, served for one
 	// release after a rename and logged at warn on every hit (§2.10).
@@ -42,11 +46,21 @@ type realmDef struct {
 var realmDefs = []realmDef{
 	{
 		audience: auth.Admin,
-		resolver: func(d Deps, _ *core.FirstRequest) core.Resolver { return admin.NewResolver(d.Directory) },
+		resolver: func(d Deps, _ *core.FirstRequest) core.Resolver {
+			r := admin.NewResolver(d.Directory)
+			if d.AdminLastSeen {
+				r = r.WithLastSeen(d.DB)
+			}
+			return r
+		},
 		session: func(c SessionContributors) (string, auth.Policy, httpx.HandlerFunc) {
 			h := &admin.Session{MerchantNav: c.MerchantNav, MealNav: c.MealNav}
 			return "/api/admin/v1/auth/session", admin.SelfScoped("the admin's own session"), h.Serve
 		},
+		// 8F-2d: served, but the gateway sends /webhooks/clerk/admin to
+		// Express until the 8F-2 cutover.
+		processor:   func(w *identity.Writes) webhook.Processor { return &identity.Webhook{W: w} },
+		webhookPath: "/webhooks/clerk/admin",
 	},
 	{
 		audience: auth.Merchant,
@@ -83,12 +97,13 @@ type adminRoute struct {
 
 // adminIdentityRoutes are the 8F-1 reads (8F plan §1.1 R1-R8), which the
 // ERP's Identity pages reach through the gateway's GET-only rule, and the
-// 8F-2 writes built so far (8F-2a: W1, W5-W8, W13; 8F-2b: W3, W4; 8F-2c: W2, W9-W12), each with its Express
+// 8F-2 writes built so far (8F-2a: W1, W5-W8, W13; 8F-2b: W3, W4; 8F-2c: W2, W9-W12; 8F-2d: A1-A3), each with its Express
 // route's permission. The writes are unrouted until the 8F-2 cutover: the
 // gateway sends every non-GET under /users to Express.
-func adminIdentityRoutes(db store.TxDB, clerk *clerkapi.Client, inviteURL string) []adminRoute {
-	h := &identity.Reads{DB: db}
-	wr := &identity.Writes{DB: db, Clerk: clerk, InviteURL: inviteURL}
+func adminIdentityRoutes(wr *identity.Writes, caseload ReviewerCaseload) []adminRoute {
+	h := &identity.Reads{DB: wr.DB}
+	rv := &identity.Reviewers{Writes: wr, Caseload: caseload}
+	reviewers := admin.AnyPermission(admin.PermMerchantsReviewersManageAvailability)
 	perm := func(k admin.PermissionKey) auth.Policy { return admin.AnyPermission(k) }
 	read := admin.AnyPermission(admin.PermAdminUsersProfilesRead)
 	assign := admin.AnyPermission(admin.PermAdminUsersPermissionsManage, admin.PermAdminUsersPermissionsRecover)
@@ -123,6 +138,11 @@ func adminIdentityRoutes(db store.TxDB, clerk *clerkapi.Client, inviteURL string
 		{"POST /api/admin/v1/users/{id}/reinstate", perm(admin.PermAdminUsersAccountsReinstate), wr.Reinstate},
 		{"POST /api/admin/v1/users/{id}/reactivate", perm(admin.PermAdminUsersAccountsReinstate), wr.Reactivate},
 		{"POST /api/admin/v1/users/{id}/deactivate", perm(admin.PermAdminUsersAccountsDeactivate), wr.Deactivate},
+
+		// 8F-2d: reviewer availability (A1-A3), unrouted like the writes.
+		{"PATCH /api/admin/v1/merchant-reviewers/me/availability", admin.SelfScoped("the admin's own review availability"), wr.OwnAvailability},
+		{"GET /api/admin/v1/merchant-reviewers/unavailable", reviewers, rv.Unavailable},
+		{"PATCH /api/admin/v1/merchant-reviewers/{adminUserId}/availability", reviewers, wr.ReviewerAvailability},
 	}
 }
 
@@ -141,7 +161,7 @@ var webhookAliases = func() map[string]auth.Audience {
 func webhookRealms() []realmDef {
 	var out []realmDef
 	for _, d := range realmDefs {
-		if d.principals != nil && d.webhookPath != "" {
+		if (d.principals != nil || d.processor != nil) && d.webhookPath != "" {
 			out = append(out, d)
 		}
 	}
@@ -149,7 +169,7 @@ func webhookRealms() []realmDef {
 }
 
 // WebhookPaths are the Clerk webhook endpoints Go serves (ADR-0002 §2.10).
-// The admin realm's stays in the Express backend until 8F.
+// The gateway sends the admin realm's to Express until the 8F-2 cutover.
 var WebhookPaths = func() map[auth.Audience]string {
 	out := map[auth.Audience]string{}
 	for _, d := range webhookRealms() {

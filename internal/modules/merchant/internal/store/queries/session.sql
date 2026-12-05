@@ -66,3 +66,13 @@ SELECT EXISTS (
   JOIN "MerchantAccount" m ON m."id" = p."merchantAccountId"
   WHERE p."reviewStatus" = 'FLAGGED' AND m."deletedAt" IS NULL AND m."countryId" = ANY(@country_ids::text[])
 );
+
+-- name: OpenApplicationCounts :many
+-- The caseload half of listUnavailableReviewersWithCaseload
+-- (admin.reviewerAvailability.service.ts): open applications per assigned
+-- reviewer. A reviewer with none has no row.
+SELECT "assignedReviewerId"::text AS reviewer_id, count(*)::int AS open_count
+FROM "MerchantApplication"
+WHERE "assignedReviewerId" = ANY(@reviewer_ids::text[])
+  AND "status" IN ('SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION')
+GROUP BY "assignedReviewerId";

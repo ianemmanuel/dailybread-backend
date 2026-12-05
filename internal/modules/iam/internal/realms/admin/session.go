@@ -21,6 +21,13 @@ type MerchantNavFlags interface {
 	HasFlaggedProfiles(ctx context.Context, countryIDs []string) (bool, error)
 }
 
+// ReviewerCaseload answers, for the unavailable-reviewers list (8F plan §1.2
+// A3), how many open merchant applications each reviewer is assigned:
+// Merchant Management's data, reached through its module.
+type ReviewerCaseload interface {
+	OpenApplicationCounts(ctx context.Context, reviewerIDs []string) (map[string]int, error)
+}
+
 // MealNavFlags answers the admin sidebar's flagged-dish dot (Meals).
 type MealNavFlags interface {
 	HasFlaggedMeals(ctx context.Context, countryIDs []string) (bool, error)

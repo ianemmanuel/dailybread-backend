@@ -30,6 +30,8 @@ type runner struct {
 	expressDir string
 
 	fakeA, fakeB *fakeClerk
+	hookSecret   string // both servers' CLERK_ADMIN_WEBHOOK_SECRET (this run's own)
+	excuse       string // the AuditLog action the current step's declared difference concerns
 	urlA, urlB   string
 	poolA, poolB *pgxpool.Pool
 	servers      []*server
@@ -152,6 +154,7 @@ type adminSpec struct {
 	grantKeys                                []string // instead of the whole pool
 	setup                                    string   // an AdminPermissionSetup row in this status
 	external                                 bool     // linked to a made-up Clerk id (only the fake Clerk sees it)
+	expires                                  string   // invitationExpiresAt: "past" or "future" (an hour either side of now)
 }
 
 func (r *runner) fixtures() error {
@@ -229,6 +232,19 @@ func (r *runner) fixtures() error {
 		{name: "t-life2", role: "finance", scope: "COUNTRY", country: r.country, status: "invited", setup: "PENDING", external: true},
 		{name: "t-life3", role: "merchant_ops", scope: "COUNTRY", country: r.country},
 		{name: "t-ldeact", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "deactivated"},
+		// 8F-2d: the admin webhook's targets (user.created by email,
+		// user.deleted by the made-up Clerk id; only the fake Clerk sees them).
+		{name: "wh-invited", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "invited", expires: "future"},
+		{name: "wh-pending", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "pending"},
+		{name: "wh-expired", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "invited", expires: "past"},
+		{name: "wh-unverified", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "invited", expires: "future"},
+		{name: "wh-active", role: "merchant_ops", scope: "COUNTRY", country: r.country, external: true, grants: true},
+		{name: "wh-susp", role: "finance", scope: "COUNTRY", country: r.country, status: "suspended", external: true},
+		{name: "wh-flow", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "pending"},
+		// 8F-2d: reviewer availability (A1-A3).
+		{name: "t-rev1", role: "merchant_ops", scope: "COUNTRY", country: r.country},
+		{name: "t-rev2", role: "merchant_ops", scope: "CITY", country: r.country, city: "A"},
+		{name: "t-rev-ke", role: "merchant_ops", scope: "COUNTRY", country: "KE"},
 	}
 	r.ids = map[string]string{}
 	r.sessions = map[string]*harness.Session{}
@@ -236,6 +252,26 @@ func (r *runner) fixtures() error {
 	for _, s := range specs {
 		if err := r.admin(s); err != nil {
 			return fmt.Errorf("%s: %w", s.name, err)
+		}
+	}
+	return r.applications()
+}
+
+// applications gives the A3 reviewers a caseload: open applications
+// (SUBMITTED, UNDER_REVIEW, NEEDS_REVISION) count, the others do not.
+func (r *runner) applications() error {
+	var merchantType string
+	if err := r.dev.pool.QueryRow(r.ctx, `SELECT "id" FROM "MerchantType" ORDER BY "id" LIMIT 1`).Scan(&merchantType); err != nil {
+		return fmt.Errorf("a seeded merchant type: %w", err)
+	}
+	for _, a := range []struct{ reviewer, country, status string }{
+		{"t-rev1", r.country, "SUBMITTED"}, {"t-rev1", r.country, "UNDER_REVIEW"}, {"t-rev1", r.country, "NEEDS_REVISION"},
+		{"t-rev1", r.country, "APPROVED"}, {"t-rev1", r.country, "DRAFT"}, {"t-rev1", r.country, "REJECTED"},
+		{"t-rev-ke", r.kenya, "SUBMITTED"},
+	} {
+		if _, err := r.ins("MerchantApplication", []string{"countryId", "merchantTypeId", "status", "assignedReviewerId", "legalBusinessName"},
+			a.country, merchantType, a.status, r.ids[a.reviewer], "Dualrun "+r.marker); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -264,6 +300,15 @@ func (r *runner) admin(s adminSpec) error {
 		return err
 	}
 	r.ids[s.name] = id
+	if s.expires != "" {
+		at := time.Now().UTC().Add(time.Hour)
+		if s.expires == "past" {
+			at = time.Now().UTC().Add(-time.Hour)
+		}
+		if _, err := r.dev.pool.Exec(r.ctx, `UPDATE "AdminUser" SET "invitationExpiresAt" = $2, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = $1`, id, at); err != nil {
+			return err
+		}
+	}
 	if s.external {
 		if _, err := r.dev.pool.Exec(r.ctx, `UPDATE "AdminUser" SET "externalAuthId" = $2, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = $1`,
 			id, "user_dualrun_"+r.marker+"_"+strings.ReplaceAll(s.name, "-", "_")); err != nil {
@@ -376,6 +421,11 @@ type step struct {
 	path   string  // may hold {id:NAME}
 	body   *string // nil = no body; placeholders {id:…} {ver:…} {country} {cityA} {cityOff} {kenya} {role:…} {email:…}
 	ctype  string  // default application/json when there is a body
+	// hook, when set, makes the step a signed admin webhook delivery of
+	// this event type (body = the event's data) instead of a request.
+	hook string
+	// expect names a declared difference (expectations.go) the step shows.
+	expect string
 }
 
 type result struct {
@@ -383,6 +433,10 @@ type result struct {
 	body   []byte
 	state  map[string][]string // table → canonical rows
 	calls  []string
+	// excused are this step's AuditLog rows of the declared difference's
+	// action, raw (before normalisation, so they take no id symbol), set
+	// aside for the rule to check (expectations.go).
+	excused []map[string]any
 }
 
 var placeholder = regexp.MustCompile(`\{(id|ver|role|email|upper|new):([a-z0-9-]+)\}|\{(country|cityA|cityOff|kenya)\}`)
@@ -432,10 +486,15 @@ func (r *runner) resolve(s *side, tpl string) (string, error) {
 
 func (r *runner) step(scenario string, st step) (bool, error) {
 	r.steps++
-	tok, err := r.sessions[st.actor].Token()
-	if err != nil {
-		return false, fmt.Errorf("token for %s: %w", st.actor, err)
+	var tok string
+	var err error
+	if st.hook == "" {
+		if tok, err = r.sessions[st.actor].Token(); err != nil {
+			return false, fmt.Errorf("token for %s: %w", st.actor, err)
+		}
 	}
+	r.excuse = excusedAction(st.expect)
+	defer func() { r.excuse = "" }()
 	var res [2]*result
 	if res[1], err = r.send(r.sideB, st, tok); err != nil {
 		return false, err
@@ -454,9 +513,21 @@ func (r *runner) step(scenario string, st step) (bool, error) {
 		time.Sleep(time.Duration(50+attempt*50) * time.Millisecond)
 		r.sideA.windows = r.sideA.windows[:len(r.sideA.windows)-1] // the retry is the same step
 	}
-	diffs := compare(res[0], res[1], r.actorIDs)
 	label := scenario + " / " + st.name
-	r.record(label, res[0])
+	if st.expect != "" {
+		if err := r.expected(st.expect, res); err != nil {
+			r.diffs++
+			log.Printf("DIFF %s: declared difference %s not as declared: %v", label, st.expect, err)
+			r.saveDiff(label, res)
+			return false, nil
+		}
+	}
+	diffs := compare(res[0], res[1], r.actorIDs)
+	if st.expect != "" {
+		r.record(label+" ["+st.expect+": go's row checked]", res[0])
+	} else {
+		r.record(label, res[0])
+	}
 	if len(diffs) == 0 {
 		return true, nil
 	}
@@ -484,9 +555,16 @@ func (r *runner) send(s *side, st step, tok string) (*result, error) {
 	}
 	_ = s.fake.take()
 	from := time.Now().UTC().Truncate(time.Millisecond).Add(-time.Millisecond)
-	req, _ := http.NewRequestWithContext(r.ctx, st.method, s.base+path, body)
-	req.Header.Set("Authorization", "Bearer "+tok)
-	if st.body != nil {
+	var req *http.Request
+	if st.hook != "" {
+		if req, err = r.delivery(s, st, body); err != nil {
+			return nil, err
+		}
+	} else {
+		req, _ = http.NewRequestWithContext(r.ctx, st.method, s.base+path, body)
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	if st.body != nil && st.hook == "" {
 		ct := st.ctype
 		if ct == "" {
 			ct = "application/json"
@@ -651,5 +729,25 @@ func (r *runner) record(label string, res *result) {
 		return
 	}
 	defer func() { _ = f.Close() }()
-	_, _ = fmt.Fprintf(f, "%-60s %d %s\n", label, res.status, code)
+	// What the step wrote, by name only: its audit actions and its Clerk
+	// mutations (method and path shape), so a 200 that did nothing is told
+	// apart from one that refused or activated.
+	var did []string
+	for _, row := range res.state["AuditLog"] {
+		var m struct {
+			Action string `json:"action"`
+		}
+		if json.Unmarshal([]byte(row), &m) == nil {
+			did = append(did, m.Action)
+		}
+	}
+	for _, c := range res.calls {
+		method, rest, _ := strings.Cut(c, " ")
+		path, _, _ := strings.Cut(rest, "?")
+		did = append(did, "clerk:"+method+" "+clerkPathShape.ReplaceAllString(path, "/{id}"))
+	}
+	_, _ = fmt.Fprintf(f, "%-60s %d %-28s %s\n", label, res.status, code, strings.Join(did, ", "))
 }
+
+// clerkPathShape hides the ids in a Clerk call's path.
+var clerkPathShape = regexp.MustCompile(`/(user_|inv_|#)[^/]*`)

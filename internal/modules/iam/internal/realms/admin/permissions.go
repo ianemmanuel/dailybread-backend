@@ -17,6 +17,8 @@ const (
 	PermMerchantsAppealsRead      PermissionKey = "merchants:appeals:read"
 	PermMerchantsProfilesModerate PermissionKey = "merchants:profiles:moderate"
 	PermMerchantsMealsModerate    PermissionKey = "merchants:meals:moderate"
+	// Reviewer availability (8F-2d, A2/A3).
+	PermMerchantsReviewersManageAvailability PermissionKey = "merchants:reviewers:manage_availability"
 
 	PermAdminUsersProfilesRead               PermissionKey = "admin_users:profiles:read"
 	PermAdminUsersProfilesUpdate             PermissionKey = "admin_users:profiles:update"
@@ -37,6 +39,7 @@ var GoPermissionKeys = []PermissionKey{
 	PermMerchantsAppealsRead,
 	PermMerchantsProfilesModerate,
 	PermMerchantsMealsModerate,
+	PermMerchantsReviewersManageAvailability,
 	PermAdminUsersProfilesRead,
 	PermAdminUsersProfilesUpdate,
 	PermAdminUsersAccountsCreate,

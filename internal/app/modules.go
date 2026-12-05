@@ -38,7 +38,10 @@ func newModules(d Deps) modules {
 		// The admin lifecycle writes (8F-2c) send Clerk invitations.
 		AdminInviteRedirectURL: d.Config.ClerkAdminInviteRedirectURL,
 		Tenants:                m.merchant,
-		Log:                    d.Log,
+		Caseload:               m.merchant,
+		// Off until the 8F-2 cutover (Express writes lastSeenAt until then).
+		AdminLastSeen: d.Config.AdminLastSeen,
+		Log:           d.Log,
 		Sessions: iam.SessionContributors{
 			MerchantNav: m.merchant,
 			MealNav:     m.meals,

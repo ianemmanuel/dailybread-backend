@@ -675,6 +675,12 @@ func TestFirstRequestProvisioning(t *testing.T) {
 	got := map[string]int{}
 	for _, h := range health {
 		got[h.Realm] = h.FallbackProvisions24h
+		if h.Realm == "admin" { // served since 8F-2d; not configured in this test
+			if h.SecretSet || h.Path != "/webhooks/clerk/admin" {
+				t.Errorf("admin health %+v", h)
+			}
+			continue
+		}
 		if !h.SecretSet || h.CountingSince.IsZero() {
 			t.Errorf("health %+v", h)
 		}

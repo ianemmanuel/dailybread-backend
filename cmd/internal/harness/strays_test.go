@@ -28,6 +28,12 @@ func TestSweepStrays(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = tx.Rollback(ctx) })
+	// Real late deliveries (Clerk retries for hours) may already have left
+	// strays in the dev database: sweep them inside this rolled-back
+	// transaction first, so the counts below are this test's own.
+	if _, err := SweepStrays(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
 
 	old := time.Now().UTC().Add(-2 * StrayAge)
 	fresh := time.Now().UTC()
