@@ -8,13 +8,15 @@ table only after its capability is cut over from the Express backend.
 Go reads the tables below. Since slice 8E it writes its own
 `ClerkWebhookEvent` and, under the exception below, IAM's columns of
 `MerchantUser` and `ConsumerAccount` (from the 8E cutover, when the gateway
-routes the merchant and customer webhooks to Go). Express writes everything
-else. Add a row when a module claims a table; change "Writer today" at its
+routes the merchant and customer webhooks to Go). Since the 8F-2 cutover
+(2026-12-05) it is the sole writer of the admin identity tables and the
+permission catalog. Express writes everything else. Add a row when a module claims a table; change "Writer today" at its
 cutover.
 
 | Table | Owning Go module | Writer today | Since |
 |---|---|---|---|
-| `AdminUser`, `AdminRole`, `AdminPermission`, `AdminRolePermission`, `AdminUserPermission`, `AdminUserScope` | iam | Express | 8C (read) |
+| `AdminUser`, `AdminUserScope`, `AdminUserPermission`, `AdminPermissionSetup` | iam | **Go (iam), sole writer** (below) | 8F-2 cutover |
+| `AdminPermission`, `AdminRole`, `AdminRolePermission` (+ the super admins' grants, the system `AdminUser`) | iam (catalog) | **Go (iam), sole writer**: `cmd/admincatalog sync -apply` | 8F-2 cutover |
 | `MerchantUser` | iam (principal; see the exception below) | Express | 8C (read) |
 | `ConsumerAccount` | iam (principal; `fullName`, `phone`, `countryId` are Customer's, see below) | Express | 8C (read) |
 | `ClerkWebhookEvent` | iam (the webhook inbox) | Go only | 8E |
@@ -36,8 +38,30 @@ Express writes move.
 |---|---|---|---|
 | `MerchantUser` | create; `externalAuthId`, `email`, `isDeleted`, `clerkUpdatedAt` | `isBanned`, `banReason`, `bannedAt`, `isActive` (ERP ban/unban) | Go's `user.deleted` sets `isDeleted`, never `isActive` |
 | `ConsumerAccount` | create (incl. initial `fullName`, `phone`); `externalAuthId`, `email`, `deletedAt`, `clerkUpdatedAt`; `status` **only** to `DELETED`, conditionally (`WHERE status <> 'DELETED'`) | `fullName`, `phone` (`PATCH /me`), `countryId`, `suspendedAt`, `suspensionReason`; `status` only between `ACTIVE` and `SUSPENDED`, conditionally on the status read | `status` is the one shared column. The conditional updates on both sides are the guard |
-| `AdminUser` | nothing until 8F | everything | The admin webhook moves with 8F, when Go becomes the only writer. From 8F-2a, Go **has the code** for the admin-identity writes (`iam/internal/realms/admin/identity`, inline SQL; W1-W13 (all of 8F-2's identity writes), A1-A3 (reviewer availability) and the admin webhook (8F-2d)) on `AdminUser`, `AdminUserScope`, `AdminUserPermission`, `AdminPermissionSetup` and their `AuditLog` rows, registered but **unrouted**: the gateway sends every non-GET under `/api/admin/v1/users` to Express, `/api/admin/v1/merchant-reviewers` and `/webhooks/clerk/admin` are Express's too, and Go's `lastSeenAt` write is off (`IAM_ADMIN_LAST_SEEN`), so Express stays the only writer until the one-step 8F-2 cutover |
-| `AdminPermission`, `AdminRole`, `AdminRolePermission` (+ super admins' `AdminUserPermission` rows, the system `AdminUser`) | nothing until the 8F-2 cutover | the TS seed (`pnpm db:seed`) | From 8F-2e Go **has** the catalog and its sync (`realms/admin/catalog`, `cmd/admincatalog`; ADR-0002 §3.4) and the super-admin bootstrap (`cmd/superadmin`), **not applied**: a dry run only reads. At the cutover the first `admincatalog sync -apply` (after a 0-change dry run) and the seed's removal make Go the catalog's one writer |
+
+## Go only: the admin identity tables and the catalog (8F-2 cutover, 2026-12-05)
+
+Go (`iam/internal/realms/admin`) is the only writer of `AdminUser`,
+`AdminUserScope`, `AdminUserPermission`, `AdminPermissionSetup`, and of the
+catalog (`AdminPermission`, `AdminRole`, `AdminRolePermission`, the super
+admins' grants, the system user). The routes that write them are Go's alone
+behind the gateway:
+
+- W1-W13 and R1-R8: every method under `/api/admin/v1/users` and `/api/admin/v1/users/*`;
+- A1-A3: `/api/admin/v1/merchant-reviewers` and `/api/admin/v1/merchant-reviewers/*`;
+- the admin Clerk webhook `POST /webhooks/clerk/admin` (`user.created`, `user.deleted`), through the 8E inbox;
+- `AdminUser.lastSeenAt` (throttled, never `updatedAt`; `IAM_ADMIN_LAST_SEEN=true`);
+- the catalog sync (`cmd/admincatalog`) and the super-admin bootstrap (`cmd/superadmin`).
+
+**Enforced:** `TestGoIsTheSoleWriterOf` (`iam/internal/archtest`) fails if a
+write to these tables appears in Go outside `iam/internal/realms/admin`
+(harness fixtures under `cmd/` excepted); DailyBread's guard test fails if an
+Express or `packages/database` source writes them. Express's code for these
+routes is deleted the same day once the runbook's same-day verification passes
+(`docs/plans/8F-2-cutover.md` §8, §10).
+
+`AuditLog` keeps two insert-only writers (Go and Express) until Express's
+other admin modules move; Go's identity writes audit in their own transaction.
 
 `AuditLog` is append-only for Go: IAM inserts one system entry
 (`adminUserId` = the seeded system user `SYSTEM_USER_ID`, NULL where it is

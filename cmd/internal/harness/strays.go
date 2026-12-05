@@ -11,8 +11,8 @@ import (
 )
 
 // TestAddress matches every address a harness creates:
-// <harness>-<marker>-<case>+clerk_test@example.com.
-const TestAddress = `^(dualrun|sessiondiff)-[a-z0-9]+-[a-z0-9-]+\+clerk_test@example\.com$`
+// <harness>-<marker>-<case>+clerk_test@example.com (sessiondiff, dualrun, livecheck).
+const TestAddress = `^(dualrun|sessiondiff|livecheck)-[a-z0-9]+-[a-z0-9-]+\+clerk_test@example\.com$`
 
 // StrayAge is how old a stray must be before a sweep removes it, so that a
 // sweep never touches the live fixtures of a harness run still in progress

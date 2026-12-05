@@ -45,6 +45,12 @@ tasks:
       OUT: '{{.OUT | default (print (env "TEMP" | default "/tmp") "/sessiondiff")}}'
     cmds: ['go run ./cmd/sessiondiff run -out "{{.OUT}}" {{.CLI_ARGS}}']
 
+  live-check:
+    desc: "8F-2 same-day verification (runbook §8.4): every admin flow through the gateway (:8080) on the dev database with real development Clerk and the real admin webhook; cleanup verified to zero. OUT=dir (default: the OS temp dir)"
+    vars:
+      OUT: '{{.OUT | default (print (env "TEMP" | default "/tmp") "/livecheck")}}'
+    cmds: ['go run ./cmd/livecheck run -out "{{.OUT}}" {{.CLI_ARGS}}']
+
   dual-run:
     desc: "8F-2 write parity: Express (:8012, DB copy A) and Go (:8011, copy B) run the same scripted writes against a recording fake Clerk; every step must be equal. Starts its own servers (never :8000/:8001); cleans up and verifies 0/0/0. OUT=dir (default: the OS temp dir), -- -only NAME"
     vars:

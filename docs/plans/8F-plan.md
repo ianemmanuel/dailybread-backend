@@ -188,7 +188,7 @@ Contents:
   4. **8F-2d** The admin webhook, reviewer availability A1-A3 and `lastSeenAt`.
   5. **8F-2e** The catalog sync and `cmd/superadmin`.
   - Each PR comes with its dual-run scenarios green (§3.2).
-- **Cutting over:** the cutover is one PR pair, Go and DailyBread, switched in one step. The routes cannot cut over separately: every write route and the webhook write the same four tables, so any partial cutover is two writers.
+- **Cutting over** (**done 2026-12-05**, runbook `docs/plans/8F-2-cutover.md`): the cutover is one PR pair, Go and DailyBread, switched in one step. The routes cannot cut over separately: every write route and the webhook write the same four tables, so any partial cutover is two writers.
   - **Go cutover PR:**
     - the Caddyfile routes `/api/admin/v1/users` (all methods), `/api/admin/v1/merchant-reviewers` and `/webhooks/clerk/admin` to Go;
     - `IAM_ADMIN_LAST_SEEN=true` in every environment's Go configuration, switched together with the DailyBread PR's removal of Express's `lastSeenAt` write (one writer of the column);

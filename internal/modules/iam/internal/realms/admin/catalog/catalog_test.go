@@ -2,11 +2,8 @@ package catalog
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -49,75 +46,6 @@ func TestCatalogIsWellFormed(t *testing.T) {
 	}
 	if len(pools[SuperAdmin]) != len(Permissions) {
 		t.Errorf("super_admin pool has %d keys, want all %d", len(pools[SuperAdmin]), len(Permissions))
-	}
-}
-
-// TestCatalogEqualsTheTSSeed keeps the Go catalog identical to the DailyBread
-// TS seed data until the 8F-2 cutover deletes it (8F plan §4): it loads the
-// three data files with the Express backend's tsx and compares everything,
-// order included. Skipped (with the reason) where ../DailyBread is absent.
-func TestCatalogEqualsTheTSSeed(t *testing.T) {
-	root, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "..", "..", "..", "..", "DailyBread"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tsx := filepath.Join(root, "apps", "backend", "node_modules", "tsx", "dist", "cli.mjs")
-	data := filepath.Join(root, "packages", "database", "src", "seed", "admin", "data")
-	if _, err := os.Stat(tsx); err != nil {
-		t.Skipf("no DailyBread checkout with tsx at %s: the TS seed cannot be compared here", tsx)
-	}
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Skip("node not on PATH")
-	}
-	dir := t.TempDir()
-	script := filepath.Join(dir, "dump.mts")
-	imp := func(f string) string { return "file:///" + filepath.ToSlash(filepath.Join(data, f)) }
-	src := `import { PERMISSIONS } from "` + imp("permissions.data.ts") + `"
-import { ROLES } from "` + imp("roles.data.ts") + `"
-import { ROLE_POOLS } from "` + imp("role-permissions.data.ts") + `"
-process.stdout.write(JSON.stringify({ permissions: PERMISSIONS, roles: ROLES, pools: ROLE_POOLS }))
-`
-	if err := os.WriteFile(script, []byte(src), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command("node", tsx, script)
-	cmd.Dir = filepath.Join(root, "packages", "database")
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("dumping the TS seed: %v", err)
-	}
-	var ts struct {
-		Permissions []struct{ Key, Module, Description string }
-		Roles       []struct{ Name, DisplayName, Description string }
-		Pools       map[string][]string
-	}
-	if err := json.Unmarshal(out, &ts); err != nil {
-		t.Fatal(err)
-	}
-	if len(ts.Permissions) != len(Permissions) {
-		t.Fatalf("TS has %d permissions, Go %d", len(ts.Permissions), len(Permissions))
-	}
-	for i, p := range ts.Permissions {
-		if g := Permissions[i]; g != (Permission{Key: p.Key, Module: p.Module, Description: p.Description}) {
-			t.Errorf("permission %d: TS %+v, Go %+v", i, p, g)
-		}
-	}
-	if len(ts.Roles) != len(Roles) {
-		t.Fatalf("TS has %d roles, Go %d", len(ts.Roles), len(Roles))
-	}
-	for i, r := range ts.Roles {
-		if g := Roles[i]; g != (Role{Name: r.Name, DisplayName: r.DisplayName, Description: r.Description}) {
-			t.Errorf("role %d: TS %+v, Go %+v", i, r, g)
-		}
-	}
-	gp := Pools()
-	if len(ts.Pools) != len(gp) {
-		t.Errorf("TS has %d pools, Go %d", len(ts.Pools), len(gp))
-	}
-	for role, keys := range ts.Pools {
-		if !slices.Equal(keys, gp[role]) {
-			t.Errorf("pool %s differs: TS %d keys, Go %d", role, len(keys), len(gp[role]))
-		}
 	}
 }
 

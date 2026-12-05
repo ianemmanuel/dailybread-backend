@@ -253,9 +253,22 @@ func (s *Session) Token() (string, error) {
 }
 
 func (c *Clerk) frontend(method, path, devBrowser string, form url.Values, out any) error {
-	u := c.fapi + path
+	return c.frontendQ(method, path, devBrowser, "", form, out)
+}
+
+// frontendQ is frontend with a testing token (Clerk's bot-protection bypass
+// for development instances, from POST /testing_tokens), when not empty.
+func (c *Clerk) frontendQ(method, path, devBrowser, testingToken string, form url.Values, out any) error {
+	q := url.Values{}
 	if devBrowser != "" {
-		u += "?__clerk_db_jwt=" + url.QueryEscape(devBrowser)
+		q.Set("__clerk_db_jwt", devBrowser)
+	}
+	if testingToken != "" {
+		q.Set("__clerk_testing_token", testingToken)
+	}
+	u := c.fapi + path
+	if len(q) > 0 {
+		u += "?" + q.Encode()
 	}
 	var body io.Reader
 	if form != nil {
