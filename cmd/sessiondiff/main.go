@@ -98,6 +98,11 @@ func cmdRun(args []string) error {
 		return err
 	}
 	defer db.Close()
+	if swept, err := harness.SweepStrays(ctx, db); err != nil {
+		return err
+	} else if swept != "" {
+		log.Printf("swept late-webhook side effects of earlier harness runs: %s", swept)
+	}
 	for _, u := range []string{*express, *goURL} {
 		res, err := http.Get(u + "/health")
 		if err != nil {
@@ -152,6 +157,12 @@ func cmdCleanup(args []string) error {
 		return err
 	}
 	defer db.Close()
+	ctx := context.Background()
+	if swept, err := harness.SweepStrays(ctx, db); err != nil {
+		return err
+	} else if swept != "" {
+		log.Printf("swept late-webhook side effects of earlier harness runs: %s", swept)
+	}
 	return cleanup(context.Background(), db, clerk, m, log.Printf)
 }
 

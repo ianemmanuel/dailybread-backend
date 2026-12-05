@@ -8,6 +8,9 @@
 //	dualrun run     -out DIR [-only NAME]  fixtures, snapshot, both servers,
 //	                                       every scenario, then cleanup
 //	dualrun cleanup -manifest FILE         finish the cleanup of a run that died
+//	dualrun sweep                          remove late-webhook side effects of
+//	                                       earlier harness runs (also run first
+//	                                       by run and cleanup)
 //
 // Run it with `task dual-run` (loads .env). It starts its own servers — Go on
 // :8011 and Express on :8012 — and never touches :8000 or :8001. Both use the
@@ -60,6 +63,8 @@ func main() {
 		err = cmdRun(os.Args[2:])
 	case "cleanup":
 		err = cmdCleanup(os.Args[2:])
+	case "sweep":
+		err = cmdSweep()
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
@@ -124,6 +129,11 @@ func cmdRun(args []string) error {
 		return err
 	}
 	defer dev.pool.Close()
+	if swept, err := harness.SweepStrays(ctx, dev.pool); err != nil {
+		return err
+	} else if swept != "" {
+		log.Printf("swept late-webhook side effects of earlier harness runs: %s", swept)
+	}
 	for _, p := range []int{goPort, expressPort} {
 		if portInUse(p) {
 			return fmt.Errorf("port %d is in use: the harness starts its own servers there", p)
@@ -153,6 +163,11 @@ func cmdRun(args []string) error {
 	case !ok:
 		return errors.New("not every step is equal")
 	}
+	if r.webhookDown {
+		log.Printf("admin webhook: NOT delivering — late deliveries will leave strays for the next run's sweep")
+	} else {
+		log.Printf("admin webhook: verified (it activated every actor while its row existed; no late delivery is possible)")
+	}
 	log.Printf("every step equal (%d steps)", r.steps)
 	return nil
 }
@@ -175,5 +190,27 @@ func cmdCleanup(args []string) error {
 		return err
 	}
 	defer dev.pool.Close()
+	if swept, err := harness.SweepStrays(context.Background(), dev.pool); err != nil {
+		return err
+	} else if swept != "" {
+		log.Printf("swept late-webhook side effects of earlier harness runs: %s", swept)
+	}
 	return cleanup(context.Background(), dev, clerk[harness.Admin], m, log.Printf)
+}
+
+func cmdSweep() error {
+	dev, err := openDev(context.Background())
+	if err != nil {
+		return err
+	}
+	defer dev.pool.Close()
+	swept, err := harness.SweepStrays(context.Background(), dev.pool)
+	if err != nil {
+		return err
+	}
+	if swept == "" {
+		swept = "nothing"
+	}
+	log.Printf("swept (older than %s): %s", harness.StrayAge, swept)
+	return nil
 }
