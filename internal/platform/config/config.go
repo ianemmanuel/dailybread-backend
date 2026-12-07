@@ -48,6 +48,8 @@ type Config struct {
 	// (one writer per column); the 8F-2 cutover turns it on as it removes
 	// Express's write.
 	AdminLastSeen bool
+	// RateLimit is the rate-limiting policy (ratelimit.go).
+	RateLimit RateLimit
 }
 
 // IsProduction reports whether the process runs in production.
@@ -128,6 +130,10 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		}
 		cfg.AdminLastSeen = b
 	}
+
+	rl, rlErrs := loadRateLimit(get)
+	cfg.RateLimit = rl
+	errs = append(errs, rlErrs...)
 
 	clerk, clerkErrs := loadClerk(get, cfg.Env)
 	cfg.Clerk = clerk

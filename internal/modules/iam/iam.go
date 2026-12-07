@@ -255,3 +255,19 @@ func (m *Module) Authenticators() map[auth.Audience]auth.Authenticator {
 	}
 	return out
 }
+
+// IdentifyCaller is who a request is charged to by the rate limiter: the
+// verified Clerk user of whichever realm issued its bearer token (each
+// verifier refuses another realm's issuer before any key lookup). No
+// database read: a refused or unknown principal is still charged as itself.
+func (m *Module) IdentifyCaller(r *http.Request) (realm, userID string, ok bool) {
+	if _, has := auth.BearerToken(r); !has {
+		return "", "", false
+	}
+	for a, rl := range m.realms {
+		if sub, ok := rl.Identify(r); ok {
+			return string(a), sub, true
+		}
+	}
+	return "", "", false
+}
