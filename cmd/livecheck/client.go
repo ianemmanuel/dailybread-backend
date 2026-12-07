@@ -42,6 +42,8 @@ type run struct {
 
 	ngrokAPI, tunnel string // the webhook tunnel (tunnel.go)
 
+	rh *rehearsal // nil on a real run (rehearse.go)
+
 	sess  *harness.Session // the actor's
 	tok   string
 	tokAt time.Time
