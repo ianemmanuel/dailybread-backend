@@ -1,6 +1,6 @@
 # Recon 05: IAM hardening (analysis only)
 
-**Date:** 2026-12-07. **Scope:** the Go IAM as cut over in 8F-2 (Go #33, verified per `docs/plans/8F-2-cutover.md` §11), checked against OWASP ASVS 4.0 (V1.4 access-control architecture, V2 authentication, V3 session management, V4 access control, V7 logging, V11 business logic) and common enterprise admin practice. **No code changed.** Sources: ADR-0002, `docs/plans/8F-plan.md` §8, `iam/internal/**`, `platform/httpx`, and Express's `config/rateLimit.ts` and `jobs/audit-archive.job.ts`.
+**Date:** 2026-12-07. **Status (same day):** every FIX NOW code item is done (PR A Go #36, PR B Go #37 + DailyBread #73, PR C Go #38); the operator checklist (item 8) is the owner's. **Scope:** the Go IAM as cut over in 8F-2 (Go #33, verified per `docs/plans/8F-2-cutover.md` §11), checked against OWASP ASVS 4.0 (V1.4 access-control architecture, V2 authentication, V3 session management, V4 access control, V7 logging, V11 business logic) and common enterprise admin practice. **No code changed.** Sources: ADR-0002, `docs/plans/8F-plan.md` §8, `iam/internal/**`, `platform/httpx`, and Express's `config/rateLimit.ts` and `jobs/audit-archive.job.ts`.
 
 **Verdicts:**
 - **FIX NOW**: a real hole, or a cheap quick win.
@@ -34,23 +34,23 @@
 | # | Item | Status | Verdict |
 |---|---|---|---|
 | 1 | `lastSeenAt` bumps `updatedAt` | **Fixed** (ADR-0002 §3.5, `TestLastSeenNeverCausesAVersionConflict`) | — |
-| 2 | Reviewer availability: no lock, no status check, `NOT_FOUND` code, 403 reveals existence | **Open** (`reviewers.go:23-24`) | FIX NOW: the leak and the status check. Lock and code: LATER |
-| 3 | Missing body → 500 | **Open** (reproduced, `jsbody.go:38`) | FIX NOW (S) |
+| 2 | Reviewer availability: no lock, no status check, `NOT_FOUND` code, 403 reveals existence | Leak and status check **Fixed** (PR A, Go #36); lock and `NOT_FOUND` code Open | FIX NOW: the leak and the status check. Lock and code: LATER |
+| 3 | Missing body → 500 | **Fixed** (PR A, Go #36): 400 `MISSING_BODY` / `INVALID_JSON`, 413 over 1 MiB | FIX NOW (S) |
 | 4 | `?page=abc` → NaN / `page: null` | Open | LATER |
 | 5 | Create validation (name types, `""` middle name, P2002 race) | Open | LATER |
 | 6 | Invite: Clerk before the DB, authorization outside the transaction, fire-and-forget audit | Audit **Fixed** (`auditTx`); order and locks **Open** | LATER |
-| 7 | Grants: no order, a suspended target accepts edits, check order | **Open** | FIX NOW: refuse edits to suspended targets. Order: LATER |
-| 8 | `PATCH /:id/role` has no deactivated check | **Open** | FIX NOW (S) |
-| 9 | A role-less target accepts any scope | **Open** | FIX NOW (S) |
-| 10 | Suspend/reinstate: Clerk before the DB, no lock, reason stored in `deactivationReason` | **Open** (`lifecycle.go` Suspend/Reinstate) | FIX NOW: DB first. Reason column: LATER |
-| 11 | Deactivate: Clerk delete best-effort, invitations not revoked, status read outside the transaction, no actor lock | **Open** | FIX NOW: retry and revoke. Locks: LATER |
-| 12 | `GET /:id` returns the full row, including `externalAuthId` | **Open** (`store.go:39`) | FIX NOW: drop `externalAuthId` (no ERP reader) |
+| 7 | Grants: no order, a suspended target accepts edits, check order | Suspended target **Fixed** (PR A, Go #36); order Open | FIX NOW: refuse edits to suspended targets. Order: LATER |
+| 8 | `PATCH /:id/role` has no deactivated check | **Fixed** (PR A, Go #36) | FIX NOW (S) |
+| 9 | A role-less target accepts any scope | **Fixed** (PR A, Go #36): 400 `NO_ROLE` | FIX NOW (S) |
+| 10 | Suspend/reinstate: Clerk before the DB, no lock, reason stored in `deactivationReason` | DB first **Fixed** (PR B, Go #37) (outbox; reinstate unbans in its transaction); lock and reason column Open | FIX NOW: DB first. Reason column: LATER |
+| 11 | Deactivate: Clerk delete best-effort, invitations not revoked, status read outside the transaction, no actor lock | Retry and invitation revoke **Fixed** (PR B, Go #37); locks Open | FIX NOW: retry and revoke. Locks: LATER |
+| 12 | `GET /:id` returns the full row, including `externalAuthId` | **Fixed** (PR A, Go #36) | FIX NOW: drop `externalAuthId` (no ERP reader) |
 | 13 | List: no tiebreak, search mismatch, `totalPages` 0 vs 1 | Open | LATER |
 | 14 | Delegable loads every candidate into memory | Open | LATER (bounded by the admin count) |
 | 15 | Pool ordered by `module` only | Open | LATER |
 | 16 | `localeCompare` ordering | n/a (a port hazard, reproduced in `jsrules.go`) | — |
 | 17 | Setup queue truncates silently at 500 | Open | LATER |
-| 18 | 403 `SCOPE_FORBIDDEN` / `SUPER_ADMIN_PROTECTED` before scope reveal existence | **Open** (`policy.go:215-263`) | FIX NOW (S; the ERP does not branch on these codes) |
+| 18 | 403 `SCOPE_FORBIDDEN` / `SUPER_ADMIN_PROTECTED` before scope reveal existence | **Fixed** (PR A, Go #36): 404 `USER_NOT_FOUND`, scope before `SUPER_ADMIN_PROTECTED` | FIX NOW (S; the ERP does not branch on these codes) |
 | 19 | AuditLog has two insert-only writers | n/a (ends as Express's admin modules move) | — |
 | 20 | Webhook `user.deleted` audit FK | **Fixed** (fix-during-port) | — |
 | 21 | "cron will clean up" refused Clerk users: never retried | Open | LATER (harmless: no row means 401). Restricted mode prevents it |
@@ -62,22 +62,22 @@
 | 27 | CLI resend revives suspended/deactivated | **Fixed** | — |
 | 28 | ERP has no `MFA_REQUIRED` handling | Open | LATER (MFA launch gate) |
 | 29 | `isActive` duplicates `status` | Open | LATER (schema change, paired PRs) |
-| 30 | Availability window may end before it starts | **Open** | FIX NOW (S) |
+| 30 | Availability window may end before it starts | **Fixed** (PR A, Go #36): 400 `INVALID_DATE_RANGE` | FIX NOW (S) |
 
-Of the 30 items, 9 are fixed, 2 are n/a and 19 are open; 10 of the open items are in FIX NOW.
+Of the 30 items, 9 are fixed, 2 are n/a and 19 are open; 10 of the open items are in FIX NOW. **After PRs A-C:** 13 fixed (#1, #3, #8, #9, #12, #18, #20, #23-#27, #30), 5 partly fixed with their remainder LATER (#2, #6, #7, #10, #11), 2 n/a, 10 open, all LATER.
 
 ## 3. Prioritized table
 
 | P | Item | Risk | Effort | Verdict |
 |---|---|---|---|---|
-| 1 | No rate limiting on the routes moved to Go (sessions, admin identity incl. invite/suspend/deactivate, reviewers), and none per IP on the webhooks | Regression: brute force or loops against Clerk email and API quotas; noisy-neighbour DoS | M | **FIX NOW** |
-| 2 | Suspend depends on Clerk; deactivate's Clerk delete is never retried (#10, #11) | An urgent lockout fails when Clerk is down; Clerk sessions survive a failed delete | M | **FIX NOW** |
-| 3 | No break-glass for a compromised super admin | No in-app way to stop the most privileged account | S | **FIX NOW** |
-| 4 | 403 reveals existence (#18, #2) | Account enumeration across scopes; breaks the 404 invariant | S | **FIX NOW** |
-| 5 | Writes to suspended/deactivated or role-less targets (#2 status, #7, #8, #9), and an inverted availability window (#30) | Authority edited on accounts that should be frozen | S | **FIX NOW** |
-| 6 | `externalAuthId` in `GET /:id` (#12) | Leaks the Clerk identifier to every `profiles:read` holder | S | **FIX NOW** |
-| 7 | Missing body → 500 (#3) | Noise; 500s mask real faults | S | **FIX NOW** |
-| 8 | Ops check: admin Clerk instance in Restricted sign-up mode; `CLERK_ADMIN_*` secrets not shared across environments | Uninvited sign-ups reach the webhook | S (config) | **FIX NOW** (checklist, no code) |
+| 1 | No rate limiting on the routes moved to Go (sessions, admin identity incl. invite/suspend/deactivate, reviewers), and none per IP on the webhooks | Regression: brute force or loops against Clerk email and API quotas; noisy-neighbour DoS | M | **FIX NOW** → done, PR C (Go #38) |
+| 2 | Suspend depends on Clerk; deactivate's Clerk delete is never retried (#10, #11) | An urgent lockout fails when Clerk is down; Clerk sessions survive a failed delete | M | **FIX NOW** → done, PR B (Go #37) |
+| 3 | No break-glass for a compromised super admin | No in-app way to stop the most privileged account | S | **FIX NOW** → done, PR B (`task superadmin -- -lock/-unlock`) |
+| 4 | 403 reveals existence (#18, #2) | Account enumeration across scopes; breaks the 404 invariant | S | **FIX NOW** → done, PR A (Go #36) |
+| 5 | Writes to suspended/deactivated or role-less targets (#2 status, #7, #8, #9), and an inverted availability window (#30) | Authority edited on accounts that should be frozen | S | **FIX NOW** → done, PR A (Go #36) |
+| 6 | `externalAuthId` in `GET /:id` (#12) | Leaks the Clerk identifier to every `profiles:read` holder | S | **FIX NOW** → done, PR A (Go #36) |
+| 7 | Missing body → 500 (#3) | Noise; 500s mask real faults | S | **FIX NOW** → done, PR A (Go #36) |
+| 8 | Ops check: admin Clerk instance in Restricted sign-up mode; `CLERK_ADMIN_*` secrets not shared across environments | Uninvited sign-ups reach the webhook | S (config) | **FIX NOW** (checklist, no code) → **open: owner to confirm** |
 | 9 | MFA off (§2.5, #28) | A stolen password is a full admin takeover | S code / plan | LATER, **gated**: launch or second admin |
 | 10 | Audit tamper evidence, export, alerting, retention policy | Weak forensics; insider can edit the trail | M-L | LATER |
 | 11 | Four-eyes approval for `permissions:manage` / recovery grants and super-admin creation | Single admin can escalate others | L | LATER |
