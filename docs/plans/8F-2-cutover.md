@@ -160,7 +160,7 @@ Decided by the owner on 2026-12-05: the soak of plan §7.1 is replaced by this c
 
 **8.1 Routing.** Unauthenticated through the gateway, each answers 401 **without** the Express headers: `GET /api/admin/v1/users`, `POST /api/admin/v1/users`, `PATCH /api/admin/v1/users/x/profile`, `GET /api/admin/v1/merchant-reviewers/unavailable`, `PATCH /api/admin/v1/merchant-reviewers/me/availability`; `POST /webhooks/clerk/admin` with an empty body and no Svix headers → `401 INVALID_WEBHOOK_SIGNATURE` (Go's webhook core). Control: `POST /webhooks/flutterwave` and `GET /api/admin/v1/merchants` **carry** them (still Express).
 
-**8.2 Dual run.** `task dual-run` on `main`: every step equal (it compares the unrouted Express code with Go's; it must still hold after the PRs), §8 #1 retries **0**, cleanup verify 0/0/0.
+**8.2 Dual run.** `task dual-run` on `main`: every step equal (it compares the unrouted Express code with Go's; it must still hold after the PRs), §8 #1 retries **0**, cleanup verify 0/0/0. The one exception: the DailyBread PR deletes `create-super-admin.ts`, so the `8F-2e super-admin CLI` scenario logs `retired` and is not compared (attempt 3 failed on it, 2026-12-07); the Go CLI is live-check's step 1.
 
 **8.3 Catalog.** `task admincatalog -- sync` (dry run) → `total changes 0`.
 
