@@ -108,3 +108,18 @@ func (f *FirstRequest) Try(ctx context.Context, extID string) bool {
 	}
 	return ok
 }
+
+// Identify verifies the request's bearer token for this realm (signature,
+// issuer, expiry, azp) without logging and without the database: the rate
+// limiter's caller identity (recon 05 PR C, Express's identifyCaller).
+func (rl *Realm) Identify(r *http.Request) (string, bool) {
+	raw, ok := auth.BearerToken(r)
+	if !ok {
+		return "", false
+	}
+	claims, err := rl.verifier.Verify(r.Context(), raw)
+	if err != nil {
+		return "", false
+	}
+	return claims.Subject, true
+}

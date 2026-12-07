@@ -47,7 +47,7 @@ func TestFindTunnel(t *testing.T) {
 func expressLike() *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'")
-		w.Header().Set("RateLimit-Policy", "600;w=900")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'")
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"status":"error","code":"BAD_REQUEST"}`))
 	}))

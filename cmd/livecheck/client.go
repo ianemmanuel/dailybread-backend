@@ -16,10 +16,10 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/cmd/internal/harness"
 )
 
-// expressHeaders are sent by the Express backend (helmet, express-rate-limit)
-// and never by the Go backend: a response through the gateway that carries
-// one was served by Express.
-var expressHeaders = []string{"Content-Security-Policy", "Ratelimit-Policy"}
+// expressHeaders are sent by the Express backend (helmet) and never by the
+// Go backend: a response through the gateway that carries one was served by
+// Express. Not RateLimit-Policy: Go sends it too since recon 05 PR C.
+var expressHeaders = []string{"Content-Security-Policy"}
 
 // servedBy names the backend that answered: "express" or "go".
 func servedBy(h http.Header) string {

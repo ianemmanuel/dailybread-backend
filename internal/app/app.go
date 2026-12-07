@@ -69,6 +69,12 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	hc := health.New(pool)
 	mods := newModules(deps)
 	router := buildRouter(hc, mods.authenticators(), mods.enabled())
+	if mw := rateLimiting(cfg.RateLimit, mods.iam.IdentifyCaller); mw != nil {
+		router.Use(mw)
+		log.Info("✓ Rate limiting on", slog.Duration("window", cfg.RateLimit.Window))
+	} else {
+		log.Warn("Rate limiting is OFF (RATE_LIMIT_ENABLED=false)")
+	}
 	log.Info("✓ Routes mounted", slog.Int("routes", len(router.Routes())), slog.Int("modules", len(mods.enabled())))
 	return &App{deps: deps, health: hc, router: router, outbox: mods.outbox}, nil
 }

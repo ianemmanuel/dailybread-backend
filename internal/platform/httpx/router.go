@@ -32,7 +32,13 @@ type Router struct {
 	mux    *http.ServeMux
 	routes []Route
 	groups map[auth.Audience]*Group
+	inner  []func(http.Handler) http.Handler
 }
+
+// Use adds a middleware between the global ones (correlation id, access log,
+// panic recovery) and the routes, so what it answers is logged and carries
+// the correlation id (the rate limiter, recon 05 PR C). First added runs first.
+func (rt *Router) Use(mw func(http.Handler) http.Handler) { rt.inner = append(rt.inner, mw) }
 
 // NewRouter returns an empty router.
 func NewRouter() *Router {
@@ -198,5 +204,9 @@ func (g *Group) resolve(ctx context.Context, p auth.Principal) (context.Context,
 // Handler returns the router wrapped in the global middleware
 // (correlation id → access log → panic recovery).
 func (rt *Router) Handler() http.Handler {
-	return correlate(accessLog(recoverPanics(rt.mux)))
+	var h http.Handler = rt.mux
+	for i := len(rt.inner) - 1; i >= 0; i-- {
+		h = rt.inner[i](h)
+	}
+	return correlate(accessLog(recoverPanics(h)))
 }
