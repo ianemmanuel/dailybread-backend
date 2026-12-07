@@ -69,6 +69,7 @@ func cmdRun(args []string) error {
 	gw := fs.String("gateway", "http://localhost:8080", "the gateway")
 	ngrokAPI := fs.String("ngrok-api", "http://localhost:4040", "ngrok's local API, to find the webhook tunnel")
 	tunnel := fs.String("tunnel", "", "the webhook tunnel's public URL (default: read from -ngrok-api)")
+	rehearseDB := fs.String("rehearse-db", "", "rehearsal: the REAL dev database, for placeholder rows (rehearse.go); DATABASE_URL is then the clone")
 	_ = fs.Parse(args)
 	ctx := context.Background()
 	if err := os.MkdirAll(*out, 0o700); err != nil {
@@ -92,9 +93,19 @@ func cmdRun(args []string) error {
 	log.Printf("marker %s; manifest %s", m.Marker, m.path)
 
 	r := &run{ctx: ctx, db: db, clerk: clerk, gw: *gw, m: m, out: *out, ngrokAPI: *ngrokAPI, tunnel: *tunnel}
+	if *rehearseDB != "" {
+		if r.rh, err = openRehearsal(ctx, *rehearseDB, os.Getenv("DATABASE_URL")); err != nil {
+			return err
+		}
+		defer r.rh.real.Close()
+		log.Printf("REHEARSAL: gateway %s, webhook relayed; the real database gets placeholder rows only", *gw)
+	}
 	flowErr := r.flows()
 	log.Printf("cleanup")
 	cleanErr := cleanup(ctx, db, clerk, m, log.Printf)
+	if r.rh != nil {
+		cleanErr = errors.Join(cleanErr, endRehearsal(ctx, r.rh, m.Marker))
+	}
 	switch {
 	case flowErr != nil && cleanErr != nil:
 		return fmt.Errorf("FAILED at %w; and %w", flowErr, cleanErr)

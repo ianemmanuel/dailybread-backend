@@ -304,10 +304,12 @@ func (r *run) flows() error {
 			}
 			return nil
 		}},
-		{"W3 stale expectedGrants → 409 PERMISSIONS_CHANGED, nothing written", func() error {
+		{"W3 stale expectedGrants → 409 PERMISSIONS_CHANGED, or PERMISSION_SETUP_COMPLETED for an empty one; nothing written", func() error {
 			audits, _ := r.count(`SELECT count(*) FROM "AuditLog" WHERE "entityId" = $1`, target)
-			if _, err := r.call("PUT", users+"/"+target+"/permissions", map[string]any{"permissionKeys": []string{k1}, "expectedGrants": []string{}}, 409, "PERMISSIONS_CHANGED"); err != nil {
-				return err
+			for _, c := range staleGrantCases(k1, k2) {
+				if _, err := r.call("PUT", users+"/"+target+"/permissions", map[string]any{"permissionKeys": []string{k1}, "expectedGrants": c.expected}, 409, c.code); err != nil {
+					return err
+				}
 			}
 			a, err := r.admin(target)
 			if err != nil {
@@ -419,13 +421,9 @@ func (r *run) flows() error {
 			if err != nil {
 				return err
 			}
-			var list []struct{ ID string }
-			if err := json.Unmarshal(res.Data, &list); err != nil {
-				return fmt.Errorf("unavailable list: %w", err)
-			}
-			ids := []string{}
-			for _, l := range list {
-				ids = append(ids, l.ID)
+			ids, err := unavailableIDs(res.Data)
+			if err != nil {
+				return err
 			}
 			if !slices.Contains(ids, actor) || !slices.Contains(ids, target) {
 				return errors.New("A3 does not list both admins")
@@ -466,6 +464,10 @@ func (r *run) flows() error {
 				_, err := r.call("POST", users+"/"+target+"/deactivate", map[string]any{"reason": "livecheck"}, 200, "")
 				return err
 			}); err != nil {
+				return err
+			}
+			// Clerk then delivers user.deleted; Go must leave the row as W12 left it.
+			if err := r.relay("user.deleted", r.m.Clerk[len(r.m.Clerk)-1]); err != nil {
 				return err
 			}
 			a, err := r.admin(target)
@@ -534,6 +536,9 @@ func (r *run) accept(id, email, first, last string) error {
 	if len(inv) != 1 {
 		return fmt.Errorf("%d pending invitations, want 1", len(inv))
 	}
+	if err := r.placeholder(email); err != nil {
+		return err
+	}
 	clerkID, err := r.clerk.AcceptInvitation(inv[0], first, last)
 	if clerkID != "" {
 		if err := r.m.addClerk(clerkID); err != nil {
@@ -541,6 +546,9 @@ func (r *run) accept(id, email, first, last string) error {
 		}
 	}
 	if err != nil {
+		return err
+	}
+	if err := r.relay("user.created", clerkID); err != nil {
 		return err
 	}
 	var a *adminRow
@@ -619,3 +627,38 @@ func exeSuffix() string {
 // cliActiveRefusal is cmd/superadmin's refusal for an email whose admin is
 // already active (TestCLIRefusalMatchesSuperadmin keeps the two in step).
 const cliActiveRefusal = "An active admin user already exists for"
+
+// staleGrantCases are W3's stale saves on a target holding k1 and k2 whose
+// setup W4 completed. An empty baseline there means "someone else finished
+// the setup" (Express's and Go's assertGrantsUnchanged), not a plain change.
+func staleGrantCases(k1, k2 string) []struct {
+	expected []string
+	code     string
+} {
+	return []struct {
+		expected []string
+		code     string
+	}{
+		{[]string{k2}, "PERMISSIONS_CHANGED"},
+		{[]string{}, "PERMISSION_SETUP_COMPLETED"},
+	}
+}
+
+// unavailableIDs reads A3's list: each entry names its admin "adminUserId"
+// (admin.reviewerAvailability.service.ts; Go's unavailableReviewer).
+func unavailableIDs(data json.RawMessage) ([]string, error) {
+	var list []struct {
+		AdminUserID string `json:"adminUserId"`
+	}
+	if err := json.Unmarshal(data, &list); err != nil {
+		return nil, fmt.Errorf("unavailable list: %w", err)
+	}
+	ids := []string{}
+	for _, l := range list {
+		if l.AdminUserID == "" {
+			return nil, errors.New("unavailable list: an entry without adminUserId")
+		}
+		ids = append(ids, l.AdminUserID)
+	}
+	return ids, nil
+}

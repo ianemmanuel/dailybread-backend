@@ -123,6 +123,12 @@ Nothing in Clerk changes at the cutover: the admin Clerk instance, its webhook e
           (SELECT max("receivedAt") FROM "ClerkWebhookEvent" WHERE "realm" = 'admin') last_admin_hook;
    ```
 4. `task admincatalog -- sync` → **`total changes 0`**. If not zero: **stop**; the catalogs have drifted since 8F-2e.
+5. **Dry run of every live-check step, before the window** (added after attempts 1 and 2, 2026-12-07, each stopped by a check bug only a live run reached). It never switches the real gateway:
+   - clone the database: `createdb dailybread_rehearsal`, then `pg_dump -Fc dailybread | pg_restore -d dailybread_rehearsal --no-owner` (inside the `db` container);
+   - a test Go server against the clone, with `lastSeenAt` on: `PORT=8021 DATABASE_URL=<clone> IAM_ADMIN_LAST_SEEN=true` running the built `./cmd/api`;
+   - a second gateway on the **cutover** Caddyfile: `docker run -d --name dailybread-rehearsal-gateway -p 8090:8080 --add-host host.docker.internal:host-gateway -e EXPRESS_UPSTREAM=host.docker.internal:8000 -e GO_UPSTREAM=host.docker.internal:8021 -v <cutover Caddyfile>:/etc/caddy/Caddyfile:ro caddy:2.11-alpine`;
+   - `DATABASE_URL=<clone> go run ./cmd/livecheck run -gateway http://localhost:8090 -tunnel http://localhost:8090 -rehearse-db <real DATABASE_URL>` → **`PASS`**. It uses real Clerk and the real webhook secret: Clerk's delivery still reaches Express (a placeholder row, status active, makes Express skip it), and the same event, signed, is relayed through :8090 to Go (`cmd/livecheck/rehearse.go`). It ends by proving the real database holds nothing of the run;
+   - tear down: stop the test server, `docker rm -f dailybread-rehearsal-gateway`, `dropdb dailybread_rehearsal`.
 
 ## 5. Merge the Go cutover PR
 

@@ -3,6 +3,7 @@ package harness
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -142,4 +143,11 @@ func (c *Clerk) AcceptInvitation(inv Invitation, firstName, lastName string) (st
 		return "", fmt.Errorf("clerk %s ticket sign-up did not complete (status %q, missing %v)", c.name, res.Response.Status, res.Response.MissingFields)
 	}
 	return res.Response.CreatedUserID, nil
+}
+
+// UserJSON is the Backend API's user object, as Clerk puts it in a webhook's data.
+func (c *Clerk) UserJSON(id string) (json.RawMessage, error) {
+	var raw json.RawMessage
+	err := c.backend("GET", "/users/"+id, nil, &raw)
+	return raw, err
 }
