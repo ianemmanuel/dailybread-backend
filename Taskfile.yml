@@ -45,6 +45,16 @@ tasks:
       OUT: '{{.OUT | default (print (env "TEMP" | default "/tmp") "/sessiondiff")}}'
     cmds: ['go run ./cmd/sessiondiff run -out "{{.OUT}}" {{.CLI_ARGS}}']
 
+  tunnel:
+    desc: "The Clerk webhook tunnel: ngrok to the GATEWAY (:8080), never a backend, on the URL registered in the Clerk dashboards. NGROK_URL=host to override"
+    vars:
+      NGROK_URL: '{{.NGROK_URL | default "eugenie-hiplength-lucas.ngrok-free.dev"}}'
+    cmds: ["ngrok http 8080 --url={{.NGROK_URL}}"]
+
+  tunnel-check:
+    desc: "Prove the tunnel reaches the gateway and Go (ngrok's addr is :8080; an unsigned POST to /webhooks/clerk/merchant through it is refused by Go; -- -admin also the admin webhook, after 8F-2). Writes nothing"
+    cmds: ['go run ./cmd/livecheck tunnel {{.CLI_ARGS}}']
+
   live-check:
     desc: "8F-2 same-day verification (runbook §8.4): every admin flow through the gateway (:8080) on the dev database with real development Clerk and the real admin webhook; cleanup verified to zero. OUT=dir (default: the OS temp dir)"
     vars:

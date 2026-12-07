@@ -66,18 +66,7 @@ func (r *run) flows() error {
 			return nil
 		}},
 		{"tunnel: Clerk's webhook path reaches the gateway and Go", func() error {
-			public := r.tunnel
-			if public == "" {
-				var addr string
-				var err error
-				if public, addr, err = findTunnel(r.ctx, r.ngrokAPI); err != nil {
-					return err
-				}
-				if !forwardsToGateway(addr, r.gw) {
-					return fmt.Errorf("ngrok forwards to %s, not the gateway (%s): restart it as `ngrok http %s`", addr, r.gw, strings.TrimPrefix(r.gw, "http://"))
-				}
-			}
-			return checkTunnel(r.ctx, public)
+			return verifyTunnel(r.ctx, r.ngrokAPI, r.tunnel, r.gw, "/webhooks/clerk/merchant", "/webhooks/clerk/admin")
 		}},
 		{"fixtures: roles, a country, two merchant_ops pool keys", func() error {
 			rows, err := r.db.Query(r.ctx, `SELECT "name", "id" FROM "AdminRole"`)

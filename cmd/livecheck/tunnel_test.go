@@ -55,7 +55,7 @@ func expressLike() *httptest.Server {
 
 func goLike() *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/webhooks/clerk/admin" || r.Method != http.MethodPost {
+		if !strings.HasPrefix(r.URL.Path, "/webhooks/clerk/") || r.Method != http.MethodPost {
 			http.NotFound(w, r)
 			return
 		}
@@ -67,13 +67,13 @@ func goLike() *httptest.Server {
 func TestCheckTunnel(t *testing.T) {
 	ex := expressLike()
 	defer ex.Close()
-	err := checkTunnel(context.Background(), ex.URL)
+	err := checkTunnel(context.Background(), ex.URL, "/webhooks/clerk/admin")
 	if err == nil || !strings.Contains(err.Error(), "served by express") {
 		t.Fatalf("a tunnel reaching Express: got %v, want a 'served by express' refusal", err)
 	}
 	g := goLike()
 	defer g.Close()
-	if err := checkTunnel(context.Background(), g.URL); err != nil {
+	if err := verifyTunnel(context.Background(), "", g.URL, "http://localhost:8080", "/webhooks/clerk/merchant", "/webhooks/clerk/admin"); err != nil {
 		t.Fatalf("a tunnel reaching Go: %v", err)
 	}
 }

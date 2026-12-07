@@ -35,7 +35,7 @@ The Go modular monolith that will replace the Express API (`../DailyBread/apps/b
 
 ## Tasks (`Taskfile.yml`, go-task; loads `.env`)
 
-`task up` (db + gateway) · `task run` (:8001) · `task test` · `task lint` · `task check` (build, vet, test, lint) · `task session-diff` · `task live-check` (gateway :8080 and both backends up; `livecheck cleanup -manifest …` finishes a run that died) · `task dual-run` (starts its own servers on :8011/:8012; creates and drops only its own `dualrun_*_<marker>` databases; `dualrun cleanup -manifest …` finishes a run that died) · `task admincatalog -- sync` · `task superadmin -- -email …` · `task sqlc` · `task migrate-diff NAME=…` · `task migrate-apply` · `task migrate-status`. Database tests need `DATABASE_URL` (from `.env`), and only read or roll back.
+`task up` (db + gateway) · `task run` (:8001) · `task test` · `task lint` · `task check` (build, vet, test, lint) · `task tunnel` · `task tunnel-check` · `task session-diff` · `task live-check` (gateway :8080 and both backends up; `livecheck cleanup -manifest …` finishes a run that died) · `task dual-run` (starts its own servers on :8011/:8012; creates and drops only its own `dualrun_*_<marker>` databases; `dualrun cleanup -manifest …` finishes a run that died) · `task admincatalog -- sync` · `task superadmin -- -email …` · `task sqlc` · `task migrate-diff NAME=…` · `task migrate-apply` · `task migrate-status`. Database tests need `DATABASE_URL` (from `.env`), and only read or roll back.
 
 ## Ports and the local gateway
 
@@ -45,7 +45,7 @@ The Go modular monolith that will replace the Express API (`../DailyBread/apps/b
 | 8000 | Express backend (`DailyBread/apps/backend`), the gateway's default upstream; plus the webhooks in the gateway's `@expressWebhooks` |
 | 8001 | Go backend; the gateway sends it only the paths its `deploy/local/Caddyfile` matchers name (`@go`: sessions, every webhook but Flutterwave's, the admin identity and reviewer-availability routes since 8F-2) |
 
-**Webhook tunnel:** ngrok points at the **gateway (`:8080`)**, never at a backend, so moving a webhook is a Caddyfile change.
+**Webhook tunnel:** ngrok points at the **gateway (`:8080`)**, never at a backend, so moving a webhook is a Caddyfile change. Start it with **`task tunnel`** (exactly `ngrok http 8080` on the URL registered in the Clerk dashboards) and prove it with `task tunnel-check` (ngrok's addr is :8080 and an unsigned webhook POST through it is refused by Go). A `/health` probe proves nothing: both backends answer it 200 (the first 8F-2 run failed on a tunnel pointed at Express).
 
 Moving a route to Go = build it here, prove it byte-equal with the diff harness, then add its path or prefix to `@go` (`docker compose restart gateway`). Reverting = removing the line. Frontends never change.
 

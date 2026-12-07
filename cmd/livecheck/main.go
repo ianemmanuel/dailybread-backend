@@ -5,6 +5,7 @@
 //
 //	livecheck run     -out DIR [-gateway URL]  the flows, then cleanup
 //	livecheck cleanup -manifest FILE           finish the cleanup of a run that died
+//	livecheck tunnel [-gateway URL]            only the webhook-tunnel check (writes nothing)
 //
 // Each step checks the HTTP status and error code, that the Go backend served
 // it (the Express backend's helmet and rate-limit headers are absent), the
@@ -42,7 +43,7 @@ const expressEnv = "../DailyBread/apps/backend/.env"
 func main() {
 	log.SetFlags(log.Ltime)
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: livecheck run|cleanup [flags]")
+		fmt.Fprintln(os.Stderr, "usage: livecheck run|cleanup|tunnel [flags]")
 		os.Exit(2)
 	}
 	var err error
@@ -51,6 +52,8 @@ func main() {
 		err = cmdRun(os.Args[2:])
 	case "cleanup":
 		err = cmdCleanup(os.Args[2:])
+	case "tunnel":
+		err = cmdTunnel(os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
