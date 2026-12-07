@@ -64,6 +64,8 @@ func cmdRun(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	out := fs.String("out", filepath.Join(os.TempDir(), "livecheck"), "directory for the manifest and the CLI's output (outside the repository)")
 	gw := fs.String("gateway", "http://localhost:8080", "the gateway")
+	ngrokAPI := fs.String("ngrok-api", "http://localhost:4040", "ngrok's local API, to find the webhook tunnel")
+	tunnel := fs.String("tunnel", "", "the webhook tunnel's public URL (default: read from -ngrok-api)")
 	_ = fs.Parse(args)
 	ctx := context.Background()
 	if err := os.MkdirAll(*out, 0o700); err != nil {
@@ -86,7 +88,7 @@ func cmdRun(args []string) error {
 	}
 	log.Printf("marker %s; manifest %s", m.Marker, m.path)
 
-	r := &run{ctx: ctx, db: db, clerk: clerk, gw: *gw, m: m, out: *out}
+	r := &run{ctx: ctx, db: db, clerk: clerk, gw: *gw, m: m, out: *out, ngrokAPI: *ngrokAPI, tunnel: *tunnel}
 	flowErr := r.flows()
 	log.Printf("cleanup")
 	cleanErr := cleanup(ctx, db, clerk, m, log.Printf)
