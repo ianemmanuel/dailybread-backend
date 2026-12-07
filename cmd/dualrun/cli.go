@@ -55,7 +55,7 @@ func (r *runner) cliCommand(s *side, args []string) (*exec.Cmd, error) {
 		return nil, fmt.Errorf("tsx not installed in %s", dbPkg)
 	}
 	set["DATABASE_URL"] = prismaURL(r.urlA)
-	cmd := exec.CommandContext(r.ctx, "node", append([]string{tsx, "src/commands/create-super-admin.ts"}, args...)...)
+	cmd := exec.CommandContext(r.ctx, "node", append([]string{tsx, strings.TrimPrefix(expressSuperadminCLI, "../../packages/database/")}, args...)...)
 	cmd.Dir = dbPkg
 	cmd.Env = environ(dotenvKeys(".env"), set)
 	return cmd, nil

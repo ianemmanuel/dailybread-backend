@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -18,6 +20,16 @@ type scenario struct {
 	name  string
 	steps []step
 }
+
+// retired says why a scenario has no Express side any more ("" = run it).
+func (r *runner) retired(sc scenario) string {
+	if sc.name == cliScenario {
+		return cliRetired(r.expressDir)
+	}
+	return ""
+}
+
+const cliScenario = "8F-2e super-admin CLI"
 
 func s(v string) *string { return &v }
 
@@ -170,8 +182,22 @@ func (r *runner) scenarios() []scenario {
 		{"8F-2d admin webhook", r.adminWebhook()},
 		{"A1-A3 reviewer availability", reviewers()},
 		// Last: fix27 sets its accounts aside for the rest of the run.
-		{"8F-2e super-admin CLI", superadminCLI()},
+		{cliScenario, superadminCLI()},
 	}
+}
+
+// expressSuperadminCLI is the Express side of the 8F-2e scenario, relative to
+// the Express backend's directory.
+const expressSuperadminCLI = "../../packages/database/src/commands/create-super-admin.ts"
+
+// cliRetired: the 8F-2 cutover deletes create-super-admin.ts (the Go CLI is
+// the bootstrap from then on, proven by live-check step 1), so after it the
+// scenario has nothing to compare. Before it, the file must be there.
+func cliRetired(expressDir string) string {
+	if _, err := os.Stat(filepath.Join(expressDir, filepath.FromSlash(expressSuperadminCLI))); err == nil {
+		return ""
+	}
+	return "retired: the Express backend's create-super-admin.ts was removed by the 8F-2 cutover (the Go CLI is live-check's step 1)"
 }
 
 func w3() []step {

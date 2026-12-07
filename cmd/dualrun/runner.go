@@ -106,6 +106,10 @@ func (r *runner) run(only string) (bool, error) {
 			continue
 		}
 		ran++
+		if why := r.retired(sc); why != "" {
+			log.Printf("%-20s %s", sc.name, why)
+			continue
+		}
 		for i, st := range sc.steps {
 			ok, err := r.step(sc.name, st)
 			if err != nil {
