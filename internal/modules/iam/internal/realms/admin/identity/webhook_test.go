@@ -65,7 +65,7 @@ func TestAdminWebhook(t *testing.T) {
 	// is the transaction's start), so "the latest" is the one row not seen
 	// before the case ran, not an ORDER BY.
 	auditIDs := func() []string {
-		var ids []string
+		ids := []string{} // never nil: "<> ALL(NULL)" matches nothing
 		rows, err := tx.Query(ctx, `SELECT "id" FROM "AuditLog"`)
 		if err != nil {
 			t.Fatal(err)
