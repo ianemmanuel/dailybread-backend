@@ -93,16 +93,19 @@ func TestAssertCanManageTarget(t *testing.T) {
 		{idG, tTarget("super_admin", sc(gGLOBAL), ""), "SUPER_ADMIN_PROTECTED"},
 		{idKE, tTarget("merchant_ops", sc(gKE), ""), "NO_ERROR"},
 		{idKE, tTarget("merchant_ops", sc(gNBO), ""), "NO_ERROR"},
-		{idKE, tTarget("merchant_ops", sc(gUG), ""), "SCOPE_FORBIDDEN"},
-		{idKE, tTarget("finance", sc(gGLOBAL), ""), "SCOPE_FORBIDDEN"},
+		{idKE, tTarget("merchant_ops", sc(gUG), ""), "USER_NOT_FOUND"},
+		{idKE, tTarget("finance", sc(gGLOBAL), ""), "USER_NOT_FOUND"},
 		{idKE, tTarget("identity_admin", sc(gKE), ""), "NO_ERROR"},
 		{idG, tTarget("identity_admin", sc(gGLOBAL), ""), "NO_ERROR"},
 		{idG, tTarget("identity_admin", sc(gKE), ""), "NO_ERROR"},
-		{idKE, tTarget("identity_admin", sc(gGLOBAL), ""), "SCOPE_FORBIDDEN"},
-		{idKE, tTarget("identity_admin", sc(gUG), ""), "SCOPE_FORBIDDEN"},
+		{idKE, tTarget("identity_admin", sc(gGLOBAL), ""), "USER_NOT_FOUND"},
+		{idKE, tTarget("identity_admin", sc(gUG), ""), "USER_NOT_FOUND"},
 		{tActor("merchant_ops", sc(gNBO), nil, "", nil), tTarget("merchant_ops", sc(gNBO), ""), "PROVISIONER_SCOPE_REQUIRED"},
 		{idG, tTarget("merchant_ops", nil, ""), "NO_ERROR"},
-		{idKE, tTarget("merchant_ops", nil, ""), "SCOPE_FORBIDDEN"},
+		{idKE, tTarget("merchant_ops", nil, ""), "USER_NOT_FOUND"},
+		// Out of scope is decided before the target's role is described
+		// (§8 #18): a COUNTRY admin cannot learn that a super admin exists.
+		{idKE, tTarget("super_admin", sc(gGLOBAL), ""), "USER_NOT_FOUND"},
 	}
 	for i, c := range cases {
 		if got := code(assertCanManageTarget(c.a, c.t)); got != c.want {
@@ -149,9 +152,9 @@ func TestOrdinaryDelegation(t *testing.T) {
 		{d(voLead, tTarget("merchant_ops", sc(gNBO), ""), keys(kManage), nil, keys("merchants:outlets:read")), "PERMISSIONS_OUT_OF_POOL"},
 		{d(tActor("merchant_ops", sc(gKE), read, "", voPool), tTarget("merchant_ops", sc(gNBO), ""), read, nil, nil), "FORBIDDEN"},
 		{d(tActor("identity_admin", sc(gGLOBAL), keys(kManage, "merchants:outlets:read"), "", nil), tTarget("merchant_ops", sc(gKE), ""), read, nil, nil), "ROLE_NOT_MANAGEABLE"},
-		{d(voLead, tTarget("merchant_ops", sc(gGLOBAL), ""), read, nil, nil), "SCOPE_FORBIDDEN"},
-		{d(voLead, tTarget("merchant_ops", sc(gUG), ""), read, nil, nil), "SCOPE_FORBIDDEN"},
-		{d(voLead, tTarget("merchant_ops", sc(gKLA), ""), read, nil, nil), "SCOPE_FORBIDDEN"},
+		{d(voLead, tTarget("merchant_ops", sc(gGLOBAL), ""), read, nil, nil), "USER_NOT_FOUND"},
+		{d(voLead, tTarget("merchant_ops", sc(gUG), ""), read, nil, nil), "USER_NOT_FOUND"},
+		{d(voLead, tTarget("merchant_ops", sc(gKLA), ""), read, nil, nil), "USER_NOT_FOUND"},
 		{d(voLead, tTarget("merchant_ops", sc(gNBO), "actor"), read, nil, nil), "SELF_ACTION_FORBIDDEN"},
 		{d(tActor("super_admin", sc(gGLOBAL), keys(kManage, "merchants:outlets:read"), "", append(slices.Clone(voPool), "anything:else:here")), tTarget("merchant_ops", sc(gGLOBAL), ""), read, nil, nil), "NO_ERROR"},
 		{d(tActor("super_admin", sc(gGLOBAL), keys(kManage, "merchants:outlets:read"), "", append(slices.Clone(voPool), "anything:else:here")), tTarget("merchant_ops", sc(gGLOBAL), ""), keys("merchants:accounts:ban"), nil, nil), "PERMISSION_NOT_HELD"},
@@ -185,11 +188,12 @@ func TestRecovery(t *testing.T) {
 		{r(idKE, tTarget("merchant_ops", sc(gKE), ""), read, keys("merchants:accounts:ban"), nil), "NO_ERROR"},
 		{r(idKE, tTarget("merchant_ops", sc(gKE), ""), keys(kManage), nil, nil), "NO_ERROR"},
 		{r(idKE, tTarget("merchant_ops", sc(gKE), ""), keys("customers:accounts:suspend"), nil, nil), "PERMISSIONS_OUT_OF_POOL"},
-		{r(idKE, tTarget("merchant_ops", sc(gUG), ""), read, nil, nil), "SCOPE_FORBIDDEN"},
-		{r(idKE, tTarget("merchant_ops", sc(gKLA), ""), read, nil, nil), "SCOPE_FORBIDDEN"},
-		{r(idKE, tTarget("merchant_ops", sc(gGLOBAL), ""), read, nil, nil), "SCOPE_FORBIDDEN"},
+		{r(idKE, tTarget("merchant_ops", sc(gUG), ""), read, nil, nil), "USER_NOT_FOUND"},
+		{r(idKE, tTarget("merchant_ops", sc(gKLA), ""), read, nil, nil), "USER_NOT_FOUND"},
+		{r(idKE, tTarget("merchant_ops", sc(gGLOBAL), ""), read, nil, nil), "USER_NOT_FOUND"},
 		{r(idKE, tTarget("identity_admin", sc(gKE), "actor"), nil, nil, idPool), "SELF_ACTION_FORBIDDEN"},
 		{r(idG, tTarget("super_admin", sc(gGLOBAL), ""), nil, nil, withRecover), "SUPER_ADMIN_PROTECTED"},
+		{r(idKE, tTarget("super_admin", sc(gGLOBAL), ""), nil, nil, withRecover), "USER_NOT_FOUND"}, // §8 #18
 		{r(idG, tTarget("identity_admin", sc(gKE), ""), keys(kRecover), nil, idPool), "RECOVERY_ROLE_PROTECTED"},
 		{r(idG, tTarget("merchant_ops", sc(gKE), ""), nil, nil, withRecover), "RECOVERY_ROLE_PROTECTED"},
 		{r(tActor("identity_admin", sc(gKE), keys(kManage), "", idPool), tTarget("merchant_ops", sc(gKE), ""), read, nil, nil), "FORBIDDEN"},
@@ -234,7 +238,7 @@ func TestAssignmentOptionsAgreeWithTheWrite(t *testing.T) {
 		}
 	}
 	o := assignmentOptions(actors[0], tTarget("merchant_ops", sc(gUG), ""), pool, ModeDelegation)
-	if o.Allowed || deref(o.Code) != "SCOPE_FORBIDDEN" || len(o.Movable) != 0 {
+	if o.Allowed || deref(o.Code) != "USER_NOT_FOUND" || len(o.Movable) != 0 {
 		t.Errorf("refusal not named: %+v", o)
 	}
 	o = assignmentOptions(actors[3], tTarget("merchant_ops", sc(gKE), ""), pool, ModeRecovery)

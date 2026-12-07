@@ -20,8 +20,7 @@ import (
 // COUNTRY admins of that country, as in Express.
 
 var (
-	errAdminNotFound   = httpx.NewError(http.StatusNotFound, "NOT_FOUND", "Admin not found")
-	errReviewerOutside = httpx.NewError(http.StatusForbidden, "SCOPE_FORBIDDEN", "This admin is outside your scope")
+	errAdminNotFound = httpx.NewError(http.StatusNotFound, "NOT_FOUND", "Admin not found")
 )
 
 // scopeOf is the request's AdminScopeContext.
@@ -40,7 +39,8 @@ const reviewerScopeSQL = ` IN (SELECT s."adminUserId" FROM "AdminUserScope" s
 	AND s."adminUserId" IS NOT NULL)`
 
 // availabilityFor is applyAvailabilityChange's own lookup (404 "Admin not
-// found"), then the shared change.
+// found"), the status rule W13 applies (§8 #2, recon 05 PR A), then the
+// shared change.
 func (h *Writes) availabilityFor(ctx context.Context, targetID string, in availabilityInput, me string, isSelf bool) (*userRow, error) {
 	target, err := userByID(ctx, h.DB, targetID)
 	if err != nil {
@@ -48,6 +48,9 @@ func (h *Writes) availabilityFor(ctx context.Context, targetID string, in availa
 	}
 	if target == nil {
 		return nil, errAdminNotFound
+	}
+	if err := assertAvailabilityStatus(target); err != nil {
+		return nil, err
 	}
 	return h.applyAvailabilityChange(ctx, target, in, me, isSelf)
 }
@@ -88,8 +91,8 @@ func (h *Writes) ReviewerAvailability(w http.ResponseWriter, r *http.Request) er
 		if err != nil {
 			return err
 		}
-		if !inScope {
-			return errReviewerOutside
+		if !inScope { // identical to a missing admin (§8 #2, recon 05 PR A; Express: 403)
+			return errAdminNotFound
 		}
 	}
 	updated, err := h.availabilityFor(ctx, targetID, in, actorID(r), false)

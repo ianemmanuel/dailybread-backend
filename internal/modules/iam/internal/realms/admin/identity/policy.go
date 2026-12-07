@@ -207,18 +207,23 @@ func assertProvisioningScope(actor, target ResolvedScope) error {
 }
 
 // assertCanManageTarget: provisioning/lifecycle authority over an existing target.
+//
+// A target outside the actor's scope is 404 USER_NOT_FOUND, identical to a
+// missing one, and is decided before anything that describes the target
+// (SUPER_ADMIN_PROTECTED), so a refusal never reveals that an account exists
+// (8F plan §8 #18; Express answered 403 SCOPE_FORBIDDEN after the role check).
 func assertCanManageTarget(a Actor, t Target) error {
 	if a.ID == t.ID {
 		return forbid("You cannot manage your own administrator account", "SELF_ACTION_FORBIDDEN")
-	}
-	if t.Role == roleSuperAdmin {
-		return forbid("Super admin accounts cannot be managed here", "SUPER_ADMIN_PROTECTED")
 	}
 	if a.Scope == nil || a.Scope.Tier == admin.TierCity {
 		return forbid("City-scoped administrators cannot manage other administrators", "PROVISIONER_SCOPE_REQUIRED")
 	}
 	if !targetInScope(a.Scope, t.Scope) {
-		return forbid("This administrator is outside your scope", "SCOPE_FORBIDDEN")
+		return errUserNotFound
+	}
+	if t.Role == roleSuperAdmin {
+		return forbid("Super admin accounts cannot be managed here", "SUPER_ADMIN_PROTECTED")
 	}
 	return nil
 }
@@ -232,11 +237,16 @@ func assertCanAssignTo(a Actor, t Target, targetPool keySet, mode Mode) error {
 	if a.ID == t.ID {
 		return forbid("You cannot change your own permissions", "SELF_ACTION_FORBIDDEN")
 	}
-	if t.Role == roleSuperAdmin {
-		return forbid("Super admin accounts cannot be managed here", "SUPER_ADMIN_PROTECTED")
-	}
 	if a.Scope == nil || a.Scope.Tier == admin.TierCity {
 		return forbid("City-scoped administrators cannot assign permissions", "GRANTOR_SCOPE_REQUIRED")
+	}
+	// Out of scope is 404, decided before any refusal that describes the
+	// target (its role, its pool), as in assertCanManageTarget (§8 #18).
+	if !targetInScope(a.Scope, t.Scope) {
+		return errUserNotFound
+	}
+	if t.Role == roleSuperAdmin {
+		return forbid("Super admin accounts cannot be managed here", "SUPER_ADMIN_PROTECTED")
 	}
 	if t.Role == "" {
 		return httpx.NewError(http.StatusBadRequest, "NO_ROLE", "User has no role assigned")
@@ -253,14 +263,8 @@ func assertCanAssignTo(a Actor, t Target, targetPool keySet, mode Mode) error {
 			return forbid("Recovery does not apply to this role — its permissions are managed by ordinary delegation", "RECOVERY_ROLE_PROTECTED")
 		}
 	}
-	if t.Scope == nil {
-		if a.Scope.Tier != admin.TierGlobal {
-			return forbid("This administrator is outside your scope", "SCOPE_FORBIDDEN")
-		}
+	if t.Scope == nil { // a GLOBAL actor (above)
 		return httpx.NewError(http.StatusBadRequest, "TARGET_SCOPE_INVALID", "This administrator has no valid scope — fix their scope before assigning permissions")
-	}
-	if !scopeContains(*a.Scope, *t.Scope) {
-		return forbid("This administrator is outside your scope", "SCOPE_FORBIDDEN")
 	}
 	return assertAssignableRoleAndScope(t.Role, *t.Scope)
 }

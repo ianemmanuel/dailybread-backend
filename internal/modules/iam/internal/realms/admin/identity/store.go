@@ -33,10 +33,13 @@ const userColumns = `"AdminUser"."id", "AdminUser"."externalAuthId", "AdminUser"
  "AdminUser"."updatedAt", "AdminUser"."reviewAvailability"::text, "AdminUser"."unavailableFrom",
  "AdminUser"."unavailableUntil", "AdminUser"."unavailableReason"`
 
-// userRow is an AdminUser row as Prisma serialises it (schema field order).
+// userRow is an AdminUser row as Prisma serialises it (schema field order),
+// minus externalAuthId.
 type userRow struct {
-	ID                  string      `json:"id"`
-	ExternalAuthID      *string     `json:"externalAuthId"`
+	ID string `json:"id"`
+	// ExternalAuthID (the Clerk user id) is never served: no client reads it,
+	// and it is an identifier of another system (8F plan §8 #12, recon 05 PR A).
+	ExternalAuthID      *string     `json:"-"`
 	RoleID              *string     `json:"roleId"`
 	Email               string      `json:"email"`
 	FirstName           string      `json:"firstName"`
