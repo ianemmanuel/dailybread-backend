@@ -252,6 +252,9 @@ func (h *Writes) UpdateRole(w http.ResponseWriter, r *http.Request) error {
 		if err := assertCanManageTarget(actor, subj); err != nil {
 			return err
 		}
+		if target.u.Status == statusDeactivated { // as assignment and profile (§8 #8, recon 05 PR A)
+			return errDeactivatedEdit
+		}
 		newRole, err := roleByID(ctx, tx, roleS)
 		if err != nil {
 			return err
@@ -345,6 +348,15 @@ func (h *Writes) UpdateScopes(w http.ResponseWriter, r *http.Request) error {
 		if err := assertCanManageTarget(actor, subj); err != nil {
 			return err
 		}
+		if target.u.Status == statusDeactivated {
+			return errDeactivatedEdit
+		}
+		// A scope is only valid for a role (ROLE_SCOPE_RULES); a role-less
+		// account gets both at once through assignment (§8 #9, recon 05 PR A;
+		// Express accepted any scope here).
+		if target.g.role(target.u) == nil {
+			return errScopeWithoutRole
+		}
 		scope, err := resolveRequestedScope(ctx, tx, scopes, hasScopes)
 		if err != nil {
 			return err
@@ -352,10 +364,8 @@ func (h *Writes) UpdateScopes(w http.ResponseWriter, r *http.Request) error {
 		if err := assertProvisioningScope(actorScope, scope); err != nil {
 			return err
 		}
-		if target.g.role(target.u) != nil { // a role-less target accepts any scope (8F plan §8 #9)
-			if err := assertAssignableRoleAndScope(target.roleName(), scope); err != nil {
-				return err
-			}
+		if err := assertAssignableRoleAndScope(target.roleName(), scope); err != nil {
+			return err
 		}
 		if subj.Scope != nil && sameScope(*subj.Scope, scope) {
 			return badRequest("NO_CHANGE", "The administrator already has this scope")
@@ -741,14 +751,23 @@ func (h *Writes) SetAvailability(w http.ResponseWriter, r *http.Request) error {
 	if err := assertCanManageTarget(actor, target.target()); err != nil {
 		return err
 	}
-	if s := target.u.Status; s == statusPending || s == statusInvited || s == statusDeactivated {
-		return badRequest("INVALID_STATUS", "Cannot change availability for a user with status: "+s)
+	if err := assertAvailabilityStatus(target.u); err != nil {
+		return err
 	}
 	updated, err := h.applyAvailabilityChange(ctx, target.u, in, me, false)
 	if err != nil {
 		return err
 	}
 	return httpx.Success(w, http.StatusOK, "Availability updated", updated)
+}
+
+// assertAvailabilityStatus: only an activated, not deactivated account has
+// an availability (W13; the reviewer routes too since recon 05 PR A, §8 #2).
+func assertAvailabilityStatus(u *userRow) error {
+	if s := u.Status; s == statusPending || s == statusInvited || s == statusDeactivated {
+		return badRequest("INVALID_STATUS", "Cannot change availability for a user with status: "+s)
+	}
+	return nil
 }
 
 // applyAvailabilityChange is shared with the reviewer routes (A1/A2, 8F-2d):
@@ -775,6 +794,11 @@ func (h *Writes) applyAvailabilityChange(ctx context.Context, target *userRow, i
 			}
 			v := d.in.t
 			*d.out = &v
+		}
+		// A window may not end before it starts (§8 #30, recon 05 PR A;
+		// Express stored it).
+		if until != nil && until.Before(*from) {
+			return nil, errAvailabilityWindow
 		}
 		var err error
 		if reason, err = optionalText(in.reason, in.reasonProvided); err != nil {

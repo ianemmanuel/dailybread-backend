@@ -23,17 +23,19 @@ import (
 // nothing on the request is authority.
 
 var (
-	errActorNotActive    = httpx.NewError(http.StatusForbidden, "ACTOR_NOT_ACTIVE", "Your administrator account is not active")
-	errRoleNotFound      = httpx.NewError(http.StatusNotFound, "ROLE_NOT_FOUND", "Role not found")
-	errConcurrentChange  = httpx.NewError(http.StatusConflict, "CONCURRENT_MODIFICATION", "An administrator involved in this change was changed by someone else just now — reload and try again")
-	errAccountChanged    = httpx.NewError(http.StatusConflict, "ACCOUNT_CHANGED", "This account was changed by someone else after you opened it — reload to see the latest")
-	errExpectedVersion   = httpx.NewError(http.StatusBadRequest, "INVALID_EXPECTED_VERSION", "expectedUpdatedAt must be an ISO timestamp")
-	errDeactivatedEdit   = httpx.NewError(http.StatusBadRequest, "INVALID_STATUS", "A deactivated account cannot be edited — reactivate it first")
-	errPrismaValidation  = httpx.NewError(http.StatusBadRequest, "VALIDATION_ERROR", "Invalid data provided.") // PrismaClientValidationError
-	errPermissionKeys    = httpx.NewError(http.StatusBadRequest, "INVALID_PERMISSION_KEYS", "permissionKeys must be an array of permission keys")
-	errDuplicateKeys     = httpx.NewError(http.StatusBadRequest, "DUPLICATE_PERMISSION_KEYS", "permissionKeys contains duplicates")
-	permissionKeyShape   = regexp.MustCompile(`^[a-z_]+:[a-z_]+:[a-z_]+$`)
-	maxPermissionKeysLen = 500
+	errActorNotActive     = httpx.NewError(http.StatusForbidden, "ACTOR_NOT_ACTIVE", "Your administrator account is not active")
+	errRoleNotFound       = httpx.NewError(http.StatusNotFound, "ROLE_NOT_FOUND", "Role not found")
+	errConcurrentChange   = httpx.NewError(http.StatusConflict, "CONCURRENT_MODIFICATION", "An administrator involved in this change was changed by someone else just now — reload and try again")
+	errAccountChanged     = httpx.NewError(http.StatusConflict, "ACCOUNT_CHANGED", "This account was changed by someone else after you opened it — reload to see the latest")
+	errExpectedVersion    = httpx.NewError(http.StatusBadRequest, "INVALID_EXPECTED_VERSION", "expectedUpdatedAt must be an ISO timestamp")
+	errDeactivatedEdit    = httpx.NewError(http.StatusBadRequest, "INVALID_STATUS", "A deactivated account cannot be edited — reactivate it first")
+	errScopeWithoutRole   = httpx.NewError(http.StatusBadRequest, "NO_ROLE", "User has no role assigned — set the role and scope together through the assignment")
+	errAvailabilityWindow = httpx.NewError(http.StatusBadRequest, "INVALID_DATE_RANGE", "unavailableUntil cannot be before unavailableFrom")
+	errPrismaValidation   = httpx.NewError(http.StatusBadRequest, "VALIDATION_ERROR", "Invalid data provided.") // PrismaClientValidationError
+	errPermissionKeys     = httpx.NewError(http.StatusBadRequest, "INVALID_PERMISSION_KEYS", "permissionKeys must be an array of permission keys")
+	errDuplicateKeys      = httpx.NewError(http.StatusBadRequest, "DUPLICATE_PERMISSION_KEYS", "permissionKeys contains duplicates")
+	permissionKeyShape    = regexp.MustCompile(`^[a-z_]+:[a-z_]+:[a-z_]+$`)
+	maxPermissionKeysLen  = 500
 )
 
 func isNoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }

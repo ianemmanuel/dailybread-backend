@@ -21,6 +21,7 @@ import (
 var (
 	errExpectedGrants   = badRequest("INVALID_EXPECTED_GRANTS", "expectedGrants must be an array of permission keys")
 	errDeactivatedGrant = badRequest("INVALID_STATUS", "Cannot grant permissions to a deactivated administrator")
+	errSuspendedGrant   = badRequest("INVALID_STATUS", "Cannot change the permissions of a suspended administrator — reinstate them first")
 	errSetupCompleted   = httpx.NewError(http.StatusConflict, "PERMISSION_SETUP_COMPLETED",
 		"Someone else has already set up this administrator's permissions — reload to see them")
 	errPermissionsChanged = httpx.NewError(http.StatusConflict, "PERMISSIONS_CHANGED",
@@ -81,8 +82,13 @@ func (h *Writes) UpdatePermissions(mode Mode) httpx.HandlerFunc {
 				return err
 			}
 			// After the policy check, so the code depends on the order (§8 #7).
-			if target.u.Status == statusDeactivated {
+			// A suspended account's grants are frozen until it is reinstated
+			// (§8 #7, recon 05 PR A; Express accepted the edit).
+			switch target.u.Status {
+			case statusDeactivated:
 				return errDeactivatedGrant
+			case statusSuspended:
+				return errSuspendedGrant
 			}
 			if expected != nil {
 				if err := assertGrantsUnchanged(ctx, tx, targetID, expected, current); err != nil {

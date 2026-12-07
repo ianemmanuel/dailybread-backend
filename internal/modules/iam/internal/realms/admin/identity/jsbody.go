@@ -3,8 +3,6 @@ package identity
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"math"
 	"mime"
@@ -33,13 +31,17 @@ type jsBody struct {
 	fields  map[string]any // nil for a JSON array (destructuring finds nothing)
 }
 
-// errBodyUndefined is what Express answers when a handler destructures an
-// absent req.body (a TypeError → 500, 8F plan §8 #3).
-var errBodyUndefined = errors.New("req.body is undefined (Express answers a TypeError as 500)")
+// Body refusals. Express answered each of these with a 500 (a TypeError on an
+// absent req.body, or its parser's error); Go answers a client error
+// (8F plan §8 #3, fixed by recon 05 PR A).
+var (
+	errBodyUndefined = httpx.NewError(http.StatusBadRequest, "MISSING_BODY", "A JSON request body is required.")
+	errBodyMalformed = httpx.NewError(http.StatusBadRequest, "INVALID_JSON", "Malformed JSON body.")
+	errBodyTooLarge  = httpx.NewError(http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body is too large.")
+)
 
 // readBody parses r's body as express.json({limit: "1mb"}) would. A body
-// Express would refuse in its parser (malformed JSON, a top-level scalar) is a
-// 500 there too (the error handler maps the parser's error to 500).
+// Express's parser refuses (malformed JSON, a top-level scalar) is a 400.
 func readBody(r *http.Request) (jsBody, error) {
 	mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	hasBody := r.ContentLength > 0 || r.Header.Get("Content-Length") != "" || len(r.TransferEncoding) > 0
@@ -51,7 +53,7 @@ func readBody(r *http.Request) (jsBody, error) {
 		return jsBody{}, err
 	}
 	if len(raw) > 1<<20 {
-		return jsBody{}, errors.New("request entity too large")
+		return jsBody{}, errBodyTooLarge
 	}
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return jsBody{present: true, fields: map[string]any{}}, nil
@@ -59,7 +61,7 @@ func readBody(r *http.Request) (jsBody, error) {
 	var v any
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	if err := dec.Decode(&v); err != nil {
-		return jsBody{}, fmt.Errorf("malformed JSON body: %w", err)
+		return jsBody{}, errBodyMalformed
 	}
 	switch x := v.(type) {
 	case map[string]any:
@@ -67,7 +69,7 @@ func readBody(r *http.Request) (jsBody, error) {
 	case []any:
 		return jsBody{present: true}, nil
 	}
-	return jsBody{}, errors.New("JSON body is not an object or array (body-parser strict mode)")
+	return jsBody{}, errBodyMalformed // a top-level scalar (body-parser strict mode)
 }
 
 // get is body.key: (value, true), or (nil, false) for undefined. A JSON null
