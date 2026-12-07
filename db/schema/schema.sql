@@ -2175,3 +2175,29 @@ CREATE TABLE "ClerkWebhookEvent" (
 CREATE INDEX "ClerkWebhookEvent_realm_receivedAt_idx" ON "ClerkWebhookEvent" ("realm", "receivedAt");
 -- Create index "ClerkWebhookEvent_clerkUserId_type_idx" to table: "ClerkWebhookEvent"
 CREATE INDEX "ClerkWebhookEvent_clerkUserId_type_idx" ON "ClerkWebhookEvent" ("clerkUserId", "type");
+
+-- Transactional outbox (recon 05 PR B): a side effect on another system (a
+-- Clerk ban, delete or invitation revoke) is recorded in the transaction of
+-- the change that needs it, then delivered by platform/outbox: at once after
+-- the commit, and retried with backoff until it succeeds or is dead-lettered.
+-- Status is derived: pending = neither processedAt nor failedAt. Generic: a
+-- module registers a handler per topic. Written only by the Go backend.
+-- Create "OutboxMessage" table
+CREATE TABLE "OutboxMessage" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "topic" text NOT NULL,
+  "key" text NULL,
+  "payload" jsonb NOT NULL,
+  "attempts" integer NOT NULL DEFAULT 0,
+  "lastError" text NULL,
+  "nextAttemptAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "processedAt" timestamp(3) NULL,
+  "failedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id")
+);
+-- Create index "OutboxMessage_nextAttemptAt_idx" to table: "OutboxMessage"
+CREATE INDEX "OutboxMessage_nextAttemptAt_idx" ON "OutboxMessage" ("nextAttemptAt");
+-- Create index "OutboxMessage_topic_key_idx" to table: "OutboxMessage"
+CREATE INDEX "OutboxMessage_topic_key_idx" ON "OutboxMessage" ("topic", "key");

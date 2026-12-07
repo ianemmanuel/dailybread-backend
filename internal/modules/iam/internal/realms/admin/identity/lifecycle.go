@@ -18,14 +18,18 @@ import (
 // admin.user.service.ts sendAdminInvitation, suspendAdminUser,
 // reinstateAdminUser, reactivateAdminUser and deactivateAdminUser in their
 // order, including what §8 #6, #10 and #11 record:
-//   - the Clerk call comes BEFORE the conditional status transition (invite,
-//     suspend, reinstate), so a 409 STATUS_CHANGED leaves Clerk ahead of the
-//     database, as there;
+//   - invite's Clerk call comes BEFORE the conditional status transition, so
+//     a 409 STATUS_CHANGED leaves Clerk ahead of the database, as there;
+//   - since recon 05 PR B, suspend and deactivate commit the database change
+//     first (effective on the admin's next request) and send the Clerk side
+//     through the outbox (revocation.go): a Clerk outage no longer blocks a
+//     suspension, and a failed delete is retried instead of dropped;
+//     deactivate also revokes the address's pending invitations. Reinstate
+//     unbans inside its own transaction, so a failed unban changes nothing;
 //   - authorization for invite, suspend, reinstate and deactivate reads the
 //     actor and target outside any transaction, with no actor lock; only
 //     reactivate runs in one transaction with lockVersions;
-//   - deactivate's Clerk delete is best-effort; pending invitations are never
-//     revoked by deactivate or reactivate;
+//   - reactivate never revokes invitations;
 //   - Express writes their audit rows fire-and-forget after the change; Go
 //     writes each in the change's own transaction (auditTx), so a failed
 //     audit fails the write. The stored rows are the same.
@@ -180,28 +184,30 @@ func (h *Writes) Suspend(w http.ResponseWriter, r *http.Request) error {
 	case statusPending, statusInvited:
 		return badRequest("INVALID_STATUS", "Cannot suspend a user who has not activated their account")
 	}
-	if u.ExternalAuthID != nil && *u.ExternalAuthID != "" {
-		if err := h.Clerk.BanUser(ctx, *u.ExternalAuthID); err != nil {
-			return httpx.NewError(http.StatusBadGateway, "CLERK_ERROR", "Clerk ban failed: "+clerkapi.SDKMessage(err))
-		}
-	}
 	s, err := stringReason(reason)
 	if err != nil {
 		return err
 	}
 	// Grants are kept and frozen: not active = no effective permissions.
+	// The ban follows the commit through the outbox (revocation.go).
+	var ids []string
 	err = h.inTx(ctx, func(tx pgx.Tx) error {
 		if err := transitionStatus(ctx, tx, u.ID, []string{statusActive},
 			`"status" = 'suspended', "isActive" = false, "deactivationReason" = $4`, s); err != nil {
 			return err
 		}
-		return h.auditTx(ctx, tx, me, "admin_user.suspended", u.ID,
+		if err := h.auditTx(ctx, tx, me, "admin_user.suspended", u.ID,
 			map[string]any{"before": map[string]any{"status": u.Status}, "after": map[string]any{"status": "suspended"}},
-			map[string]any{"reason": s})
+			map[string]any{"reason": s}); err != nil {
+			return err
+		}
+		ids, err = revocation{adminUserID: u.ID, clerkUserID: deref(u.ExternalAuthID), ban: true}.enqueue(ctx, tx)
+		return err
 	})
 	if err != nil {
 		return err
 	}
+	dispatchRevocation(ctx, h.Outbox, h.DB, &me, u.ID, ids)
 	return httpx.Success(w, http.StatusOK, "User suspended", map[string]bool{"success": true})
 }
 
@@ -216,18 +222,25 @@ func (h *Writes) Reinstate(w http.ResponseWriter, r *http.Request) error {
 	if u.Status != statusSuspended {
 		return badRequest("INVALID_STATUS", "Only suspended users can be reinstated")
 	}
-	if u.ExternalAuthID != nil && *u.ExternalAuthID != "" {
-		if err := h.Clerk.UnbanUser(ctx, *u.ExternalAuthID); err != nil {
-			return httpx.NewError(http.StatusBadGateway, "CLERK_ERROR", "Clerk unban failed: "+clerkapi.SDKMessage(err))
-		}
-	}
+	// The transition takes the row lock, the outbox's ban handler waits on
+	// it, and the unban runs before the commit: a ban still pending finds the
+	// admin active and does nothing; one in flight finishes before the unban.
+	// A failed unban rolls everything back (fail closed, as before).
 	err = h.inTx(ctx, func(tx pgx.Tx) error {
 		if err := transitionStatus(ctx, tx, u.ID, []string{statusSuspended},
 			`"status" = 'active', "isActive" = true, "deactivationReason" = NULL`); err != nil {
 			return err
 		}
-		return h.auditTx(ctx, tx, me, "admin_user.reinstated", u.ID,
-			map[string]any{"before": map[string]any{"status": "suspended"}, "after": map[string]any{"status": "active"}}, nil)
+		if err := h.auditTx(ctx, tx, me, "admin_user.reinstated", u.ID,
+			map[string]any{"before": map[string]any{"status": "suspended"}, "after": map[string]any{"status": "active"}}, nil); err != nil {
+			return err
+		}
+		if u.ExternalAuthID != nil && *u.ExternalAuthID != "" {
+			if err := h.Clerk.UnbanUser(ctx, *u.ExternalAuthID); err != nil && !clerkapi.IsNotFound(err) {
+				return httpx.NewError(http.StatusBadGateway, "CLERK_ERROR", "Clerk unban failed: "+clerkapi.SDKMessage(err))
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return err
@@ -303,12 +316,8 @@ func (h *Writes) Deactivate(w http.ResponseWriter, r *http.Request) error {
 	if u.Status == statusDeactivated {
 		return badRequest("ALREADY_DEACTIVATED", "Already deactivated")
 	}
-	if u.ExternalAuthID != nil && *u.ExternalAuthID != "" {
-		if err := h.Clerk.DeleteUser(ctx, *u.ExternalAuthID); err != nil {
-			slog.Default().Error("Clerk deletion failed — continuing with DB deactivation", slog.String("adminUserId", u.ID), slog.Any("err", err))
-		}
-	}
 	cleared := target.grantKeys()
+	var ids []string
 	err = h.inTx(ctx, func(tx pgx.Tx) error {
 		s, err := stringReason(reason)
 		if err != nil {
@@ -325,15 +334,23 @@ func (h *Writes) Deactivate(w http.ResponseWriter, r *http.Request) error {
 		if err := cancelSetup(ctx, tx, u.ID, me); err != nil {
 			return err
 		}
-		return h.auditTx(ctx, tx, me, "admin_user.deactivated", u.ID,
+		if err := h.auditTx(ctx, tx, me, "admin_user.deactivated", u.ID,
 			map[string]any{
 				"before": map[string]any{"status": u.Status, "externalAuthId": u.ExternalAuthID, "permissions": cleared},
 				"after":  map[string]any{"status": "deactivated", "externalAuthId": nil, "permissions": []string{}},
 			},
-			map[string]any{"reason": s, "permissionsCleared": len(cleared)})
+			map[string]any{"reason": s, "permissionsCleared": len(cleared)}); err != nil {
+			return err
+		}
+		// The Clerk user is deleted and the address's pending invitations
+		// revoked after the commit, retried until done (§8 #11).
+		ids, err = revocation{adminUserID: u.ID, clerkUserID: deref(u.ExternalAuthID), email: u.Email,
+			del: true, invitations: true}.enqueue(ctx, tx)
+		return err
 	})
 	if err != nil {
 		return err
 	}
+	dispatchRevocation(ctx, h.Outbox, h.DB, &me, u.ID, ids)
 	return httpx.Success(w, http.StatusOK, "User deactivated", map[string]bool{"success": true})
 }

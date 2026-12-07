@@ -14,6 +14,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/admin"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
 )
 
 // Writes serves the 8F-2 identity writes (8F plan §1.1). 8F-2a: provisioning
@@ -30,6 +31,10 @@ type Writes struct {
 	Clerk *clerkapi.Client
 	// InviteURL is CLERK_ADMIN_INVITE_REDIRECT_URL ("" = not configured).
 	InviteURL string
+	// Outbox delivers the Clerk side of suspend, deactivate and the
+	// emergency lock (revocation.go). nil: enqueued only, the worker of a
+	// running server delivers them (tests).
+	Outbox *outbox.Outbox
 	// audit replaces auditInTx in tests (nil = auditInTx).
 	audit func(ctx context.Context, db store.DB, actorID, action, entityID string, changes, metadata any) error
 }

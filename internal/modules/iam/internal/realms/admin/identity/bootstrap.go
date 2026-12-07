@@ -10,6 +10,7 @@ import (
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/clerkapi"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/store"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
 )
 
 // SuperAdmins is the super-admin bootstrap (cmd/superadmin), ported from
@@ -30,6 +31,9 @@ type SuperAdmins struct {
 	DB        store.TxDB
 	Clerk     *clerkapi.Client
 	InviteURL string
+	// Outbox delivers the emergency lock's Clerk side (emergency.go); nil
+	// builds one over DB with the admin realm's handlers.
+	Outbox *outbox.Outbox
 }
 
 // Bootstrap errors the command reports (each exits 1).

@@ -41,6 +41,10 @@ var emailRe = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 
 type flags struct {
 	email, name, first, middle, last *string
+	// Break-glass (recon 05 PR B): lock or unlock any admin, super admins
+	// included; reason is audited; yes skips the confirmation.
+	lock, unlock, reason *string
+	yes                  *bool
 }
 
 func main() {
@@ -51,6 +55,10 @@ func main() {
 		first:  fs.String("first", "", "first name"),
 		middle: fs.String("middle", "", "middle name"),
 		last:   fs.String("last", "", "last name"),
+		lock:   fs.String("lock", "", "EMERGENCY: suspend the admin with this email (any role), ban it in Clerk, revoke its invitations"),
+		unlock: fs.String("unlock", "", "reverse -lock for the admin with this email"),
+		reason: fs.String("reason", "", "why (required with -lock and -unlock; audited)"),
+		yes:    fs.Bool("yes", false, "do not ask for confirmation (-lock / -unlock)"),
 	}
 	_ = fs.Parse(os.Args[1:])
 	set := map[string]bool{}
@@ -83,6 +91,10 @@ func run(ctx context.Context, f flags, set map[string]bool, in *prompter) int {
 	fmt.Println()
 
 	// Email: the flag (checked) or a prompt; then the app's normalisation (#25).
+	if set["lock"] || set["unlock"] {
+		return emergency(ctx, f, set, in)
+	}
+
 	raw := *f.email
 	if set["email"] && !emailRe.MatchString(raw) {
 		fmt.Fprintf(os.Stderr, "\n❌ Invalid email: %s\n\n", raw)
@@ -320,4 +332,70 @@ func nonEmpty(xs ...string) []string {
 		}
 	}
 	return out
+}
+
+// emergency is -lock / -unlock (identity/emergency.go).
+func emergency(ctx context.Context, f flags, set map[string]bool, in *prompter) int {
+	if set["lock"] && set["unlock"] {
+		fmt.Fprintln(os.Stderr, "\n❌ -lock and -unlock are exclusive")
+		return 1
+	}
+	lock := set["lock"]
+	raw, verb := *f.unlock, "Unlock"
+	if lock {
+		raw, verb = *f.lock, "LOCK"
+	}
+	if !emailRe.MatchString(strings.TrimSpace(raw)) {
+		fmt.Fprintf(os.Stderr, "\n❌ Invalid email: %s\n\n", raw)
+		return 1
+	}
+	reason := strings.TrimSpace(*f.reason)
+	if reason == "" {
+		fmt.Fprintln(os.Stderr, "\n❌ -reason is required: it is written to the audit log")
+		return 1
+	}
+	email := iam.NormalizeAdminEmail(raw)
+	if !*f.yes && !in.confirm(fmt.Sprintf("%s the administrator %s?", verb, email), false) {
+		fmt.Println("\nAborted — nothing was changed.")
+		return 0
+	}
+	pool, err := database.Open(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "❌ database:", err)
+		return 1
+	}
+	defer pool.Close()
+	sa := iam.NewSuperAdmins(pool, os.Getenv("CLERK_API_URL"), os.Getenv("CLERK_ADMIN_SECRET_KEY"), "",
+		&http.Client{Timeout: 30 * time.Second})
+	var res *iam.AdminLockResult
+	if lock {
+		res, err = sa.Lock(ctx, email, reason)
+	} else {
+		res, err = sa.Unlock(ctx, email, reason)
+	}
+	switch {
+	case errors.Is(err, iam.ErrNoSuchAdmin), errors.Is(err, iam.ErrLockDeactivated), errors.Is(err, iam.ErrUnlockNotSuspended):
+		fmt.Fprintf(os.Stderr, "\n❌ %s: %v\n\n", email, err)
+		return 1
+	case err != nil:
+		fmt.Fprintln(os.Stderr, "❌", err, "— nothing was changed.")
+		return 1
+	}
+	fmt.Printf("\n  ✓ %s: %s → %s  (id: %s)\n  ✓ audit entry written\n", email, res.PreviousStatus, res.Status, res.AdminUserID)
+	switch {
+	case lock:
+		fmt.Println("  ✓ effective on the admin's next request")
+		if len(res.Pending) == 0 {
+			fmt.Println("  ✓ Clerk: banned (if linked), pending invitations revoked")
+		}
+		for _, p := range res.Pending {
+			fmt.Printf("  ⚠ Clerk call failed (%s); the server's outbox worker retries it (OutboxMessage %s)\n", p.Error, p.OutboxID)
+		}
+	case res.Status == "pending":
+		fmt.Println("  ✓ never signed in: back to pending; re-invite it (task superadmin -- -email …, or the ERP)")
+	default:
+		fmt.Println("  ✓ Clerk: unbanned")
+	}
+	fmt.Println()
+	return 0
 }

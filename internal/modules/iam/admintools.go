@@ -30,6 +30,8 @@ type (
 	SuperAdminClerkFailure = identity.ClerkFailure
 	// SuperAdminDB is a pool the bootstrap reads, writes and opens transactions on.
 	SuperAdminDB = store.TxDB
+	// AdminLockResult is what an emergency lock or unlock did.
+	AdminLockResult = identity.LockResult
 )
 
 // Errors of the operator tools.
@@ -37,6 +39,9 @@ var (
 	ErrCatalogRemovalsNeedConfirm = catalog.ErrRemovalsNeedConfirm
 	ErrNoSuperAdminRole           = identity.ErrNoSuperAdminRole
 	ErrSuperAdminPoolEmpty        = identity.ErrEmptyPool
+	ErrNoSuchAdmin                = identity.ErrNoSuchAdmin
+	ErrLockDeactivated            = identity.ErrLockDeactivated
+	ErrUnlockNotSuspended         = identity.ErrUnlockNotSuspended
 )
 
 // SyncAdminCatalog makes the database's permission catalog equal the code's.

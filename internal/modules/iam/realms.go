@@ -1,6 +1,8 @@
 package iam
 
 import (
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
+
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/provision"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/store"
@@ -196,4 +198,10 @@ type pgDirectory struct {
 	adminDirectory
 	merchantDirectory
 	customerDirectory
+}
+
+// registerOutboxHandlers registers each realm's outbox topics: the admin
+// realm's Clerk revocations (recon 05 PR B).
+func registerOutboxHandlers(o *outbox.Outbox, adminWrites *identity.Writes) {
+	identity.RegisterRevocation(o, adminWrites.Clerk)
 }

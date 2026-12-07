@@ -1,6 +1,8 @@
 package app
 
 import (
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
+
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
@@ -16,12 +18,16 @@ type modules struct {
 	meals     *meals.Module
 	geography *geography.Module
 	customer  *customer.Module
+	// outbox delivers the modules' side effects on other systems after their
+	// commit (platform/outbox); App.Run runs its worker.
+	outbox *outbox.Outbox
 }
 
 // newModules builds the modules. It touches no database (connections are
 // used lazily), so the route tests can call it with zero Deps.
 func newModules(d Deps) modules {
 	m := modules{
+		outbox:    outbox.New(d.DB, d.Log),
 		merchant:  merchant.New(d.DB),
 		meals:     meals.New(d.DB),
 		geography: geography.New(d.DB),
@@ -39,6 +45,7 @@ func newModules(d Deps) modules {
 		Caseload:               m.merchant,
 		// Off until the 8F-2 cutover (Express writes lastSeenAt until then).
 		AdminLastSeen: d.Config.AdminLastSeen,
+		Outbox:        m.outbox,
 		Log:           d.Log,
 		Sessions: iam.SessionContributors{
 			MerchantNav: m.merchant,

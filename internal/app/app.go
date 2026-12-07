@@ -4,6 +4,8 @@
 package app
 
 import (
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
+
 	"context"
 	"fmt"
 	"log/slog"
@@ -51,6 +53,7 @@ type App struct {
 	deps   Deps
 	health *health.Checker
 	router *httpx.Router
+	outbox *outbox.Outbox
 }
 
 // New connects to the database and mounts every enabled module.
@@ -67,7 +70,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	mods := newModules(deps)
 	router := buildRouter(hc, mods.authenticators(), mods.enabled())
 	log.Info("✓ Routes mounted", slog.Int("routes", len(router.Routes())), slog.Int("modules", len(mods.enabled())))
-	return &App{deps: deps, health: hc, router: router}, nil
+	return &App{deps: deps, health: hc, router: router, outbox: mods.outbox}, nil
 }
 
 // buildRouter mounts health and every module. It touches no database, so the
@@ -114,6 +117,13 @@ func (a *App) Run(ctx context.Context) error {
 		return fmt.Errorf("listen %s: %w", addr, err)
 	}
 	srv := httpx.NewServer(addr, a.router.Handler(), log)
+	// The outbox worker runs until shutdown begins; a delivery in flight
+	// finishes its transaction or rolls back, and stays pending either way.
+	workerCtx, stopWorker := context.WithCancel(ctx)
+	defer stopWorker()
+	workerDone := make(chan struct{})
+	go func() { defer close(workerDone); a.outbox.Run(workerCtx) }()
+	defer func() { stopWorker(); <-workerDone }()
 	a.health.MarkReady()
 	log.Info("✓ Server listening", slog.String("addr", addr), slog.String("env", string(a.deps.Config.Env)))
 
