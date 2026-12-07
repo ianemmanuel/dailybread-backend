@@ -223,3 +223,29 @@ A DailyBread PR, merged the same day:
 4. `PROGRESS.md`: 8F-2 **done** (date), with the §8 results; `CLAUDE.md` (DailyBread) rules that name the deleted files point to the Go backend.
 5. Owner restarts the Express backend on :8000; §8.1's control still carries the Express headers, the moved paths still do not.
 6. Go: `cmd/dualrun` loses its Express side (its job ends with the code); recorded in the Go follow-up, not the same day.
+
+## 11. Outcome (2026-12-07)
+
+**Live since attempt 4** (Go #33 + DailyBread #71); the Express code was removed the same day (DailyBread #72).
+
+| Attempt | Failed at | Cause (always a check, never Go behaviour) | Fix |
+|---|---|---|---|
+| 1 (2026-12-05) | §8 live-check | ngrok forwarded to Express, not the gateway | `task tunnel` / `task tunnel-check` (#25) |
+| 2 | §8 live-check | the CLI re-run check expected the wrong refusal text | #28 |
+| 3 (2026-12-07) | §8 dual-run | the CLI scenario needs Express's `create-super-admin.ts`, which the cutover deletes | the scenario retires with the command (#32) |
+| 4 | — | passed | — |
+
+Each failure was rolled back by §9 and the rollback verified by `session-diff`. Before attempt 3, `livecheck run -rehearse-db` (#29, §4.5) ran every live-check step on a clone and found two more check bugs (W3's empty baseline, A3's field name).
+
+§8 on attempt 4:
+- **live-check:** 25/25, including the real Clerk → ngrok → gateway → Go admin webhook.
+- **dual-run:** 12 scenarios equal, the CLI scenario retired, 0 changes.
+- **catalog dry run:** 0 changes.
+- **session-diff:** 31/31.
+- **counts:** unchanged (2 admins, 98 grants), 0 unprocessed admin inbox rows.
+- **cleanup:** 0 rows and 0 Clerk users.
+- **ERP click-through:** passed, every write served by Go. Details are in `PROGRESS.md` §8. It ran with these limits:
+  - The account was GLOBAL because the dev database has no countries.
+  - A1 and A3 have no ERP screen; live-check covers them.
+
+**Follow-up (§10.6):** `cmd/dualrun` has no Express side left to compare against. Retire it, or keep it as a Go-only regression run.
