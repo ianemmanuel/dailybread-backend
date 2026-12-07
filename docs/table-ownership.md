@@ -20,6 +20,7 @@ cutover.
 | `MerchantUser` | iam (principal; see the exception below) | Express | 8C (read) |
 | `ConsumerAccount` | iam (principal; `fullName`, `phone`, `countryId` are Customer's, see below) | Express | 8C (read) |
 | `ClerkWebhookEvent` | iam (the webhook inbox) | Go only | 8E |
+| `OutboxMessage` | platform/outbox (generic; each module owns its topics; iam: the admin Clerk revocations) | Go only | recon 05 PR B |
 | `AuditLog` | (audit; Express) | Express; **Go appends system entries only** (below) | 8E |
 | `MerchantAccount`, `MerchantApplication`, `MerchantProfile`, `Outlet`, `MerchantPayoutAccount`, `MerchantComplianceCase`, `MerchantAppeal` | merchant | Express | 8C/8D (read) |
 | `MenuItem` | meals | Express | 8D (read) |

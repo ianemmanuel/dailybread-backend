@@ -35,6 +35,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/config"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
 )
 
 // Deps are what IAM is built from.
@@ -60,6 +61,10 @@ type Deps struct {
 	// Express writes the column on every admin request (one writer per
 	// column, ADR-0004 §2).
 	AdminLastSeen bool
+	// Outbox delivers the Clerk side of admin revocations (suspend,
+	// deactivate, the emergency lock) after their commit, with retries; IAM
+	// registers its handlers on it. nil: enqueued only (tests).
+	Outbox *outbox.Outbox
 }
 
 // WebhookRealmHealth is one realm's Clerk webhook health (§2.10), for a later
@@ -107,9 +112,12 @@ func New(realms map[auth.Audience]config.ClerkRealm, d Deps) *Module {
 	m := &Module{
 		realms: map[auth.Audience]*core.Realm{}, sessions: d.Sessions,
 		prov: provision.New(d.DB, writers), hooks: map[auth.Audience]*webhook.Handler{}, db: d.DB,
-		adminWrites: &identity.Writes{DB: d.DB, InviteURL: d.AdminInviteRedirectURL,
+		adminWrites: &identity.Writes{DB: d.DB, InviteURL: d.AdminInviteRedirectURL, Outbox: d.Outbox,
 			Clerk: &clerkapi.Client{BaseURL: d.ClerkAPIURL, SecretKey: realms[auth.Admin].SecretKey, HTTP: d.HTTPClient}},
 		caseload: d.Caseload,
+	}
+	if d.Outbox != nil {
+		registerOutboxHandlers(d.Outbox, m.adminWrites)
 	}
 	for _, def := range webhookRealms() {
 		a := def.audience

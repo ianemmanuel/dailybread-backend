@@ -86,20 +86,51 @@ func (c *Client) CreateInvitation(ctx context.Context, p InvitationParams) (*Inv
 	if err := c.do(ctx, http.MethodPost, "/invitations", "", body, &inv); err != nil {
 		return nil, err
 	}
-	email := strings.ToLower(p.EmailAddress)
+	if _, err := c.revokePending(ctx, p.EmailAddress, inv.ID, false); err != nil {
+		return nil, err
+	}
+	return &inv, nil
+}
+
+// RevokePendingInvitations revokes every pending invitation for email (recon
+// 05 PR B: deactivation and the emergency lock). Unlike CreateInvitation's
+// clean-up, a failed revoke is an error, so the caller's retry repeats it;
+// revoking is idempotent. Returns how many it revoked.
+func (c *Client) RevokePendingInvitations(ctx context.Context, email string) (int, error) {
+	return c.revokePending(ctx, email, "", true)
+}
+
+// revokePending lists the address's pending invitations (one page of 100, as
+// the SDK call) and revokes each but keep. strict: a failed revoke fails.
+func (c *Client) revokePending(ctx context.Context, email, keep string, strict bool) (int, error) {
+	email = strings.ToLower(email)
 	q := "status=pending&query=" + url.QueryEscape(email) + "&limit=100&paginated=true"
 	var list struct {
 		Data []Invitation `json:"data"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/invitations", q, nil, &list); err != nil {
-		return nil, err
+		return 0, err
 	}
+	n := 0
 	for _, other := range list.Data {
-		if other.ID != inv.ID && strings.ToLower(other.EmailAddress) == email {
-			_ = c.do(ctx, http.MethodPost, "/invitations/"+url.PathEscape(other.ID)+"/revoke", "", nil, nil)
+		if other.ID == keep || strings.ToLower(other.EmailAddress) != email {
+			continue
+		}
+		err := c.do(ctx, http.MethodPost, "/invitations/"+url.PathEscape(other.ID)+"/revoke", "", nil, nil)
+		if err != nil && strict && !IsNotFound(err) {
+			return n, err
+		}
+		if err == nil {
+			n++
 		}
 	}
-	return &inv, nil
+	return n, nil
+}
+
+// IsNotFound: Clerk answered 404 (the user or invitation is already gone).
+func IsNotFound(err error) bool {
+	var ae *APIError
+	return errors.As(err, &ae) && ae.Status == http.StatusNotFound
 }
 
 // BanUser is users.banUser: Clerk revokes the user's sessions and blocks sign-in.

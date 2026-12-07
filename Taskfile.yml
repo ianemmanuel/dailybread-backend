@@ -72,7 +72,7 @@ tasks:
     cmds: ['go run ./cmd/admincatalog {{.CLI_ARGS}}']
 
   superadmin:
-    desc: "Create (or re-invite) a super admin: -- -email you@example.com -name \"First Last\" (needs CLERK_ADMIN_SECRET_KEY)"
+    desc: "Create (or re-invite) a super admin: -- -email you@example.com -name \"First Last\"; break-glass: -- -lock|-unlock admin@example.com -reason \"…\" [-yes] (any admin, super admins included; audited). Needs CLERK_ADMIN_SECRET_KEY"
     cmds: ['go run ./cmd/superadmin {{.CLI_ARGS}}']
 
   sqlc:
