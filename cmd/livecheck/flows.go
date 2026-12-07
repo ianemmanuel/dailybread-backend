@@ -65,6 +65,9 @@ func (r *run) flows() error {
 			}
 			return nil
 		}},
+		{"tunnel: Clerk's webhook path reaches the gateway and Go", func() error {
+			return verifyTunnel(r.ctx, r.ngrokAPI, r.tunnel, r.gw, "/webhooks/clerk/merchant", "/webhooks/clerk/admin")
+		}},
 		{"fixtures: roles, a country, two merchant_ops pool keys", func() error {
 			rows, err := r.db.Query(r.ctx, `SELECT "name", "id" FROM "AdminRole"`)
 			if err != nil {
@@ -547,11 +550,18 @@ func (r *run) accept(id, email, first, last string) error {
 	}); err != nil {
 		return fmt.Errorf("activation by the webhook: %w", err)
 	}
-	return waitFor(15*time.Second, func() (bool, error) {
+	err = waitFor(15*time.Second, func() (bool, error) {
 		n, err := r.count(`SELECT count(*) FROM "ClerkWebhookEvent" WHERE "realm" = 'admin' AND "type" = 'user.created'
 			AND "clerkUserId" = $1 AND "status" = 'processed'`, clerkID)
 		return n == 1, err
 	})
+	if err != nil {
+		var rows int
+		_ = r.db.QueryRow(r.ctx, `SELECT count(*) FROM "ClerkWebhookEvent" WHERE "clerkUserId" = $1`, clerkID).Scan(&rows)
+		return fmt.Errorf("activated, but Go's inbox has %d row(s) for the delivery, want 1 processed: "+
+			"if 0, another backend handled the webhook (does the tunnel reach the gateway?): %w", rows, err)
+	}
+	return nil
 }
 
 // lifecycleState checks the row's status and the Clerk user (exists, banned).

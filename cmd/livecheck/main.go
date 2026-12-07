@@ -5,6 +5,7 @@
 //
 //	livecheck run     -out DIR [-gateway URL]  the flows, then cleanup
 //	livecheck cleanup -manifest FILE           finish the cleanup of a run that died
+//	livecheck tunnel [-gateway URL]            only the webhook-tunnel check (writes nothing)
 //
 // Each step checks the HTTP status and error code, that the Go backend served
 // it (the Express backend's helmet and rate-limit headers are absent), the
@@ -42,7 +43,7 @@ const expressEnv = "../DailyBread/apps/backend/.env"
 func main() {
 	log.SetFlags(log.Ltime)
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: livecheck run|cleanup [flags]")
+		fmt.Fprintln(os.Stderr, "usage: livecheck run|cleanup|tunnel [flags]")
 		os.Exit(2)
 	}
 	var err error
@@ -51,6 +52,8 @@ func main() {
 		err = cmdRun(os.Args[2:])
 	case "cleanup":
 		err = cmdCleanup(os.Args[2:])
+	case "tunnel":
+		err = cmdTunnel(os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
@@ -64,6 +67,8 @@ func cmdRun(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	out := fs.String("out", filepath.Join(os.TempDir(), "livecheck"), "directory for the manifest and the CLI's output (outside the repository)")
 	gw := fs.String("gateway", "http://localhost:8080", "the gateway")
+	ngrokAPI := fs.String("ngrok-api", "http://localhost:4040", "ngrok's local API, to find the webhook tunnel")
+	tunnel := fs.String("tunnel", "", "the webhook tunnel's public URL (default: read from -ngrok-api)")
 	_ = fs.Parse(args)
 	ctx := context.Background()
 	if err := os.MkdirAll(*out, 0o700); err != nil {
@@ -86,7 +91,7 @@ func cmdRun(args []string) error {
 	}
 	log.Printf("marker %s; manifest %s", m.Marker, m.path)
 
-	r := &run{ctx: ctx, db: db, clerk: clerk, gw: *gw, m: m, out: *out}
+	r := &run{ctx: ctx, db: db, clerk: clerk, gw: *gw, m: m, out: *out, ngrokAPI: *ngrokAPI, tunnel: *tunnel}
 	flowErr := r.flows()
 	log.Printf("cleanup")
 	cleanErr := cleanup(ctx, db, clerk, m, log.Printf)

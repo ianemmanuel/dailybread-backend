@@ -21,6 +21,16 @@ import (
 // one was served by Express.
 var expressHeaders = []string{"Content-Security-Policy", "Ratelimit-Policy"}
 
+// servedBy names the backend that answered: "express" or "go".
+func servedBy(h http.Header) string {
+	for _, k := range expressHeaders {
+		if h.Get(k) != "" {
+			return "express"
+		}
+	}
+	return "go"
+}
+
 type run struct {
 	ctx    context.Context
 	db     *pgxpool.Pool
@@ -29,6 +39,8 @@ type run struct {
 	m      *manifest
 	out    string
 	passed int
+
+	ngrokAPI, tunnel string // the webhook tunnel (tunnel.go)
 
 	sess  *harness.Session // the actor's
 	tok   string
@@ -75,12 +87,7 @@ func (r *run) send(method, path string, body any, signedIn bool) (*response, err
 	}
 	defer func() { _ = res.Body.Close() }()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
-	out := &response{status: res.StatusCode, served: "go"}
-	for _, h := range expressHeaders {
-		if res.Header.Get(h) != "" {
-			out.served = "express"
-		}
-	}
+	out := &response{status: res.StatusCode, served: servedBy(res.Header)}
 	_ = json.Unmarshal(b, out)
 	return out, nil
 }
