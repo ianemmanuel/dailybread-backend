@@ -155,7 +155,7 @@ func (r *run) flows() error {
 			if err != nil {
 				return err
 			}
-			return errors.Join(want("exit", code, 1), want("says already active", bytes.Contains(bytes.ToLower(b), []byte("already active")), true),
+			return errors.Join(want("exit", code, 1), want("says "+cliActiveRefusal, bytes.Contains(b, []byte(cliActiveRefusal)), true),
 				want("rows", rowsAfter, rowsBefore), want("audit rows", auditAfter, auditBefore),
 				want("updatedAt unchanged", after.UpdatedAt.Equal(before.UpdatedAt), true), want("pending invitations", len(inv), 0))
 		}},
@@ -615,3 +615,7 @@ func exeSuffix() string {
 	}
 	return ""
 }
+
+// cliActiveRefusal is cmd/superadmin's refusal for an email whose admin is
+// already active (TestCLIRefusalMatchesSuperadmin keeps the two in step).
+const cliActiveRefusal = "An active admin user already exists for"
