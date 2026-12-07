@@ -61,8 +61,25 @@ func TestAdminWebhook(t *testing.T) {
 		}
 		return &u
 	}
-	lastAudit := func() (action, entityType string, entityID, adminUserID *string) {
-		if err := tx.QueryRow(ctx, `SELECT "action", "entityType", "entityId", "adminUserId" FROM "AuditLog" ORDER BY "createdAt" DESC, "id" DESC LIMIT 1`).
+	// Every row in this transaction has the same createdAt (CURRENT_TIMESTAMP
+	// is the transaction's start), so "the latest" is the one row not seen
+	// before the case ran, not an ORDER BY.
+	auditIDs := func() []string {
+		var ids []string
+		rows, err := tx.Query(ctx, `SELECT "id" FROM "AuditLog"`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			_ = rows.Scan(&id)
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	lastAudit := func(seen []string) (action, entityType string, entityID, adminUserID *string) {
+		if err := tx.QueryRow(ctx, `SELECT "action", "entityType", "entityId", "adminUserId" FROM "AuditLog" WHERE "id" <> ALL($1)`, seen).
 			Scan(&action, &entityType, &entityID, &adminUserID); err != nil {
 			t.Fatal(err)
 		}
@@ -92,8 +109,8 @@ func TestAdminWebhook(t *testing.T) {
 			mu.Lock()
 			deleted = nil
 			mu.Unlock()
-			var before int
-			_ = tx.QueryRow(ctx, `SELECT count(*) FROM "AuditLog"`).Scan(&before)
+			seen := auditIDs()
+			before := len(seen)
 			out, err := hook.Process(ctx, tx, c.typ, c.u)
 			if err != nil || string(out) != c.wantOutcome {
 				t.Fatalf("outcome %q, %v; want %q", out, err, c.wantOutcome)
@@ -105,7 +122,7 @@ func TestAdminWebhook(t *testing.T) {
 					t.Fatalf("%d audit rows written, want none", after-before)
 				}
 			} else {
-				action, entityType, entityID, adminUserID := lastAudit()
+				action, entityType, entityID, adminUserID := lastAudit(seen)
 				if after != before+1 || action != c.wantAction {
 					t.Fatalf("audit %q (+%d), want %q", action, after-before, c.wantAction)
 				}
