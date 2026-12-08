@@ -9,6 +9,21 @@ import (
 	"context"
 )
 
+const activeMerchantAccountCount = `-- name: ActiveMerchantAccountCount :one
+SELECT count(*)::int
+FROM "MerchantAccount"
+WHERE "countryId" = $1 AND "status" = 'ACTIVE' AND "deletedAt" IS NULL
+`
+
+// A country's live merchants as deactivateCountry counts them (status
+// ACTIVE, not deleted): reported, not a gate.
+func (q *Queries) ActiveMerchantAccountCount(ctx context.Context, countryID string) (int32, error) {
+	row := q.db.QueryRow(ctx, activeMerchantAccountCount, countryID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countriesOfferingMerchantTypes = `-- name: CountriesOfferingMerchantTypes :many
 SELECT DISTINCT mtc."countryId"
 FROM "MerchantTypeCountry" mtc

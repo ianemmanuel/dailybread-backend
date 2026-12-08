@@ -105,7 +105,7 @@ func (r *runner) expected(rules string, res [2]*result) error {
 			continue
 		}
 		name, arg, _ := strings.Cut(rule, ":")
-		if _, ok := map[string]bool{"fix20": true, "fix25": true, "fix26": true, "fix27": true}[name]; !ok {
+		if _, ok := map[string]bool{"fix20": true, "fix25": true, "fix26": true, "fix27": true, "event": true, "bodyorder": true}[name]; !ok {
 			return fmt.Errorf("unknown rule %q", rule)
 		}
 		byName[name] = arg
@@ -137,6 +137,16 @@ func (r *runner) expected(rules string, res [2]*result) error {
 		}
 	}
 	r.declared.dropFrozen(res)
+	if arg, ok := byName["event"]; ok {
+		if err := r.eventRule(arg, res); err != nil {
+			return err
+		}
+	}
+	if _, ok := byName["bodyorder"]; ok {
+		if err := r.bodyOrderRule(res); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

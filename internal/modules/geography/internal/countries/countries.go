@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/finance"
@@ -35,6 +36,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/database"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/jsnum"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
 )
 
 // Merchants is what the country routes read from Merchant Management.
@@ -42,6 +44,7 @@ type Merchants interface {
 	MerchantAccountCounts(ctx context.Context, countryIDs []string) (map[string]int, error)
 	MerchantTypeLinkCounts(ctx context.Context, countryIDs []string) (map[string]merchant.MerchantTypeLinkCounts, error)
 	CountriesOfferingMerchantTypes(ctx context.Context) ([]string, error)
+	ActiveMerchantAccountCount(ctx context.Context, countryID string) (int, error)
 }
 
 // DocumentTypes is what the country routes read from Compliance.
@@ -62,6 +65,11 @@ type Handlers struct {
 	Merchants     Merchants
 	DocumentTypes DocumentTypes
 	Finance       Finance
+	// Outbox delivers geography.country.changed right after a write commits;
+	// nil (tests): enqueued only, the worker delivers.
+	Outbox *outbox.Outbox
+	// Now is the clock (tests); nil is time.Now.
+	Now func() time.Time
 }
 
 var (

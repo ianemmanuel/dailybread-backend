@@ -11,11 +11,22 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/database"
 )
 
-// Countries is Geography's reads of Country and City for the country routes.
-type Countries struct{ q *sqlc.Queries }
+// Countries is Geography's reads of Country and City for the country routes,
+// and its writes of Country (slice 4, writes.go).
+type Countries struct {
+	q  *sqlc.Queries
+	tx TxDB // nil when db cannot open a transaction (the writes then fail)
+}
 
-// NewCountries reads through db.
-func NewCountries(db DB) *Countries { return &Countries{q: sqlc.New(db)} }
+// NewCountries reads through db, and writes through it when it can open a
+// transaction (a pool, or a transaction in tests).
+func NewCountries(db DB) *Countries {
+	c := &Countries{q: sqlc.New(db)}
+	if t, ok := db.(TxDB); ok {
+		c.tx = t
+	}
+	return c
+}
 
 // Scope is iam.ScopeArgs, restated so the store does not import IAM.
 type Scope struct {

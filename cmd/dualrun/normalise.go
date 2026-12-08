@@ -52,7 +52,7 @@ import (
 // back, so the state is unchanged. Each retry is counted in the summary.
 
 // comparedTables, in scan order.
-var comparedTables = []string{"AdminUser", "AdminUserScope", "AdminUserPermission", "AdminPermissionSetup", "AuditLog"}
+var comparedTables = []string{"AdminUser", "AdminUserScope", "AdminUserPermission", "AdminPermissionSetup", "Country", "AuditLog"}
 
 // knownIDs are the snapshot's row ids of the compared tables.
 func knownIDs(ctx context.Context, pool *pgxpool.Pool) (map[string]map[string]bool, error) {
@@ -163,7 +163,9 @@ func (r *runner) capture(s *side, body []byte, calls []clerkCall) (*result, erro
 			q = `SELECT (to_jsonb(x) || jsonb_build_object('permissionKey', p."key"))::text
 				FROM "AdminUserPermission" x JOIN "AdminPermission" p ON p."id" = x."permissionId"`
 		case "AuditLog":
-			q += ` WHERE "entityType" IN ('AdminUser', 'SecurityEvent')`
+			q += ` WHERE "entityType" IN ('AdminUser', 'SecurityEvent', 'Country')`
+		case "Country": // the run's own countries (slice 4)
+			q += ` WHERE "slug" LIKE 'dualrun-` + r.marker + `%'`
 		}
 		rows, err := s.pool.Query(r.ctx, q)
 		if err != nil {
@@ -209,6 +211,25 @@ func (r *runner) capture(s *side, body []byte, calls []clerkCall) (*result, erro
 	}
 
 	res := &result{state: map[string][]string{}, excused: excused}
+	obRows, err := s.pool.Query(r.ctx, `SELECT "id", "topic", coalesce("key", ''), "payload"::text FROM "OutboxMessage" ORDER BY "createdAt", "id"`)
+	if err != nil {
+		return nil, err
+	}
+	for obRows.Next() {
+		var id, payload string
+		var o outboxRow
+		if err := obRows.Scan(&id, &o.Topic, &o.Key, &payload); err != nil {
+			obRows.Close()
+			return nil, err
+		}
+		if s.seenOB[id] {
+			continue
+		}
+		s.seenOB[id] = true
+		o.Payload = json.RawMessage(payload)
+		res.outbox = append(res.outbox, o)
+	}
+	obRows.Close()
 	s.ids.assign(string(body), cand)
 	res.body = []byte(s.text(string(body)))
 	for _, tb := range tables {
@@ -226,6 +247,8 @@ func (r *runner) capture(s *side, body []byte, calls []clerkCall) (*result, erro
 				k = f("adminUserId")
 			case "AuditLog":
 				k = f("createdAt") + f("action") + f("entityId")
+			case "Country":
+				k = f("slug")
 			}
 			return s.text(k)
 		}
@@ -277,6 +300,9 @@ func compare(a, b *result, actors map[string]bool) []string {
 			continue
 		}
 		d = append(d, fmt.Sprintf("%s: %d row(s) only in express, %d only in go%s", t, len(onlyA), len(onlyB), columnsDiffering(onlyA, onlyB)))
+	}
+	if len(a.outbox) != len(b.outbox) {
+		d = append(d, fmt.Sprintf("outbox: %d message(s) from express, %d from go", len(a.outbox), len(b.outbox)))
 	}
 	if !slices.Equal(a.calls, b.calls) {
 		d = append(d, fmt.Sprintf("clerk calls: %d vs %d (%s)", len(a.calls), len(b.calls), callNames(a.calls, b.calls)))

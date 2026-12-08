@@ -47,11 +47,13 @@ type runner struct {
 	cityA    string
 	cityOff  string
 	roles    map[string]string // role name → id
+	geo      map[string]string // slice-4 country fixture (READY, BARE, …) → id
 
 	sideA, sideB *side
 	webhookDown  bool // the first actor's activation never arrived
 	steps        int
 	diffs        int
+	declaredOK   int // steps equal under a declared difference
 	retries      int
 }
 
@@ -65,6 +67,7 @@ type side struct {
 	windows []window
 	ids     symbols
 	seenAL  map[string]bool // AuditLog ids already compared (snapshot + earlier steps)
+	seenOB  map[string]bool // OutboxMessage ids already captured
 }
 
 func (r *runner) newSide(name string, port int, pool *pgxpool.Pool, fake *fakeClerk) *side {
@@ -72,8 +75,18 @@ func (r *runner) newSide(name string, port int, pool *pgxpool.Pool, fake *fakeCl
 	for id := range r.known["AuditLog"] {
 		seen[id] = true
 	}
+	ob := map[string]bool{}
+	if rows, err := pool.Query(r.ctx, `SELECT "id" FROM "OutboxMessage"`); err == nil {
+		for rows.Next() {
+			var id string
+			if rows.Scan(&id) == nil {
+				ob[id] = true
+			}
+		}
+		rows.Close()
+	}
 	return &side{name: name, base: fmt.Sprintf("http://127.0.0.1:%d", port), pool: pool, fake: fake,
-		ids: symbols{sym: map[string]string{}}, seenAL: seen}
+		ids: symbols{sym: map[string]string{}}, seenAL: seen, seenOB: ob}
 }
 
 type window struct{ from, to time.Time }
@@ -122,6 +135,8 @@ func (r *runner) run(only string) (bool, error) {
 		}
 		log.Printf("%-20s %d/%d steps equal", sc.name, len(sc.steps), len(sc.steps))
 	}
+	log.Printf("summary: %d step(s), %d equal, %d expected (a declared difference, checked), %d unexpected",
+		r.steps, r.steps-r.declaredOK-r.diffs, r.declaredOK, r.diffs)
 	log.Printf("§8 #1 retries (Express 409 CONCURRENT_MODIFICATION from its own lastSeenAt write): %d", r.retries)
 	if ran == 0 {
 		return false, fmt.Errorf("no scenario named %q", only)
@@ -166,6 +181,7 @@ type adminSpec struct {
 func (r *runner) fixtures() error {
 	m := r.marker
 	var err error
+	iamLive := iamRetired(r.expressDir) == ""
 	if r.country, err = r.ins("Country",
 		[]string{"name", "code", "currency", "currencyCode", "phoneCode", "slug", "status", "readyForCustomerOperations"},
 		"Dualrun "+m, "Y"+strings.ToUpper(m), "KES", "KES", "+998", "dualrun-"+m, "ACTIVE", true); err != nil {
@@ -256,6 +272,15 @@ func (r *runner) fixtures() error {
 		{name: "sa-susp", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "suspended", grants: true},
 		{name: "sa-deact", role: "finance", scope: "COUNTRY", country: r.country, status: "deactivated"},
 	}
+	if !iamLive { // its actors and targets would only cost Clerk users
+		specs = nil
+	}
+	if countryRetired(r.expressDir) == "" {
+		if err := r.countryFixtures(); err != nil {
+			return err
+		}
+		specs = append(specs, r.countrySpecs()...)
+	}
 	r.ids = map[string]string{}
 	r.sessions = map[string]*harness.Session{}
 	r.actorIDs = map[string]bool{}
@@ -263,6 +288,9 @@ func (r *runner) fixtures() error {
 		if err := r.admin(s); err != nil {
 			return fmt.Errorf("%s: %w", s.name, err)
 		}
+	}
+	if !iamLive {
+		return nil
 	}
 	return r.applications()
 }
@@ -387,6 +415,8 @@ func (r *runner) admin(s adminSpec) error {
 		case "":
 		case "KE":
 			country = r.kenya
+		case "READY":
+			country = r.geo["READY"]
 		default:
 			country = s.country
 		}
@@ -452,15 +482,25 @@ type result struct {
 	// action, raw (before normalisation, so they take no id symbol), set
 	// aside for the rule to check (expectations.go).
 	excused []map[string]any
+	// outbox are this step's new OutboxMessage rows, raw (declared by an
+	// event rule; any undeclared one is a difference).
+	outbox []outboxRow
 }
 
-var placeholder = regexp.MustCompile(`\{(id|ver|role|email|upper|new):([a-z0-9-]+)\}|\{(country|cityA|cityOff|kenya)\}`)
+var placeholder = regexp.MustCompile(`\{(id|ver|role|email|upper|new):([a-z0-9-]+)\}|\{(country|cityA|cityOff|kenya)\}|\{geo:([A-Z]+):(slug|id)\}`)
 
 // resolve fills a template for one side (generated ids and versions differ).
 func (r *runner) resolve(s *side, tpl string) (string, error) {
 	var ferr error
 	out := placeholder.ReplaceAllStringFunc(tpl, func(p string) string {
 		g := placeholder.FindStringSubmatch(p)
+		if g[4] != "" {
+			id := r.geo[g[4]]
+			if g[5] == "id" {
+				return id
+			}
+			return "dualrun-" + r.marker + "-" + strings.ToLower(g[4])
+		}
 		switch g[3] {
 		case "country":
 			return r.country
@@ -538,6 +578,9 @@ func (r *runner) step(scenario string, st step) (bool, error) {
 		}
 	}
 	diffs := compare(res[0], res[1], r.actorIDs)
+	if len(diffs) == 0 && st.expect != "" {
+		r.declaredOK++
+	}
 	if st.expect != "" {
 		r.record(label+" ["+st.expect+": go's row checked]", res[0])
 	} else {

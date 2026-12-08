@@ -246,6 +246,7 @@ func (r *runner) startServers() error {
 		"CLERK_ADMIN_INVITE_REDIRECT_URL": exEnv["CLERK_ADMIN_INVITE_REDIRECT_URL"],
 		"CLERK_ADMIN_WEBHOOK_SECRET":      r.hookSecret,
 		"IAM_ADMIN_LAST_SEEN":             "true",
+		CountryHarnessVariable:            "placeholder",
 	})
 	if _, err := r.start("go", goCmd, goPort); err != nil {
 		return err
@@ -260,6 +261,7 @@ func (r *runner) startServers() error {
 	exCmd.Env = environ(dotenvKeys(".env"), map[string]string{
 		"PORT": strconv.Itoa(expressPort), "DATABASE_URL": prismaURL(r.urlA), "CLERK_API_URL": r.fakeA.url,
 		"NODE_ENV": "development", "CLERK_ADMIN_WEBHOOK_SECRET": r.hookSecret,
+		CountryHarnessVariable: "placeholder",
 	})
 	_, err := r.start("express", exCmd, expressPort)
 	return err
