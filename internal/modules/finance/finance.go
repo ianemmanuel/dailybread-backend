@@ -1,0 +1,54 @@
+// Package finance is the Finance module (product ADR-0005). In Go it holds,
+// so far, one thing: a read-only copy of the Express backend's financial
+// readiness, which Geography's country launch checklist shows, and the
+// checklist's payment-method counts.
+//
+// TEMPORARY: remove when the Finance module moves to Go (Go ADR-0003
+// decision 10; docs/table-ownership.md). Until then the Express backend's
+// finance.readiness.* is the authority and this copy must stay equal to it:
+// one fixture file holds them together (internal/readiness/testdata), and
+// the adapter list mirrors register-adapters.ts.
+//
+// This root package is the module's contract and wiring only (Go ADR-0001
+// rule 1); the implementation is in internal/readiness (the pure rule) and
+// internal/store (loading).
+package finance
+
+import (
+	"context"
+
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/finance/internal/readiness"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/finance/internal/store"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
+)
+
+// Readiness is a country's financial readiness (FinancialReadiness).
+type Readiness = readiness.Readiness
+
+// PaymentMethodCounts are a country's ACTIVE payment methods per direction.
+type PaymentMethodCounts = store.PaymentMethodCounts
+
+// Environment is what readiness needs from the deployment.
+type Environment = store.Environment
+
+// Module is Finance as the app sees it.
+type Module struct{ store *store.Store }
+
+// New returns the module over db (a pool, or a transaction in tests).
+func New(db store.DB, env Environment) *Module { return &Module{store: store.New(db, env)} }
+
+// Name implements app.Module.
+func (*Module) Name() string { return "finance" }
+
+// RegisterRoutes implements app.Module. No routes: Express serves Finance.
+func (*Module) RegisterRoutes(httpx.Routes) {}
+
+// FinancialReadiness is getFinancialReadiness(countryID).
+func (m *Module) FinancialReadiness(ctx context.Context, countryID string) (Readiness, error) {
+	return m.store.Readiness(ctx, countryID)
+}
+
+// ActivePaymentMethodCounts counts a country's ACTIVE payment methods by direction.
+func (m *Module) ActivePaymentMethodCounts(ctx context.Context, countryID string) (PaymentMethodCounts, error) {
+	return m.store.ActivePaymentMethodCounts(ctx, countryID)
+}

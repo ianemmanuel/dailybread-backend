@@ -3,21 +3,28 @@ package app
 import (
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/finance"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/meals"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/config"
 )
 
 // modules holds every module the process builds, wired to each other.
 type modules struct {
-	iam       *iam.Module
-	merchant  *merchant.Module
-	meals     *meals.Module
-	geography *geography.Module
-	customer  *customer.Module
+	iam        *iam.Module
+	merchant   *merchant.Module
+	meals      *meals.Module
+	geography  *geography.Module
+	customer   *customer.Module
+	compliance *compliance.Module
+	// finance holds only a TEMPORARY read-only readiness copy (Go ADR-0003
+	// decision 10), removed when Finance moves to Go.
+	finance *finance.Module
 	// outbox delivers the modules' side effects on other systems after their
 	// commit (platform/outbox); App.Run runs its worker.
 	outbox *outbox.Outbox
@@ -27,11 +34,19 @@ type modules struct {
 // used lazily), so the route tests can call it with zero Deps.
 func newModules(d Deps) modules {
 	m := modules{
-		outbox:    outbox.New(d.DB, d.Log),
-		merchant:  merchant.New(d.DB),
-		meals:     meals.New(d.DB),
-		geography: geography.New(d.DB),
+		outbox:     outbox.New(d.DB, d.Log),
+		merchant:   merchant.New(d.DB),
+		meals:      meals.New(d.DB),
+		compliance: compliance.New(d.DB),
+		finance: finance.New(d.DB, finance.Environment{
+			Production:   d.Config.IsProduction(),
+			SecretNames:  d.Config.FinanceProviderSecretNames,
+			SecretPrefix: config.FinanceProviderSecretPrefix,
+		}),
 	}
+	m.geography = geography.New(d.DB, geography.Deps{
+		Merchants: m.merchant, DocumentTypes: m.compliance, Finance: m.finance,
+	})
 	m.customer = customer.New(d.DB, m.geography)
 	// IAM declares what it needs (TenantResolver, the session contributors);
 	// the owning modules answer it.
@@ -60,7 +75,7 @@ func newModules(d Deps) modules {
 // enabled is THE list of modules the process runs, in mount order.
 // A module is enabled by adding it here and nowhere else.
 func (m modules) enabled() []Module {
-	return []Module{m.iam, m.merchant, m.meals, m.geography, m.customer}
+	return []Module{m.iam, m.merchant, m.meals, m.geography, m.customer, m.compliance, m.finance}
 }
 
 // authenticators returns one Authenticator per audience (one Clerk instance

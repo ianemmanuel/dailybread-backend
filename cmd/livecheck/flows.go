@@ -16,6 +16,12 @@ import (
 const users = "/api/admin/v1/users"
 const reviewers = "/api/admin/v1/merchant-reviewers"
 
+// Geography slice 3: the country reads (C1, C3) and the onboarding list (P7).
+const (
+	countries = "/api/admin/v1/countries"
+	meta      = "/api/meta/v1/countries"
+)
+
 // webhookWait is how long Clerk → ngrok → gateway → Go may take.
 const webhookWait = 90 * time.Second
 
@@ -53,6 +59,29 @@ func (r *run) flows() error {
 			}
 			if err := res.expect("POST /webhooks/clerk/admin", 401, "INVALID_WEBHOOK_SIGNATURE", "go"); err != nil {
 				return err
+			}
+			// Geography slice 3: the country reads are Go's (GET only, one
+			// segment); the deeper routes and every write stay in Express.
+			for _, p := range []string{countries, countries + "/", countries + "/kenya", meta} {
+				res, err := r.send("GET", p, nil, false)
+				if err != nil {
+					return err
+				}
+				if err := res.expect("GET "+p, 401, "MISSING_TOKEN", "go"); err != nil {
+					return err
+				}
+			}
+			for _, c := range []struct{ method, path string }{
+				{"GET", countries + "/insights/onboarding"}, {"GET", countries + "/kenya/merchant-types"},
+				{"GET", countries + "/kenya/merchants"}, {"PATCH", countries + "/kenya/activate"}, {"POST", countries},
+			} {
+				res, err := r.send(c.method, c.path, nil, false)
+				if err != nil {
+					return err
+				}
+				if res.served != "express" {
+					return fmt.Errorf("control %s %s was served by %s, want express", c.method, c.path, res.served)
+				}
 			}
 			for _, p := range []string{"/api/admin/v1/merchants", "/webhooks/flutterwave"} {
 				res, err := r.send(map[bool]string{true: "POST", false: "GET"}[strings.HasPrefix(p, "/webhooks")], p, nil, false)
@@ -183,6 +212,61 @@ func (r *run) flows() error {
 		}},
 
 		// 2-4. Create, invite, re-invite against real Clerk, accept.
+		{"geography slice 3: C1 and C3 through the gateway, served by Go", func() error {
+			var slug, id string
+			if err := r.db.QueryRow(r.ctx, `SELECT "slug", "id" FROM "Country" WHERE "id" = $1`, countryID).Scan(&slug, &id); err != nil {
+				return err
+			}
+			var total int
+			if err := r.db.QueryRow(r.ctx, `SELECT count(*) FROM "Country"`).Scan(&total); err != nil {
+				return err
+			}
+			res, err := r.call("GET", countries, nil, 200, "")
+			if err != nil {
+				return err
+			}
+			var list struct {
+				Countries []struct {
+					ID    string          `json:"id"`
+					Count json.RawMessage `json:"_count"`
+				} `json:"countries"`
+				Total    int `json:"total"`
+				PageSize int `json:"pageSize"`
+			}
+			if err := json.Unmarshal(res.Data, &list); err != nil {
+				return err
+			}
+			if err := want("C1 total", list.Total, total); err != nil {
+				return err
+			}
+			if err := want("C1 page size", len(list.Countries), min(10, total)); err != nil {
+				return err
+			}
+			if len(list.Countries) > 0 && len(list.Countries[0].Count) == 0 {
+				return errors.New("C1: a GLOBAL admin's rows lack _count")
+			}
+			for _, ref := range []string{slug, id} {
+				res, err := r.call("GET", countries+"/"+ref, nil, 200, "")
+				if err != nil {
+					return err
+				}
+				var c struct {
+					ID        string          `json:"id"`
+					Checklist json.RawMessage `json:"checklist"`
+				}
+				if err := json.Unmarshal(res.Data, &c); err != nil {
+					return err
+				}
+				if err := want("C3 "+ref+" id", c.ID, id); err != nil {
+					return err
+				}
+				if len(c.Checklist) == 0 {
+					return fmt.Errorf("C3 %s: a GLOBAL admin's country lacks its checklist", ref)
+				}
+			}
+			_, err = r.call("GET", countries+"/no-such-country-"+r.m.Marker, nil, 404, "NOT_FOUND")
+			return err
+		}},
 		{"W1 create a merchant_ops COUNTRY admin: pending, no grants", func() error {
 			res, err := r.call("POST", users, map[string]any{
 				"firstName": "Live", "lastName": "Target", "email": targetEmail, "roleId": roles["merchant_ops"],

@@ -76,6 +76,7 @@ const (
 	PermMerchantsAppealsRead      = admin.PermMerchantsAppealsRead
 	PermMerchantsProfilesModerate = admin.PermMerchantsProfilesModerate
 	PermMerchantsMealsModerate    = admin.PermMerchantsMealsModerate
+	PermSettingsGeographyRead     = admin.PermSettingsGeographyRead
 )
 
 // GoPermissionKeys lists every key Go checks.

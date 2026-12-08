@@ -19,13 +19,14 @@ import (
 
 // Module is Merchant Management as the app sees it.
 type Module struct {
-	tenants  *store.Tenants
-	sessions *session.Contributor
+	tenants   *store.Tenants
+	sessions  *session.Contributor
+	countries *store.Countries
 }
 
 // New returns the module over db (a pool, or a transaction in tests).
 func New(db store.DB) *Module {
-	return &Module{tenants: store.NewTenants(db), sessions: session.New(db)}
+	return &Module{tenants: store.NewTenants(db), sessions: session.New(db), countries: store.NewCountries(db)}
 }
 
 // Name implements app.Module.
@@ -62,6 +63,26 @@ func (m *Module) HasFlaggedProfiles(ctx context.Context, countryIDs []string) (b
 // OpenApplicationCounts implements iam.ReviewerCaseload.
 func (m *Module) OpenApplicationCounts(ctx context.Context, reviewerIDs []string) (map[string]int, error) {
 	return m.sessions.OpenApplicationCounts(ctx, reviewerIDs)
+}
+
+// MerchantTypeLinkCounts are a country's merchant-type links: all, and ACTIVE.
+type MerchantTypeLinkCounts = store.TypeLinkCounts
+
+// MerchantAccountCounts counts every MerchantAccount row (deleted ones
+// included) per country; a country with none is absent from the map.
+func (m *Module) MerchantAccountCounts(ctx context.Context, countryIDs []string) (map[string]int, error) {
+	return m.countries.AccountCounts(ctx, countryIDs)
+}
+
+// MerchantTypeLinkCounts counts each country's MerchantTypeCountry links.
+func (m *Module) MerchantTypeLinkCounts(ctx context.Context, countryIDs []string) (map[string]MerchantTypeLinkCounts, error) {
+	return m.countries.TypeLinkCounts(ctx, countryIDs)
+}
+
+// CountriesOfferingMerchantTypes lists the countries a merchant can apply
+// under: at least one ACTIVE link to an ACTIVE, undeleted merchant type.
+func (m *Module) CountriesOfferingMerchantTypes(ctx context.Context) ([]string, error) {
+	return m.countries.OfferingMerchantTypes(ctx)
 }
 
 var (

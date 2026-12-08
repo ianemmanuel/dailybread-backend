@@ -367,7 +367,32 @@ func routeName(path string) string {
 
 // compareIdentity sends every request for every actor; it reports each DIFF
 // and a count per route.
+//
+// Express's identity code was deleted after the 8F-2 cutover (2026-12-07), so
+// there is nothing left to compare against: when Express answers an identity
+// read with its catch-all 404, the matrix is skipped and says so. It runs
+// again by itself if the routes come back (a rollback).
 func (r *runner) compareIdentity(ctx context.Context) (bool, error) {
+	probe := r.ix.actors[0]
+	ps, err := r.clerk[probe.realm].SignIn(probe.clerkID)
+	if err != nil {
+		return false, fmt.Errorf("%s sign-in: %w", probe.name, err)
+	}
+	ptok, err := ps.Token()
+	if err != nil {
+		return false, fmt.Errorf("%s token: %w", probe.name, err)
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, r.express+"/api/admin/v1/users", nil)
+	req.Header.Set("Authorization", "Bearer "+ptok)
+	if res, err := r.http.Do(req); err != nil {
+		return false, fmt.Errorf("express identity probe: %w", err)
+	} else {
+		_ = res.Body.Close()
+		if res.StatusCode == http.StatusNotFound {
+			r.logf("identity reads (8F-1): skipped, Express no longer serves /api/admin/v1/users (deleted after the 8F-2 cutover)")
+			return true, nil
+		}
+	}
 	actors := map[string]bool{}
 	for _, c := range r.ix.actors {
 		actors[c.rowID] = true

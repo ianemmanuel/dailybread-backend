@@ -50,13 +50,24 @@ type Config struct {
 	AdminLastSeen bool
 	// RateLimit is the rate-limiting policy (ratelimit.go).
 	RateLimit RateLimit
+	// FinanceProviderSecretNames are the names (never the values) of the set
+	// FINANCE_PROVIDER_SECRET__* variables (finance.go). TEMPORARY, for the
+	// read-only finance readiness copy (Go ADR-0003 decision 10).
+	FinanceProviderSecretNames []string
 }
 
 // IsProduction reports whether the process runs in production.
 func (c Config) IsProduction() bool { return c.Env == EnvProduction }
 
 // Load reads the process environment.
-func Load() (Config, error) { return load(os.LookupEnv) }
+func Load() (Config, error) {
+	cfg, err := load(os.LookupEnv)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.FinanceProviderSecretNames = providerSecretNames(os.Environ())
+	return cfg, nil
+}
 
 // load reads from lookup, so tests need not touch the real environment.
 func load(lookup func(string) (string, bool)) (Config, error) {
