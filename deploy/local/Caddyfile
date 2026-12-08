@@ -40,6 +40,10 @@
 		# reviewer availability (A1-A3). Equal rows and Clerk calls per `task dual-run`.
 		path /api/admin/v1/users /api/admin/v1/users/*
 		path /api/admin/v1/merchant-reviewers /api/admin/v1/merchant-reviewers/*
+		# Geography slice 5: the new geography admin API, all methods. A new
+		# build (marketplace areas, then zones, restrictions, checks); Express
+		# has no route under this prefix.
+		path /api/admin/v1/geography /api/admin/v1/geography/*
 	}
 	handle @go {
 		reverse_proxy {$GO_UPSTREAM}

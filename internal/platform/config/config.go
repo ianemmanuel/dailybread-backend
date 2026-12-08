@@ -54,6 +54,10 @@ type Config struct {
 	// FINANCE_PROVIDER_SECRET__* variables (finance.go). TEMPORARY, for the
 	// read-only finance readiness copy (Go ADR-0003 decision 10).
 	FinanceProviderSecretNames []string
+	// OSMUserAgent (GEO_USER_AGENT) identifies the ERP's boundary preview to
+	// OpenStreetMap's Nominatim, whose usage policy requires an identifying
+	// User-Agent. Optional; a generic one is used when unset.
+	OSMUserAgent string
 }
 
 // IsProduction reports whether the process runs in production.
@@ -124,6 +128,8 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 			errs = append(errs, errors.New("CLERK_API_URL: a test-harness setting, refused in production"))
 		}
 	}
+
+	cfg.OSMUserAgent = get("GEO_USER_AGENT", "DailyBread-ERP/1.0 (marketplace area boundary preview)")
 
 	cfg.ClerkAdminInviteRedirectURL = get("CLERK_ADMIN_INVITE_REDIRECT_URL", "")
 	if v := cfg.ClerkAdminInviteRedirectURL; v != "" {

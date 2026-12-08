@@ -3,19 +3,23 @@
 // with their geometry, and the pure point/zone rules of @repo/geo; and, since
 // geography slice 3, the country reads (C1, C3, P7) and, since slice 4, the
 // country writes (C4-C10): Geography is the only writer of Country. Express
-// still writes City and Zone.
+// still writes City and Zone. Since slice 5 it also manages marketplace areas
+// (MarketplaceArea, GeographyRevision; Go only), which nothing consumes yet.
 //
 // This root package is the module's contract and wiring only (Go ADR-0001
 // rule 1); the implementation is in internal/geo (model and rules),
-// internal/store (loading, with Express's 60 s cache) and internal/countries
-// (the country routes).
+// internal/store (loading, with Express's 60 s cache and the area writes),
+// internal/countries (the country routes), internal/areas (the marketplace
+// area routes) and internal/osm (the boundary preview).
 package geography
 
 import (
 	"context"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/areas"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/countries"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/geo"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/osm"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
@@ -69,9 +73,13 @@ type Deps struct {
 	Merchants     Merchants
 	DocumentTypes DocumentTypes
 	Finance       Finance
-	// Outbox carries geography.country.changed (ADR-0003 §9); Geography
-	// registers its acknowledging handler on it. nil: enqueued only (tests).
+	// Outbox carries geography.country.changed and
+	// geography.marketplace_area.changed (ADR-0003 §9); Geography registers an
+	// acknowledging handler for each. nil: enqueued only (tests).
 	Outbox *outbox.Outbox
+	// OSMUserAgent identifies the boundary preview to Nominatim (its usage
+	// policy requires one).
+	OSMUserAgent string
 }
 
 // TopicCountryChanged is the country event (ADR-0003 §9): activated,
@@ -81,10 +89,18 @@ const TopicCountryChanged = countries.TopicCountryChanged
 // CountryChanged is its payload.
 type CountryChanged = countries.CountryChanged
 
+// TopicAreaChanged is the marketplace area event (ADR-0003 §9): authorized,
+// boundary_changed, policy_changed, retired.
+const TopicAreaChanged = areas.TopicAreaChanged
+
+// AreaChanged is its payload.
+type AreaChanged = areas.AreaChanged
+
 // Module is Geography as the app sees it.
 type Module struct {
 	cities    *store.Cities
 	countries *countries.Handlers
+	areas     *areas.Handlers
 }
 
 // New returns the module over db (a pool, or a transaction in tests). The
@@ -93,11 +109,13 @@ func New(db store.DB, d Deps) *Module {
 	if d.Outbox != nil {
 		// Until a consumer exists (ADR-0003 §9: an unhandled topic is dead-lettered).
 		d.Outbox.Handle(countries.TopicCountryChanged, countries.AcknowledgeCountryChanged)
+		d.Outbox.Handle(areas.TopicAreaChanged, areas.AcknowledgeAreaChanged)
 	}
 	return &Module{
 		cities: store.NewCities(db),
 		countries: &countries.Handlers{Store: store.NewCountries(db),
 			Merchants: d.Merchants, DocumentTypes: d.DocumentTypes, Finance: d.Finance, Outbox: d.Outbox},
+		areas: &areas.Handlers{Store: store.NewAreas(db), OSM: osm.New(d.OSMUserAgent), Outbox: d.Outbox},
 	}
 }
 
@@ -129,9 +147,32 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 		r.Admin.Handle(p, write, hf)
 		r.Admin.Handle(p+"/{$}", write, hf)
 	}
+	m.registerAreaRoutes(r)
 	// Any signed-in merchant user, as Express's merchantAuthChain (no state gate).
 	r.Merchant.Handle("GET /api/meta/v1/countries", auth.Required, h.Onboarding)
 	r.Merchant.Handle("GET /api/meta/v1/countries/{$}", auth.Required, h.Onboarding)
+}
+
+// registerAreaRoutes adds the marketplace area routes (slice 5; the gateway
+// sends Go all of /api/admin/v1/geography). Reads need
+// settings:geography:read, everything that writes or prepares a write
+// (including the OSM preview) settings:geography:write (ADR-0003 §7).
+func (m *Module) registerAreaRoutes(r httpx.Routes) {
+	read := iam.Permission(iam.PermSettingsGeographyRead)
+	write := iam.Permission(iam.PermSettingsGeographyWrite)
+	h := m.areas
+	const p = "/api/admin/v1/geography/marketplace-areas"
+	r.Admin.Handle("GET "+p, read, h.List)
+	r.Admin.Handle("POST "+p, write, h.Create)
+	r.Admin.Handle("GET "+p+"/osm-preview", write, h.OSMPreview)
+	r.Admin.Handle("GET "+p+"/{id}", read, h.Get)
+	r.Admin.Handle("PATCH "+p+"/{id}", write, h.Update)
+	r.Admin.Handle("DELETE "+p+"/{id}", write, h.Delete)
+	r.Admin.Handle("PUT "+p+"/{id}/boundary", write, h.Boundary)
+	r.Admin.Handle("PATCH "+p+"/{id}/policy", write, h.Policy)
+	r.Admin.Handle("POST "+p+"/{id}/authorize", write, h.Authorize)
+	r.Admin.Handle("POST "+p+"/{id}/retire", write, h.Retire)
+	r.Admin.Handle("GET "+p+"/{id}/history", read, h.History)
 }
 
 // OperatingCities is getOperatingCities: every ACTIVE city of a country open
