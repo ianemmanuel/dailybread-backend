@@ -74,6 +74,6 @@ func (m *Cities) OperatingCities(ctx context.Context) ([]geo.City, error) {
 	return cities, nil
 }
 
-// zoneBoundary reads Zone.boundaries the way isPointInServiceArea treats it,
+// zoneBoundary reads Zone.boundaries the way isPointInBoundary treats it,
 // without normalisation: "Polygon" is a Polygon and anything else is read as a
 // MultiPolygon. What Express cannot read (it throws) is an error here.

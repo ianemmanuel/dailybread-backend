@@ -1,5 +1,6 @@
-h1:vNN5hcEQA4ItdeqZ0+uQy3zFs5isaLoujZappfwqp5c=
+h1:rRmhhBxBoKTqDTJmcXxsUBH9f8tM44NYVXkwZ6MxHUI=
 20261203130018_baseline.sql h1:lGJkd+urkDnpMkU32ZOmMZQ0JQqjcN2y14nLn/GAa2s=
 20261203163000_id_and_updated_at_defaults.sql h1:etFGk2Shx/RcICh9/+DOOeUD7iuIK/fh3L8EHg5ZyQU=
 20261204183815_iam_webhooks.sql h1:TNePJytWVPMRkPW3cecGMgYsaHMkm9a9QHyLCnem85w=
 20261207160245_outbox.sql h1:SwvZ5iqn60S9N+F3HGywGRdgkB+2+bAy1LsxhzwPvsA=
+20261208150539_retire_region_service_area_delivery_zone.sql h1:MdeTMCsCrS1EnXVQXTLBoS3kMfPAfb8Bz6xcLfpa+3k=

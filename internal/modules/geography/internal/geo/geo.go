@@ -65,7 +65,7 @@ func boundaryOf(typ string, coords json.RawMessage) (*Boundary, error) {
 	return nil, errNotABoundary
 }
 
-// Contains is isPointInCityBoundary / isPointInServiceArea: inside the outer
+// Contains is isPointInCityBoundary / isPointInBoundary: inside the outer
 // ring of any polygon.
 func (b *Boundary) Contains(p Point) bool {
 	for _, poly := range b.multi {
