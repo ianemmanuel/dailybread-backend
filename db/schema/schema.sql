@@ -38,8 +38,6 @@ CREATE TYPE "PayoutVerificationStatus" AS ENUM ('PENDING', 'VERIFIED', 'FAILED',
 CREATE TYPE "PayoutSchedule" AS ENUM ('WEEKLY', 'BIWEEKLY', 'MONTHLY');
 -- Create enum type "OutletReviewStatus"
 CREATE TYPE "OutletReviewStatus" AS ENUM ('AUTO_APPROVED', 'FLAGGED', 'MANUALLY_APPROVED', 'MANUALLY_REJECTED');
--- Create enum type "ServiceAreaMode"
-CREATE TYPE "ServiceAreaMode" AS ENUM ('FULL_SERVICE', 'SELF_DELIVERY', 'WAITLIST', 'EXCLUDED');
 -- Create enum type "BatchZoneStatus"
 CREATE TYPE "BatchZoneStatus" AS ENUM ('PENDING', 'ACTIVE', 'COMPLETED', 'CANCELLED');
 -- Create enum type "MealPlanSubscriptionStatus"
@@ -340,29 +338,6 @@ CREATE TABLE "Currency" (
 );
 -- Create index "Currency_status_idx" to table: "Currency"
 CREATE INDEX "Currency_status_idx" ON "Currency" ("status");
--- Create "Region" table
-CREATE TABLE "Region" (
-  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
-  "name" text NOT NULL,
-  "slug" text NOT NULL,
-  "code" text NOT NULL,
-  "description" text NULL,
-  "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
-  "createdByAdminId" text NULL,
-  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY ("id")
-);
--- Create index "Region_code_key" to table: "Region"
-CREATE UNIQUE INDEX "Region_code_key" ON "Region" ("code");
--- Create index "Region_name_key" to table: "Region"
-CREATE UNIQUE INDEX "Region_name_key" ON "Region" ("name");
--- Create index "Region_slug_idx" to table: "Region"
-CREATE INDEX "Region_slug_idx" ON "Region" ("slug");
--- Create index "Region_slug_key" to table: "Region"
-CREATE UNIQUE INDEX "Region_slug_key" ON "Region" ("slug");
--- Create index "Region_status_idx" to table: "Region"
-CREATE INDEX "Region_status_idx" ON "Region" ("status");
 -- Create "Country" table
 CREATE TABLE "Country" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -376,7 +351,6 @@ CREATE TABLE "Country" (
   "currencySymbol" text NULL,
   "timezones" text[] NULL,
   "slug" text NOT NULL,
-  "regionId" text NULL,
   "customerOperationsReadyAt" timestamp(3) NULL,
   "customerOperationsReadyById" text NULL,
   "readyForCustomerOperations" boolean NOT NULL DEFAULT false,
@@ -385,9 +359,9 @@ CREATE TABLE "Country" (
   "merchantOnboardingReadyById" text NULL,
   "outletInspectionPolicy" "OutletInspectionPolicy" NOT NULL DEFAULT 'MEAL_PLAN_ONLY',
   "currencyCode" text NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
-  CONSTRAINT "Country_currencyCode_fkey" FOREIGN KEY ("currencyCode") REFERENCES "Currency" ("code") ON UPDATE CASCADE ON DELETE SET NULL,
-  CONSTRAINT "Country_regionId_fkey" FOREIGN KEY ("regionId") REFERENCES "Region" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+  CONSTRAINT "Country_currencyCode_fkey" FOREIGN KEY ("currencyCode") REFERENCES "Currency" ("code") ON UPDATE CASCADE ON DELETE SET NULL
 );
 -- Create index "Country_code_key" to table: "Country"
 CREATE UNIQUE INDEX "Country_code_key" ON "Country" ("code");
@@ -395,8 +369,6 @@ CREATE UNIQUE INDEX "Country_code_key" ON "Country" ("code");
 CREATE INDEX "Country_currencyCode_idx" ON "Country" ("currencyCode");
 -- Create index "Country_name_key" to table: "Country"
 CREATE UNIQUE INDEX "Country_name_key" ON "Country" ("name");
--- Create index "Country_regionId_idx" to table: "Country"
-CREATE INDEX "Country_regionId_idx" ON "Country" ("regionId");
 -- Create index "Country_slug_idx" to table: "Country"
 CREATE INDEX "Country_slug_idx" ON "Country" ("slug");
 -- Create index "Country_slug_key" to table: "Country"
@@ -795,26 +767,6 @@ CREATE INDEX "CuisineCountry_countryId_idx" ON "CuisineCountry" ("countryId");
 CREATE INDEX "CuisineCountry_cuisineId_idx" ON "CuisineCountry" ("cuisineId");
 -- Create index "CuisineCountry_status_idx" to table: "CuisineCountry"
 CREATE INDEX "CuisineCountry_status_idx" ON "CuisineCountry" ("status");
--- Create "DeliveryZone" table
-CREATE TABLE "DeliveryZone" (
-  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
-  "cityId" text NOT NULL,
-  "name" text NOT NULL,
-  "boundaries" jsonb NOT NULL,
-  "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
-  "maxCourierCount" integer NULL,
-  "createdByAdminId" text NULL,
-  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY ("id"),
-  CONSTRAINT "DeliveryZone_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE CASCADE
-);
--- Create index "DeliveryZone_cityId_idx" to table: "DeliveryZone"
-CREATE INDEX "DeliveryZone_cityId_idx" ON "DeliveryZone" ("cityId");
--- Create index "DeliveryZone_cityId_name_key" to table: "DeliveryZone"
-CREATE UNIQUE INDEX "DeliveryZone_cityId_name_key" ON "DeliveryZone" ("cityId", "name");
--- Create index "DeliveryZone_status_idx" to table: "DeliveryZone"
-CREATE INDEX "DeliveryZone_status_idx" ON "DeliveryZone" ("status");
 -- Create "DietaryTag" table
 CREATE TABLE "DietaryTag" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -1479,7 +1431,6 @@ CREATE TABLE "MealPlanBatchZone" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "code" text NOT NULL,
   "mealPlanId" text NOT NULL,
-  "deliveryZoneId" text NULL,
   "cityId" text NOT NULL,
   "boundaries" jsonb NOT NULL,
   "windowStart" text NOT NULL,
@@ -1492,15 +1443,12 @@ CREATE TABLE "MealPlanBatchZone" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
-  CONSTRAINT "MealPlanBatchZone_deliveryZoneId_fkey" FOREIGN KEY ("deliveryZoneId") REFERENCES "DeliveryZone" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
   CONSTRAINT "MealPlanBatchZone_mealPlanId_fkey" FOREIGN KEY ("mealPlanId") REFERENCES "MealPlan" ("id") ON UPDATE CASCADE ON DELETE CASCADE
 );
 -- Create index "MealPlanBatchZone_cityId_idx" to table: "MealPlanBatchZone"
 CREATE INDEX "MealPlanBatchZone_cityId_idx" ON "MealPlanBatchZone" ("cityId");
 -- Create index "MealPlanBatchZone_code_key" to table: "MealPlanBatchZone"
 CREATE UNIQUE INDEX "MealPlanBatchZone_code_key" ON "MealPlanBatchZone" ("code");
--- Create index "MealPlanBatchZone_deliveryZoneId_idx" to table: "MealPlanBatchZone"
-CREATE INDEX "MealPlanBatchZone_deliveryZoneId_idx" ON "MealPlanBatchZone" ("deliveryZoneId");
 -- Create index "MealPlanBatchZone_mealPlanId_idx" to table: "MealPlanBatchZone"
 CREATE INDEX "MealPlanBatchZone_mealPlanId_idx" ON "MealPlanBatchZone" ("mealPlanId");
 -- Create index "MealPlanBatchZone_status_idx" to table: "MealPlanBatchZone"
@@ -2126,29 +2074,6 @@ CREATE TABLE "OutletOperatingHours" (
 CREATE UNIQUE INDEX "OutletOperatingHours_outletId_dayOfWeek_validFrom_key" ON "OutletOperatingHours" ("outletId", "dayOfWeek", "validFrom");
 -- Create index "OutletOperatingHours_outletId_idx" to table: "OutletOperatingHours"
 CREATE INDEX "OutletOperatingHours_outletId_idx" ON "OutletOperatingHours" ("outletId");
--- Create "ServiceArea" table
-CREATE TABLE "ServiceArea" (
-  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
-  "cityId" text NOT NULL,
-  "name" text NOT NULL,
-  "boundaries" jsonb NOT NULL,
-  "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
-  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "createdByAdminId" text NULL,
-  "mode" "ServiceAreaMode" NOT NULL DEFAULT 'WAITLIST',
-  PRIMARY KEY ("id"),
-  CONSTRAINT "ServiceArea_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE CASCADE
-);
--- Create index "ServiceArea_cityId_idx" to table: "ServiceArea"
-CREATE INDEX "ServiceArea_cityId_idx" ON "ServiceArea" ("cityId");
--- Create index "ServiceArea_cityId_name_key" to table: "ServiceArea"
-CREATE UNIQUE INDEX "ServiceArea_cityId_name_key" ON "ServiceArea" ("cityId", "name");
--- Create index "ServiceArea_mode_idx" to table: "ServiceArea"
-CREATE INDEX "ServiceArea_mode_idx" ON "ServiceArea" ("mode");
--- Create index "ServiceArea_status_idx" to table: "ServiceArea"
-CREATE INDEX "ServiceArea_status_idx" ON "ServiceArea" ("status");
-
 -- Clerk webhook inbox (Go ADR-0002 §2.10). One row per verified delivery,
 -- keyed by its svix-id: a redelivery is recognised and ignored. Written only
 -- by the Go backend's IAM module.

@@ -27,6 +27,12 @@ cutover.
 | `Country`, `City`, `Zone` | geography | Express | 8D (read) |
 | `ConsumerAddress`, `ConsumerMarket` | customer | Express | 8D (read) |
 
+Removed in geography slice 2 (Go ADR-0003 D4, D5; migration
+`retire_region_service_area_delivery_zone`): `Region`, `ServiceArea`,
+`DeliveryZone`, `Country.regionId` and `MealPlanBatchZone.deliveryZoneId`.
+`Country` gained `updatedAt`; its writer is still Express, which sets it
+through Prisma.
+
 ## Exception: column-disjoint writers on principal tables (Go ADR-0002 §3.2)
 
 During the IAM transition, a principal table may have two writers **only on
