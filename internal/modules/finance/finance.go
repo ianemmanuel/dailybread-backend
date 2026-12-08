@@ -48,6 +48,10 @@ func (m *Module) FinancialReadiness(ctx context.Context, countryID string) (Read
 	return m.store.Readiness(ctx, countryID)
 }
 
+// DescribeReasons is describeFinancialReadinessReasons: the admin-displayable
+// label of each readiness reason, in order (the country writes' refusals).
+func DescribeReasons(reasons []string) []string { return readiness.Describe(reasons) }
+
 // ActivePaymentMethodCounts counts a country's ACTIVE payment methods by direction.
 func (m *Module) ActivePaymentMethodCounts(ctx context.Context, countryID string) (PaymentMethodCounts, error) {
 	return m.store.ActivePaymentMethodCounts(ctx, countryID)

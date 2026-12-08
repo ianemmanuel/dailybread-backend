@@ -23,10 +23,13 @@ type scenario struct {
 
 // retired says why a scenario has no Express side any more ("" = run it).
 func (r *runner) retired(sc scenario) string {
-	if sc.name == cliScenario {
+	switch sc.name {
+	case cliScenario:
 		return cliRetired(r.expressDir)
+	case countriesScenario:
+		return countryRetired(r.expressDir)
 	}
-	return ""
+	return iamRetired(r.expressDir)
 }
 
 const cliScenario = "8F-2e super-admin CLI"
@@ -183,6 +186,7 @@ func (r *runner) scenarios() []scenario {
 		{"A1-A3 reviewer availability", reviewers()},
 		// Last: fix27 sets its accounts aside for the rest of the run.
 		{cliScenario, superadminCLI()},
+		{countriesScenario, countrySteps()},
 	}
 }
 

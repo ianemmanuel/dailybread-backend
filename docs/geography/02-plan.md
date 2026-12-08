@@ -58,7 +58,8 @@ The old `City`/`Zone` system stays authoritative for a consumer until that consu
 **Model:** Opus. **CUSTOM PROMPT** (parity harness, cutover, cross-module). Depends on 2.
 - **Goal:** Go serves C1 `GET /api/admin/v1/countries`, C3 `GET /api/admin/v1/countries/{ref}` and P7 `GET /api/meta/v1/countries` with parity.
 - **Scope:** the three reads; counts and checklist inputs through the owning modules' root contracts; read-only port of finance readiness in a new `finance` module, marked `TEMPORARY: remove when the Finance module moves to Go` in its package comment and ownership notes (decision 10); provider credential variables in Go config.
-- **Out of scope:** any write; C2, C12, C14 (stay in Express); C11.
+- **Out of scope:** any write; C12 (stays in Express until slice 11); C11; C2, C14 (below).
+- **C2, C14 stay in Express; owned by the Merchant Management migration; CITY-scope leak (decision 9) remains on them until then.** They are merchant data under a `/countries` path, so no slice of this plan moves them (`docs/backlog/merchant-migration.md`).
 - **Intended differences:** out of scope is 404 (G-5); a CITY scope gets identity fields and own city only (decision 9). List each in the harness; do not normalise them away.
 - **Files:** `internal/modules/geography/`, new `internal/modules/finance/`, `internal/modules/merchant/`, `cmd/sessiondiff/`, `deploy/local/Caddyfile`, `sqlc.yaml`; source `admin.country.service.ts`, `modules/finance/services/finance.readiness.*`, `modules/meta/controllers/countries/`.
 - **Tables (read):** `Country`, `City`, catalogue/compliance/finance join tables.
@@ -196,4 +197,4 @@ The old `City`/`Zone` system stays authoritative for a consumer until that consu
 
 ## Not in this plan
 
-Outlet delivery areas, routing and feasibility (Delivery); coverage analytics and heat maps (spec §9); `AdministrativeArea`; cross-area delivery permissions; approval workflow; real consumers of the geography events; pre-launch interest gathering (future growth/marketing module); porting Finance (which removes the temporary readiness copy); moving the remaining Express merchant and customer routes to Go.
+C2 `GET /countries/insights/onboarding` and C14 `GET /countries/{ref}/merchants` (Merchant Management migration, `docs/backlog/merchant-migration.md`); outlet delivery areas, routing and feasibility (Delivery); coverage analytics and heat maps (spec §9); `AdministrativeArea`; cross-area delivery permissions; approval workflow; real consumers of the geography events; pre-launch interest gathering (future growth/marketing module); porting Finance (which removes the temporary readiness copy); moving the remaining Express merchant and customer routes to Go.

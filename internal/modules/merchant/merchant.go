@@ -74,6 +74,12 @@ func (m *Module) MerchantAccountCounts(ctx context.Context, countryIDs []string)
 	return m.countries.AccountCounts(ctx, countryIDs)
 }
 
+// ActiveMerchantAccountCount counts a country's ACTIVE, undeleted merchant
+// accounts (what a country's deactivation reports).
+func (m *Module) ActiveMerchantAccountCount(ctx context.Context, countryID string) (int, error) {
+	return m.countries.ActiveAccountCount(ctx, countryID)
+}
+
 // MerchantTypeLinkCounts counts each country's MerchantTypeCountry links.
 func (m *Module) MerchantTypeLinkCounts(ctx context.Context, countryIDs []string) (map[string]MerchantTypeLinkCounts, error) {
 	return m.countries.TypeLinkCounts(ctx, countryIDs)

@@ -66,6 +66,9 @@ var fixtureTables = map[string]bool{
 	"AuditLog": true, // only the admin_user.activated rows of the run's own actors
 	// 8F-2d: open applications assigned to fixture reviewers (A3's caseload).
 	"MerchantApplication": true,
+	// Geography slice 4: the countries' launch checklist and live merchants.
+	"MerchantAccount": true, "MerchantTypeCountry": true, "DocumentTypeConfig": true,
+	"CountryProviderAccount": true, "CountryPaymentMethod": true, "CountryFinancialConfig": true,
 }
 
 func keyColumn(table string) string {

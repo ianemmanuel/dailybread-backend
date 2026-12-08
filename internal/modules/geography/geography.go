@@ -1,8 +1,9 @@
 // Package geography is Country → City → Zone (Go ADR-0003). It holds what
 // the customer session needs (8D, Go ADR-0002 §3.1): the operating cities
 // with their geometry, and the pure point/zone rules of @repo/geo; and, since
-// geography slice 3, the country reads (C1, C3, P7). Read-only: Express
-// writes these tables.
+// geography slice 3, the country reads (C1, C3, P7) and, since slice 4, the
+// country writes (C4-C10): Geography is the only writer of Country. Express
+// still writes City and Zone.
 //
 // This root package is the module's contract and wiring only (Go ADR-0001
 // rule 1); the implementation is in internal/geo (model and rules),
@@ -19,6 +20,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
 )
 
 // The model, documented in internal/geo.
@@ -67,7 +69,17 @@ type Deps struct {
 	Merchants     Merchants
 	DocumentTypes DocumentTypes
 	Finance       Finance
+	// Outbox carries geography.country.changed (ADR-0003 §9); Geography
+	// registers its acknowledging handler on it. nil: enqueued only (tests).
+	Outbox *outbox.Outbox
 }
+
+// TopicCountryChanged is the country event (ADR-0003 §9): activated,
+// deactivated, readiness_changed.
+const TopicCountryChanged = countries.TopicCountryChanged
+
+// CountryChanged is its payload.
+type CountryChanged = countries.CountryChanged
 
 // Module is Geography as the app sees it.
 type Module struct {
@@ -75,21 +87,27 @@ type Module struct {
 	countries *countries.Handlers
 }
 
-// New returns the module over db (a pool, or a transaction in tests).
+// New returns the module over db (a pool, or a transaction in tests). The
+// country writes need db to open transactions (a pool or a transaction).
 func New(db store.DB, d Deps) *Module {
+	if d.Outbox != nil {
+		// Until a consumer exists (ADR-0003 §9: an unhandled topic is dead-lettered).
+		d.Outbox.Handle(countries.TopicCountryChanged, countries.AcknowledgeCountryChanged)
+	}
 	return &Module{
 		cities: store.NewCities(db),
 		countries: &countries.Handlers{Store: store.NewCountries(db),
-			Merchants: d.Merchants, DocumentTypes: d.DocumentTypes, Finance: d.Finance},
+			Merchants: d.Merchants, DocumentTypes: d.DocumentTypes, Finance: d.Finance, Outbox: d.Outbox},
 	}
 }
 
 // Name implements app.Module.
 func (*Module) Name() string { return "geography" }
 
-// RegisterRoutes implements app.Module: the country reads (slice 3). Every
-// write on these paths stays in Express until slice 4; the gateway sends Go
-// only these GETs. A trailing slash is the same route, as in Express.
+// RegisterRoutes implements app.Module: the country reads (slice 3) and
+// writes (slice 4). The other routes under /countries (cities, merchants,
+// insights, merchant types) stay in Express; the gateway sends Go only these.
+// A trailing slash is the same route, as in Express.
 func (m *Module) RegisterRoutes(r httpx.Routes) {
 	read := iam.Permission(iam.PermSettingsGeographyRead)
 	h := m.countries
@@ -97,6 +115,20 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	r.Admin.Handle("GET /api/admin/v1/countries/{$}", read, h.List)
 	r.Admin.Handle("GET /api/admin/v1/countries/{countryRef}", read, h.Get)
 	r.Admin.Handle("GET /api/admin/v1/countries/{countryRef}/{$}", read, h.Get)
+	write := iam.Permission(iam.PermSettingsGeographyWrite)
+	for action, hf := range map[string]httpx.HandlerFunc{
+		"activate":                h.Activate,
+		"deactivate":              h.Deactivate,
+		"ready-for-merchants":     h.MerchantOnboarding(true),
+		"not-ready-for-merchants": h.MerchantOnboarding(false),
+		"ready-for-customers":     h.CustomerOperations(true),
+		"not-ready-for-customers": h.CustomerOperations(false),
+		"inspection-policy":       h.InspectionPolicy,
+	} {
+		p := "PATCH /api/admin/v1/countries/{countryRef}/" + action
+		r.Admin.Handle(p, write, hf)
+		r.Admin.Handle(p+"/{$}", write, hf)
+	}
 	// Any signed-in merchant user, as Express's merchantAuthChain (no state gate).
 	r.Merchant.Handle("GET /api/meta/v1/countries", auth.Required, h.Onboarding)
 	r.Merchant.Handle("GET /api/meta/v1/countries/{$}", auth.Required, h.Onboarding)

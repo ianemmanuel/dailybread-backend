@@ -25,3 +25,10 @@ SELECT DISTINCT mtc."countryId"
 FROM "MerchantTypeCountry" mtc
 JOIN "MerchantType" mt ON mt."id" = mtc."merchantTypeId"
 WHERE mtc."status" = 'ACTIVE' AND mt."status" = 'ACTIVE' AND mt."deletedAt" IS NULL;
+
+-- name: ActiveMerchantAccountCount :one
+-- A country's live merchants as deactivateCountry counts them (status
+-- ACTIVE, not deleted): reported, not a gate.
+SELECT count(*)::int
+FROM "MerchantAccount"
+WHERE "countryId" = @country_id AND "status" = 'ACTIVE' AND "deletedAt" IS NULL;

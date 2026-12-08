@@ -57,3 +57,9 @@ func (c *Countries) OfferingMerchantTypes(ctx context.Context) ([]string, error)
 	}
 	return ids, err
 }
+
+// ActiveAccountCount counts a country's ACTIVE, undeleted merchant accounts.
+func (c *Countries) ActiveAccountCount(ctx context.Context, countryID string) (int, error) {
+	n, err := c.q.ActiveMerchantAccountCount(ctx, countryID)
+	return int(n), err
+}

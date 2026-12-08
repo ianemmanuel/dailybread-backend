@@ -32,13 +32,15 @@ const (
 	PermAdminUsersRolesAssign                PermissionKey = "admin_users:roles:assign"
 	PermAdminUsersAccountsManageAvailability PermissionKey = "admin_users:accounts:manage_availability"
 
-	// Geography's country reads (geography slice 3).
-	PermSettingsGeographyRead PermissionKey = "settings:geography:read"
+	// Geography's country reads (geography slice 3) and writes (slice 4).
+	PermSettingsGeographyRead  PermissionKey = "settings:geography:read"
+	PermSettingsGeographyWrite PermissionKey = "settings:geography:write"
 )
 
 // GoPermissionKeys lists every key above.
 var GoPermissionKeys = []PermissionKey{
 	PermSettingsGeographyRead,
+	PermSettingsGeographyWrite,
 	PermMerchantsComplianceRead,
 	PermMerchantsAppealsRead,
 	PermMerchantsProfilesModerate,

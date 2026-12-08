@@ -61,7 +61,8 @@ func (r *run) flows() error {
 				return err
 			}
 			// Geography slice 3: the country reads are Go's (GET only, one
-			// segment); the deeper routes and every write stay in Express.
+			// segment); slice 4: the seven country writes (PATCH only). The
+			// other /countries routes stay in Express.
 			for _, p := range []string{countries, countries + "/", countries + "/kenya", meta} {
 				res, err := r.send("GET", p, nil, false)
 				if err != nil {
@@ -71,9 +72,20 @@ func (r *run) flows() error {
 					return err
 				}
 			}
+			for _, a := range []string{"activate", "deactivate", "ready-for-merchants", "not-ready-for-merchants",
+				"ready-for-customers", "not-ready-for-customers", "inspection-policy", "activate/"} {
+				res, err := r.send("PATCH", countries+"/kenya/"+a, nil, false)
+				if err != nil {
+					return err
+				}
+				if err := res.expect("PATCH "+countries+"/kenya/"+a, 401, "MISSING_TOKEN", "go"); err != nil {
+					return err
+				}
+			}
 			for _, c := range []struct{ method, path string }{
 				{"GET", countries + "/insights/onboarding"}, {"GET", countries + "/kenya/merchant-types"},
-				{"GET", countries + "/kenya/merchants"}, {"PATCH", countries + "/kenya/activate"}, {"POST", countries},
+				{"GET", countries + "/kenya/merchants"}, {"POST", countries + "/kenya/merchant-types"},
+				{"POST", countries + "/kenya/cities"}, {"PATCH", countries + "/kenya"}, {"POST", countries},
 			} {
 				res, err := r.send(c.method, c.path, nil, false)
 				if err != nil {
@@ -265,6 +277,63 @@ func (r *run) flows() error {
 				}
 			}
 			_, err = r.call("GET", countries+"/no-such-country-"+r.m.Marker, nil, 404, "NOT_FOUND")
+			return err
+		}},
+		{"geography slice 4: a country write through the gateway, served by Go, then reverted", func() error {
+			// Kenya's inspection policy, changed and changed back: the one
+			// write that touches no go-live state and enqueues no event.
+			var id, slug, policy, status string
+			if err := r.db.QueryRow(r.ctx, `SELECT "id", "slug", "outletInspectionPolicy"::text, "status"::text FROM "Country" WHERE "code" = 'KE'`).Scan(&id, &slug, &policy, &status); err != nil {
+				return err
+			}
+			ke := countries + "/" + slug
+			other := map[string]string{"NONE": "ALL", "MEAL_PLAN_ONLY": "ALL", "ALL": "MEAL_PLAN_ONLY"}[policy]
+			outboxBefore, err := r.count(`SELECT count(*) FROM "OutboxMessage" WHERE "key" = $1`, id)
+			if err != nil {
+				return err
+			}
+			for _, p := range []string{other, policy} {
+				var before time.Time
+				if err := r.db.QueryRow(r.ctx, `SELECT "updatedAt" FROM "Country" WHERE "id" = $1`, id).Scan(&before); err != nil {
+					return err
+				}
+				if _, err := r.call("PATCH", ke+"/inspection-policy", map[string]any{"policy": p}, 200, ""); err != nil {
+					return err
+				}
+				var got string
+				var after time.Time
+				if err := r.db.QueryRow(r.ctx, `SELECT "outletInspectionPolicy"::text, "updatedAt" FROM "Country" WHERE "id" = $1`, id).Scan(&got, &after); err != nil {
+					return err
+				}
+				audits, err := r.count(`SELECT count(*) FROM "AuditLog" WHERE "entityType" = 'Country' AND "entityId" = $1
+					AND "action" = 'country.inspection_policy_changed' AND "adminUserId" = $2 AND "changes"->'after'->>'outletInspectionPolicy' = $3`, id, actor, p)
+				if err != nil {
+					return err
+				}
+				if err := errors.Join(want("policy", got, p), want("updatedAt advanced", after.After(before), true), want("audit row (same transaction)", audits >= 1, true)); err != nil {
+					return err
+				}
+			}
+			outboxAfter, err := r.count(`SELECT count(*) FROM "OutboxMessage" WHERE "key" = $1`, id)
+			if err != nil {
+				return err
+			}
+			if err := want("outbox messages for an inspection-policy change", outboxAfter, outboxBefore); err != nil {
+				return err
+			}
+			// Refusals write nothing: an invalid policy, an unknown ref, and
+			// the lifecycle no-op for Kenya's current status.
+			if _, err := r.call("PATCH", ke+"/inspection-policy", map[string]any{"policy": "nope"}, 400, "INVALID_POLICY"); err != nil {
+				return err
+			}
+			if _, err := r.call("PATCH", countries+"/no-such-country-"+r.m.Marker+"/activate", nil, 404, "NOT_FOUND"); err != nil {
+				return err
+			}
+			noop, code := "deactivate", "ALREADY_INACTIVE"
+			if status == "ACTIVE" {
+				noop, code = "activate", "ALREADY_ACTIVE"
+			}
+			_, err = r.call("PATCH", ke+"/"+noop, nil, 400, code)
 			return err
 		}},
 		{"W1 create a merchant_ops COUNTRY admin: pending, no grants", func() error {

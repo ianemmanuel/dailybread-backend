@@ -51,3 +51,34 @@ func TestCLIScenarioRetiresWithTheExpressCommand(t *testing.T) {
 		}
 	}
 }
+
+// The route manifest snapshot decides which route scenarios still have an
+// Express side: IAM's since the 8F-2 cutover, the country writes' after
+// geography slice 4. Without a snapshot nothing retires.
+func TestRouteScenariosRetireWithTheirExpressRoutes(t *testing.T) {
+	expressDir := t.TempDir()
+	if iamRetired(expressDir) != "" || countryRetired(expressDir) != "" {
+		t.Fatal("retired without a snapshot")
+	}
+	snap := filepath.Join(expressDir, filepath.FromSlash(routeSnapshotFile))
+	if err := os.MkdirAll(filepath.Dir(snap), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(s string) {
+		if err := os.WriteFile(snap, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("  \"GET /users  admin_users:profiles:read\",\n  \"PATCH /countries/:countryRef/activate  settings:geography:write\",\n")
+	if iamRetired(expressDir) != "" || countryRetired(expressDir) != "" {
+		t.Fatal("retired with both route sets present")
+	}
+	write("  \"PATCH /countries/:countryRef/activate  settings:geography:write\",\n")
+	if !strings.HasPrefix(iamRetired(expressDir), "retired:") || countryRetired(expressDir) != "" {
+		t.Fatal("IAM should retire, the country writes should run")
+	}
+	write("  \"GET /countries/:countryRef/cities  settings:geography:read\",\n")
+	if !strings.HasPrefix(countryRetired(expressDir), "retired:") {
+		t.Fatal("the country writes should retire")
+	}
+}

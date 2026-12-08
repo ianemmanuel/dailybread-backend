@@ -10,7 +10,8 @@ Go reads the tables below. Since slice 8E it writes its own
 `MerchantUser` and `ConsumerAccount` (from the 8E cutover, when the gateway
 routes the merchant and customer webhooks to Go). Since the 8F-2 cutover
 (2026-12-05) it is the sole writer of the admin identity tables and the
-permission catalog. Express writes everything else. Add a row when a module claims a table; change "Writer today" at its
+permission catalog, and since geography slice 4 the sole writer of `Country`.
+Express writes everything else. Add a row when a module claims a table; change "Writer today" at its
 cutover.
 
 | Table | Owning Go module | Writer today | Since |
@@ -20,21 +21,22 @@ cutover.
 | `MerchantUser` | iam (principal; see the exception below) | Express | 8C (read) |
 | `ConsumerAccount` | iam (principal; `fullName`, `phone`, `countryId` are Customer's, see below) | Express | 8C (read) |
 | `ClerkWebhookEvent` | iam (the webhook inbox) | Go only | 8E |
-| `OutboxMessage` | platform/outbox (generic; each module owns its topics; iam: the admin Clerk revocations) | Go only | recon 05 PR B |
-| `AuditLog` | (audit; Express) | Express; **Go appends system entries only** (below) | 8E |
+| `OutboxMessage` | platform/outbox (generic; each module owns its topics; iam: the admin Clerk revocations; geography: `geography.country.changed`) | Go only | recon 05 PR B |
+| `AuditLog` | (audit; Express) | Express; **Go appends only**: system entries (below), the admin identity writes (8F-2), the Country writes (geography slice 4) | 8E |
 | `MerchantAccount`, `MerchantApplication`, `MerchantProfile`, `Outlet`, `MerchantPayoutAccount`, `MerchantComplianceCase`, `MerchantAppeal` | merchant | Express | 8C/8D (read) |
 | `MenuItem` | meals | Express | 8D (read) |
-| `Country`, `City`, `Zone` | geography | Express | 8D (read) |
+| `Country` | geography | **Go (geography), sole writer** (below); Express reads | geography slice 4 |
+| `City`, `Zone` | geography | Express | 8D (read) |
 | `ConsumerAddress`, `ConsumerMarket` | customer | Express | 8D (read) |
-| `MerchantType`, `MerchantTypeCountry` | merchant (read through `CountriesOfferingMerchantTypes`, `MerchantTypeLinkCounts`; `MerchantAccount` through `MerchantAccountCounts`) | Express | geography slice 3 (read) |
+| `MerchantType`, `MerchantTypeCountry` | merchant (read through `CountriesOfferingMerchantTypes`, `MerchantTypeLinkCounts`; `MerchantAccount` through `MerchantAccountCounts`, `ActiveMerchantAccountCount`) | Express | geography slice 3 (read) |
 | `DocumentTypeConfig` | compliance (`DocumentTypeCounts`) | Express | geography slice 3 (read) |
 | `CountryPaymentMethod`, `CountryFinancialConfig`, `CountryProviderAccount`, `PaymentProvider`, `PaymentMethod`, `Currency` | finance (**TEMPORARY**, below) | Express | geography slice 3 (read) |
 
 Removed in geography slice 2 (Go ADR-0003 D4, D5; migration
 `retire_region_service_area_delivery_zone`): `Region`, `ServiceArea`,
 `DeliveryZone`, `Country.regionId` and `MealPlanBatchZone.deliveryZoneId`.
-`Country` gained `updatedAt`; its writer is still Express, which sets it
-through Prisma.
+`Country` gained `updatedAt`; since slice 4 Go sets it on every write (and
+conditions each write on it, ADR-0003 §2).
 
 ## TEMPORARY: Finance's read-only readiness copy (geography slice 3)
 
@@ -50,6 +52,33 @@ the two files when both repositories are present). Which provider aliases
 have credentials is read from the names of the `FINANCE_PROVIDER_SECRET__*`
 variables in Go's environment, never their values. **Remove the module when
 the Finance module moves to Go**: it then owns these tables and the rule.
+
+## Go only: Country (geography slice 4)
+
+Go (`geography/internal/store`, `queries/writes.sql`) is the only runtime
+writer of `Country`. The routes that write it are Go's alone behind the
+gateway (`@goCountryWrites`): C4-C10, `PATCH /api/admin/v1/countries/{ref}/`
+`activate`, `deactivate`, `ready-for-merchants`, `not-ready-for-merchants`,
+`ready-for-customers`, `not-ready-for-customers`, `inspection-policy`. Each
+write, its `AuditLog` row (entityType `Country`) and its
+`geography.country.changed` outbox message (C4-C9) commit in one
+transaction, conditional on the `updatedAt` the request read. Express still
+**reads** `Country`. Its other routes under `/countries` (cities, merchants,
+insights, merchant types) write other tables and stay in Express.
+
+**Seeds** (decided in slice 4): the two bootstrap seeds run by `pnpm db:seed`
+keep writing reference-data columns that no Go route writes, never the
+lifecycle, readiness or policy columns: `countries.seed.ts` (name, slug,
+currency, currencySymbol, phoneCode, timezones; `status` INACTIVE only when it
+creates a row) and `backfill-country-currency.seed.ts` (a null
+`currencyCode`). The dev script `seed/dev/kenya-onboarding-test-data.ts` no
+longer activates Kenya: it requires the country to be activated in the ERP.
+When Go takes over reference data, the seeds move with it.
+
+**Enforced:** `TestGoIsTheSoleWriterOf` (`iam/internal/archtest`, Country's
+root `geography/internal/store`) and DailyBread's
+`apps/backend/src/modules/admin/country-writes.guard.test.ts` (no Express or
+`packages/database` write but the two seeds, which may not name a Go column).
 
 ## Exception: column-disjoint writers on principal tables (Go ADR-0002 §3.2)
 

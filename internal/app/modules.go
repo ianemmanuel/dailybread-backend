@@ -45,7 +45,7 @@ func newModules(d Deps) modules {
 		}),
 	}
 	m.geography = geography.New(d.DB, geography.Deps{
-		Merchants: m.merchant, DocumentTypes: m.compliance, Finance: m.finance,
+		Merchants: m.merchant, DocumentTypes: m.compliance, Finance: m.finance, Outbox: m.outbox,
 	})
 	m.customer = customer.New(d.DB, m.geography)
 	// IAM declares what it needs (TenantResolver, the session contributors);

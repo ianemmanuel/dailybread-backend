@@ -46,17 +46,27 @@
 	}
 
 	# Geography slice 3: the country READS only (C1, C3, P7; byte-equal per
-	# `task session-diff` but for G-5 and decision 9). GET only: every country
-	# write stays in Express until slice 4. The admin path takes at most ONE
-	# segment after /countries, so C2 /countries/insights/onboarding and every
-	# /countries/{ref}/... route (merchant-types, merchants, the PATCH
-	# transitions) stay in Express. A named matcher ANDs its lines (method AND
+	# `task session-diff` but for G-5 and decision 9). GET only. The admin path
+	# takes at most ONE segment after /countries, so C2
+	# /countries/insights/onboarding and every /countries/{ref}/... GET
+	# (cities, merchants, merchant-types) stay in Express. A named matcher ANDs its lines (method AND
 	# path), so this cannot live inside @go, whose path lines OR.
 	@goCountryReads {
 		method GET
 		path_regexp ^/api/admin/v1/countries(/[^/]+)?/?$|^/api/meta/v1/countries/?$
 	}
 	handle @goCountryReads {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+
+	# Geography slice 4: the country writes C4-C10, PATCH only. Every other
+	# route under /countries (cities, merchants, insights, merchant types)
+	# stays on Express.
+	@goCountryWrites {
+		method PATCH
+		path_regexp ^/api/admin/v1/countries/[^/]+/(activate|deactivate|ready-for-merchants|not-ready-for-merchants|ready-for-customers|not-ready-for-customers|inspection-policy)/?$
+	}
+	handle @goCountryWrites {
 		reverse_proxy {$GO_UPSTREAM}
 	}
 
