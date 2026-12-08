@@ -12,14 +12,15 @@ import (
 // soleWriters are the tables Go writes alone, each with the one place in
 // Go allowed to write it (relative to the repository's internal/;
 // docs/table-ownership.md, "Go only"): the admin identity tables and the
-// permission catalog since the 8F-2 cutover, Country since geography slice 4.
+// permission catalog since the 8F-2 cutover, Country since geography slice 4,
+// MarketplaceArea and GeographyRevision since slice 5.
 var soleWriters = []struct {
 	tables []string
 	root   string
 }{
 	{[]string{"AdminUser", "AdminUserScope", "AdminUserPermission", "AdminPermissionSetup",
 		"AdminPermission", "AdminRole", "AdminRolePermission"}, "modules/iam/internal/realms/admin/"},
-	{[]string{"Country"}, "modules/geography/internal/store/"},
+	{[]string{"Country", "MarketplaceArea", "GeographyRevision"}, "modules/geography/internal/store/"},
 }
 
 // writeRe matches a SQL write to one of tables, quoted as in Go source
@@ -89,5 +90,38 @@ func TestAdminWritePattern(t *testing.T) {
 		if got != want {
 			t.Errorf("%q: got %q, want %q", src, got, want)
 		}
+	}
+}
+
+// TestGeographyRevisionIsAppendOnly: the history table is only ever inserted
+// into (Go ADR-0003 §2.7). No UPDATE or DELETE of it exists anywhere in Go,
+// test files included.
+func TestGeographyRevisionIsAppendOnly(t *testing.T) {
+	root := filepath.Dir(filepath.Dir(filepath.Dir(internalDir(t))))
+	re := regexp.MustCompile(`(?i)(UPDATE|DELETE\s+FROM)\s+\\?"GeographyRevision\\?"`)
+	inserts := 0
+	insertRe := writeRe([]string{"GeographyRevision"})
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || (!strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, ".sql")) {
+			return err
+		}
+		if strings.HasSuffix(path, "writers_test.go") {
+			return nil // this file names the pattern
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, m := range re.FindAllString(string(b), -1) {
+			t.Errorf("%s: %s: GeographyRevision is append-only", path, m)
+		}
+		inserts += len(insertRe.FindAllString(string(b), -1))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inserts == 0 {
+		t.Error("found no INSERT INTO GeographyRevision: the test would pass vacuously")
 	}
 }

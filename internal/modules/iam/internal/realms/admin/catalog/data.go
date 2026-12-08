@@ -109,6 +109,10 @@ var Permissions = []Permission{
 	{Key: "settings:zones:write", Module: "settings", Description: "Draw, adjust, retire, and pause/resume operational zones within cities in your scope"},
 	{Key: "settings:zones:set_level", Module: "settings", Description: "Promote or demote a zone's capability level (e.g. enable meal plans in a zone) — the strategic launch decision, separate from routine zone editing"},
 	{Key: "settings:zones:receive_alert", Module: "settings", Description: "Receive an in-app notification (and email, for country/city-scoped admins) when a zone in your scope is suspended, retired, reactivated, or has its capability level changed"},
+	// Geography slice 5 (Go ADR-0003 §7, decision 14): added before the routes that use them.
+	{Key: "settings:zones:set_capabilities", Module: "settings", Description: "Activate or deactivate an operational zone and switch its capabilities (ordering, platform and merchant delivery, pickup, meal plans); replaces settings:zones:set_level"},
+	{Key: "settings:restrictions:read", Module: "settings", Description: "View geographic restrictions (scheduled, active, expired, lifted) and their history"},
+	{Key: "settings:restrictions:write", Module: "settings", Description: "Create, modify and lift geographic restrictions"},
 }
 
 // Roles are the seven roles, in the TS file's order.
@@ -147,6 +151,7 @@ var pools = map[string][]string{
 		"settings:zones:read",
 		"settings:zones:write",
 		"settings:zones:set_level",
+		"settings:zones:set_capabilities",
 		"settings:zones:receive_alert",
 		"settings:merchant_types:read",
 		"settings:merchant_types:write",
@@ -163,6 +168,8 @@ var pools = map[string][]string{
 		"marketing:promotions:read",
 		"marketing:promotions:manage",
 		"marketing:promotions:publish",
+		"settings:restrictions:read",
+		"settings:restrictions:write",
 	},
 	"finance": {
 		"merchants:accounts:read",
@@ -239,11 +246,13 @@ var pools = map[string][]string{
 		"settings:zones:read",
 		"settings:zones:write",
 		"settings:zones:set_level",
+		"settings:zones:set_capabilities",
 		"settings:zones:receive_alert",
 		"settings:documents:read",
 		"settings:merchant_types:read",
 		"admin_users:permissions:manage",
 		"settings:action_reasons:write",
+		"settings:restrictions:read",
 	},
 	"customer_care": {
 		"customers:profiles:read",
@@ -254,6 +263,7 @@ var pools = map[string][]string{
 		"orders:all:read",
 		"merchants:accounts:read",
 		"merchants:meals:read",
+		"settings:restrictions:read",
 	},
 	"courier_ops": {
 		"couriers:profiles:read",
@@ -264,5 +274,6 @@ var pools = map[string][]string{
 		"orders:all:read",
 		"settings:zones:read",
 		"settings:zones:receive_alert",
+		"settings:restrictions:read",
 	},
 }
