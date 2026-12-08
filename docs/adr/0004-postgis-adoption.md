@@ -1,6 +1,6 @@
 # ADR-0004 (Go backend): PostGIS adoption
 
-- **Status:** Proposed (2026-12-08).
+- **Status:** Accepted (2026-12-08).
 - **Amends:** product ADR-0006 §1 ("no Atlas Pro features … extensions") and this repository's `CLAUDE.md` schema rule 9. The amendment is narrow: one extension, created outside Atlas.
 - **Evidence:** `docs/geography/01-postgis-spike.md`. **Needed by:** Go ADR-0003.
 - Not to be confused with product ADR-0004 (shared-database rules).
@@ -17,7 +17,7 @@ No Go geometry library. Geometry enters as GeoJSON through `ST_GeomFromGeoJSON`,
 
 ## 3. Image
 
-One Dockerfile, `deploy/postgres/Dockerfile`, used by local development and both CI pipelines.
+One Dockerfile, `deploy/postgres/Dockerfile`. Local development and both CI pipelines run the image published from it (§4).
 
 - `FROM` an official Debian `postgres:17.x` tag, pinned by tag **and digest**. Not `postgis/postgis`: its 17-3.5 image is Debian 11 on PG 17.5 and installs extensions into `public`.
 - `apt-get install -y --no-install-recommends postgresql-17 postgresql-17-postgis-3`, both pinned, **together**: installing only PostGIS on 17.6 failed (`undefined symbol: heap_datum_check`). The spike's working result was PG 17.12 + PostGIS 3.7.0. Slice 1 uses the newest base tag that matches the server package so apt need not upgrade the server; that exact combination is not yet tested.
@@ -26,18 +26,19 @@ One Dockerfile, `deploy/postgres/Dockerfile`, used by local development and both
 
 PGDG removes superseded package versions from its main repository. A build that fails for that reason is fixed by moving both pins in one reviewed change.
 
-## 4. CI: build in the job, do not publish
+## 4. Publishing: a public GHCR package
 
-Chosen: each CI job runs `docker build` from the checked-out Dockerfile and `docker run`s `db` and `atlas-dev`, replacing the `services:` containers (service containers cannot be built).
+The image is published as `ghcr.io/ianemmanuel/dailybread-postgres`, a **public** package, so both CI pipelines and developers pull it without credentials. The repository is public and stays public.
 
-| | Build in the job (chosen) | Publish to a registry |
-|---|---|---|
-| Source of truth | the Dockerfile at the commit under test | an image that can lag the Dockerfile |
-| Setup | none | publish workflow, package visibility, a pull token for DailyBread's CI |
-| Publishes anything | no | yes, an artifact under the account |
-| Cost | about a minute per run (estimate, not measured) | faster pulls |
+- A workflow, `.github/workflows/postgres-image.yml`, builds on pull requests that touch `deploy/postgres/` (no push) and builds and pushes on `main`. It pushes with the workflow's `GITHUB_TOKEN`; only that job has `packages: write`.
+- Tags are immutable and name the content: `<postgres>-postgis<version>-r<n>`. The workflow refuses to overwrite a tag. No `latest`. Consumers pin the tag and digest.
+- The image carries the `org.opencontainers.image.source` label so the package is linked to the repository. `linux/amd64` only.
+- A new package may be created **private** by GitHub. The owner then sets it to Public once, in the package settings; a workflow token cannot. Until that is done, consumers cannot pull.
+- Changing the image is two steps: merge the Dockerfile change with a new tag (publishes), then move the consumers to that tag.
 
-DailyBread's CI already checks out this repository to build its database, so it builds from the same file. Revisit publishing if the build time hurts or PGDG pin removal breaks runs often.
+**Rule: no secrets in the repository or the image.** No secret in a committed file, `ENV`, `ARG` or layer; database passwords are supplied at run time (the CI and local values are throwaway). CI secrets exist only as GitHub Actions secrets. The publish job never runs pull-request code with a write token.
+
+Not chosen: building the image inside each CI job. It publishes nothing, but adds build time to every run and breaks every run when PGDG drops a pinned version.
 
 ## 5. Where the extension exists
 
@@ -83,11 +84,11 @@ sqlc does not type-check `ST_*` calls, so **every spatial query has a database t
 
 ## 8. Documents to change in slice 1
 
-`compose.yaml` (both database services), `.github/workflows/ci.yml` here and in DailyBread, `CLAUDE.md` rule 9 and *Local databases*, product ADR-0006 §1, the workspace `CLAUDE.md` database line. Merge order: images and CI first, the first migration that uses PostGIS after.
+`compose.yaml` (both database services), `.github/workflows/ci.yml` here and in DailyBread, the new publish workflow, `CLAUDE.md` rule 9 and *Local databases*, product ADR-0006 §1, the workspace `CLAUDE.md` database line. Merge order: the image published and public first, then compose and CI, then the first migration that uses PostGIS.
 
 ## 9. Consequences
 
-- Our own image to maintain and re-pin.
+- Our own image to maintain, publish and re-pin. A published tag stays available even after PGDG drops a package version; only a rebuild is affected.
 - Production hosting is limited to providers with PostGIS.
 - A database that lacks the extension fails at the first migration using it, loudly.
 - H3 indexing (spec §13) is not adopted.

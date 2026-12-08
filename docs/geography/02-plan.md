@@ -1,163 +1,199 @@
 # Geography & Coverage — slice plan
 
-Status: **proposed** with Go ADR-0003 and ADR-0004 (2026-12-08). Assumes the proposed answers in ADR-0003 §12; a different answer changes the slices named beside it.
+Status: **accepted** with Go ADR-0003 and ADR-0004 (2026-12-08).
 
-## Rules for every slice
+"Implement slice N" means: read *Before any slice*, then that slice. One slice is one Claude Code session.
 
-- One Claude Code session. Stop at the stop point, report, wait for review.
-- A schema change is one piece of work: Atlas migration, `schema.prisma`, green `pnpm db:check`, Express update, paired PRs (Go first).
-- Destructive migrations and anything touching the real dev volume need explicit approval.
-- Done also means: `task check`, `pnpm check-types`, DailyBread tests, gitleaks, `PROGRESS.md`, `docs/table-ownership.md` where a writer changes.
-- A new Go-only table is added to the writer guards on both sides.
-- "Caddy" lines are `deploy/local/Caddyfile` `@go` entries, matched by method and path so that Express routes under the same prefix (e.g. `/countries/:ref/merchant-types`) stay put.
-- Pushing waits on ADR-0003 NEEDS EMMANUEL 17.
-- The parity harnesses are used **only** for the Country port (slices 3 and 4). Everything else is proven by database tests, route tests with the isolation matrix, and a scripted pass through the gateway.
+## Before any slice
+
+**Read:** workspace `CLAUDE.md`; `backend/CLAUDE.md`; `DailyBread/CLAUDE.md`; `docs/adr/0003-geography-domain-model.md` (ADR-0003); `docs/adr/0004-postgis-adoption.md` (ADR-0004); `docs/table-ownership.md`; `DailyBread/docs/architecture/PROGRESS.md`. Check the earlier slices it depends on are merged. Route codes (C1, Y1, P7, …) and bug codes (G-n) are defined in `docs/recon/06-geography-recon.md`.
+
+**Always:**
+- A schema change is one piece of work: edit `db/schema/schema.sql`, Atlas migration, `schema.prisma`, green `pnpm db:check`, Express update, paired PRs (Go first).
+- Ask before destructive migrations and before touching the real dev volume.
+- Done means: `task check`, `pnpm check-types`, DailyBread tests, gitleaks, `PROGRESS.md`, and `docs/table-ownership.md` where a writer changes.
+- A new Go-only table goes into `TestGoIsTheSoleWriterOf` and into an Express write guard (pattern: `apps/backend/src/modules/admin/admin-identity-writes.guard.test.ts`).
+- A removed or added Express route updates the route manifest snapshot.
+- A new outbox topic gets an acknowledging handler in the same slice (ADR-0003 §9).
+- Caddy: `deploy/local/Caddyfile` `@go`, matched by method and path so Express routes under the same prefix stay put. Never route `/internal/*`.
+- The repository is public: no secrets anywhere (ADR-0004 §4).
+- Parity harnesses are used only for slices 3 and 4. Elsewhere: database tests, route tests including the isolation matrix, and a scripted pass through the gateway.
+
+**CUSTOM PROMPT** marks a slice with a cutover, a parity harness or a cross-module change. Do not start it from "implement slice N" alone: ask Emmanuel for its prompt (approvals, cutover timing).
 
 ## Order
 
 ```
-1 PostGIS ─► 2 retire ─► 3 Country reads ─► 4 Country writes
-                       └► 5 areas ─► 6 zones ─► 7 restrictions ─► 8 evaluation
-                          8 ─► 9 merchant ─► 10 customer ─► 11 city ─► 12 cleanup ─► 13 scope
+1 ─► 2 ─► 3 ─► 4
+1 ─► 5 ─► 6 ─► 7 ─► 8 ─► 9 ─► 10 ─► 11 ─► 12 ─► 13        (2 before 5)
 ```
 
-The old `City`/`Zone` system stays authoritative until a consumer's own cutover (9 for merchant, 10 for customer). Slices 5–8 are additive. No data is written to both.
+The old `City`/`Zone` system stays authoritative for a consumer until that consumer's cutover (9 merchant, 10 customer). Slices 5–8 are additive. Nothing is written to both.
 
 ---
 
-### 1. PostGIS foundation — Sonnet
-- **Goal:** every database in development and CI is PostGIS-capable (ADR-0004).
-- **Tables:** none.
-- **Endpoints / consumers:** none.
-- **Work:** `deploy/postgres/`, `compose.yaml`, both CI workflows, harness database creation, rule and ADR text (ADR-0004 §8), existing-volume runbook (rehearsed on a copy; apply only on approval).
-- **Tests / proof:** a database test asserting the extension, its schema and a spatial predicate; fresh `atlas migrate apply`; `migrate diff` empty; `db:check` green; `task dual-run` still starts; both CIs green.
-- **Caddy:** none. **Express deleted:** none.
-- **Stop:** images and CI merged; no spatial column yet.
+## Slice 1 — PostGIS foundation
+**Model:** Sonnet.
+- **Goal:** every development and CI database is PostGIS-capable (ADR-0004).
+- **Scope:** Dockerfile and init SQL; public GHCR publish workflow; switch compose and both CI pipelines to the published image; extension creation for harness-built databases; existing-volume runbook; rule text (ADR-0004 §8).
+- **Out of scope:** any spatial column or table.
+- **Files:** new `deploy/postgres/{Dockerfile,init/01-postgis.sql}`, `.github/workflows/postgres-image.yml`, `docs/plans/postgis-volume.md`; edit `compose.yaml`, `.github/workflows/ci.yml`, `DailyBread/.github/workflows/ci.yml`, `cmd/dualrun` (database creation, if it builds from empty), `CLAUDE.md`, product ADR-0006 §1, workspace `CLAUDE.md`.
+- **Order:** PR A = image + publish workflow → merge → confirm the package is **Public** (Emmanuel may have to set it) → PR B = consumers → DailyBread PR.
+- **Tests:** a database test asserting the extension, its schema and a spatial predicate.
+- **Proof:** anonymous `docker pull` of the tag (logged out); fresh `atlas migrate apply`; `migrate diff` empty; `db:check` green; `task dual-run` starts; both CIs green.
+- **Stop:** consumers on the new image; no spatial column. The real dev volume is changed only on approval.
 
-### 2. Retire Region, ServiceArea, DeliveryZone — Sonnet
-- **Goal:** remove D4/D5 before anything is ported, so Country parity is against the final shape.
-- **Tables:** drop `Region`, `Country.regionId`, `ServiceArea`, `DeliveryZone`, `MealPlanBatchZone.deliveryZoneId` (destructive: approval; verify 0 rows).
-- **Endpoints removed:** R1–R7, `/countries/:ref/region` (2), Y10–Y13, S1–S5, D1–D4 (this includes the doubled path, G-6).
-- **Frontend:** ERP region UI and `region` fields; `@repo/types` `domain/region.ts` and country types; seeds.
-- **Add:** `Country.updatedAt` (served by Express, so slice 3 compares it).
-- **Tests / proof:** DailyBread tests and type check; ERP country pages by hand.
-- **Caddy:** none. **Express deleted:** region, service-area, delivery-zone routes, controllers, services.
-- **Stop:** migration applied to dev, both repos green.
+## Slice 2 — Retire Region, ServiceArea, DeliveryZone
+**Model:** Sonnet. **CUSTOM PROMPT** (cross-module: drops a column on a Meals table; destructive).
+- **Goal:** remove them before anything is ported, so Country parity is against the final shape.
+- **Scope:** delete routes R1–R7, `/countries/:ref/region` (2), Y10–Y13, S1–S5, D1–D4 and their UI; drop the tables; add `Country.updatedAt`.
+- **Out of scope:** any Go route; `Zone` and city boundaries.
+- **Tables:** drop `Region`, `Country.regionId`, `ServiceArea`, `DeliveryZone`, `MealPlanBatchZone.deliveryZoneId` (verify 0 rows first); add `Country.updatedAt`.
+- **Files:** `apps/backend/src/modules/admin/{routes/v1,controllers,services}/admin.{region,servicearea,deliveryzone}.*`, `admin.country.*`; ERP country pages; `packages/types/src/domain/{region,country,city}.ts`; seeds; `schema.prisma`.
+- **Tests:** DailyBread tests and type check; route manifest updated.
+- **Proof:** `db:check`; `grep` for the three names is empty outside migrations and docs; ERP country pages by hand.
+- **Stop:** migration applied to dev, both repositories green.
 
-### 3. Country reads to Go — Opus
-- **Goal:** serve C1 `GET /countries`, C3 `GET /countries/:ref` and P7 `GET /api/meta/v1/countries` from Go with parity.
-- **Tables (read):** `Country`, `City`, plus counts and checklist inputs through the owning modules' root contracts (merchant, compliance, finance read skeletons).
-- **Includes:** the Go read-only port of finance readiness (NEEDS EMMANUEL 10), pinned by fixtures shared with the TypeScript compute tests.
-- **Intended differences:** out-of-scope is 404 (G-5); CITY scope gets identity fields and own city only (NEEDS EMMANUEL 9). Each is listed in the harness, not normalised away.
-- **Frontend:** none (same contract).
-- **Tests / proof:** `task session-diff` with a country matrix (GLOBAL, COUNTRY, CITY, other-country; search, paging, status; readiness reasons).
-- **Caddy:** `GET /api/admin/v1/countries`, `GET /api/admin/v1/countries/{ref}`, `GET /api/meta/v1/countries`.
-- **Express deleted:** the three handlers after verification (their helpers stay for the writes).
-- **Not ported:** C2, C12, C14 (merchant analytics, stay in Express); C11 (rebuilt in slice 11).
-- **Stop:** routed, diff clean, Express still the only writer. If finance readiness does not fit the session, stop after C1 and P7 and say so.
+## Slice 3 — Country reads to Go
+**Model:** Opus. **CUSTOM PROMPT** (parity harness, cutover, cross-module). Depends on 2.
+- **Goal:** Go serves C1 `GET /api/admin/v1/countries`, C3 `GET /api/admin/v1/countries/{ref}` and P7 `GET /api/meta/v1/countries` with parity.
+- **Scope:** the three reads; counts and checklist inputs through the owning modules' root contracts; read-only port of finance readiness in a new `finance` module, marked `TEMPORARY: remove when the Finance module moves to Go` in its package comment and ownership notes (decision 10); provider credential variables in Go config.
+- **Out of scope:** any write; C2, C12, C14 (stay in Express); C11.
+- **Intended differences:** out of scope is 404 (G-5); a CITY scope gets identity fields and own city only (decision 9). List each in the harness; do not normalise them away.
+- **Files:** `internal/modules/geography/`, new `internal/modules/finance/`, `internal/modules/merchant/`, `cmd/sessiondiff/`, `deploy/local/Caddyfile`, `sqlc.yaml`; source `admin.country.service.ts`, `modules/finance/services/finance.readiness.*`, `modules/meta/controllers/countries/`.
+- **Tables (read):** `Country`, `City`, catalogue/compliance/finance join tables.
+- **Tests:** shared fixtures for readiness with the TypeScript compute tests; scope cases.
+- **Proof:** `task session-diff` country matrix (GLOBAL, COUNTRY, CITY, other country; search, paging, status; every readiness reason).
+- **Caddy:** the three GETs.
+- **Express deleted:** the three handlers, after verification.
+- **Stop:** routed and clean; Express still the only writer. If readiness does not fit, stop after C1 and P7 and say so.
 
-### 4. Country writes to Go — Opus
-- **Goal:** C4–C10 (activate, deactivate, four readiness routes, inspection policy). All in one cutover: they write the same columns.
-- **Tables:** `Country` (Go sole writer), `AuditLog` append, `OutboxMessage` (`geography.country.changed`).
-- **Fixes:** optimistic lock; audit in the same transaction (G-26).
-- **Frontend:** ERP sends the version where the contract needs it (`updatedAt`).
-- **Also:** the seeds that write `Country` (`countries.seed.ts`, currency backfill) are documented as bootstrap-only or moved to Go.
-- **Tests / proof:** `task dual-run` scenarios (every gate refusal and success, rows and audit equal).
+## Slice 4 — Country writes to Go
+**Model:** Opus. **CUSTOM PROMPT** (parity harness, cutover). Depends on 3.
+- **Goal:** Go is the only writer of `Country`: C4–C10 (activate, deactivate, four readiness routes, inspection policy), all in one cutover.
+- **Scope:** the seven writes; optimistic lock; audit in the same transaction (G-26); `geography.country.changed`; decide and document how seeds that write `Country` are treated.
+- **Out of scope:** changing the launch gates (the checklist still counts cities until slice 11).
+- **Files:** `internal/modules/geography/`, `cmd/dualrun/scenarios.go`, `Caddyfile`; `admin.country.*`, ERP country actions, `packages/database/src/seed/geography/countries.seed.ts`, `seed/finance/backfill-country-currency.seed.ts`.
+- **Tables:** `Country`, `AuditLog` (append), `OutboxMessage`.
+- **Tests:** every gate refusal and success; stale version → 409; writer guards.
+- **Proof:** `task dual-run`: equal responses, rows and audit.
 - **Caddy:** the seven PATCH paths.
-- **Express deleted:** country write services and routes; write guard added.
-- **Stop:** Go is the only writer of `Country`.
+- **Express deleted:** country write services and routes.
+- **Stop:** Express has no `Country` write.
 
-### 5. MarketplaceArea — Opus
-- **Goal:** create, draw, authorize and retire marketplace areas.
-- **Tables:** `MarketplaceArea`, `GeographyRevision` (first spatial migration).
-- **Endpoints:** admin `…/geography/marketplace-areas` (list, get, create, update, boundary, authorize, retire, delete draft, history); boundary preview from OSM, scoped (fixes G-20).
-- **Permissions:** existing geography keys; GLOBAL/COUNTRY scopes only.
-- **Frontend:** new ERP market pages; the map workspace adapted from `CityGeographyWorkspace.tsx`.
-- **Tests / proof:** spatial fixtures (ADR-0004 §7); overlap under concurrency; scope and isolation; scripted gateway pass; ERP by hand.
-- **Caddy:** `/api/admin/v1/geography/*`. **Express deleted:** none.
+## Slice 5 — MarketplaceArea
+**Model:** Opus. **CUSTOM PROMPT** (cross-module: IAM permission catalog). Depends on 1, 2.
+- **Goal:** create, draw, authorize and retire marketplace areas (ADR-0003 §2.4, §4.1).
+- **Scope:** first spatial migration; admin `/api/admin/v1/geography/marketplace-areas` (list, get, create, update, boundary, authorize, retire, delete draft, history, external delivery switches); scoped OSM preview (G-20); global non-overlap (decision 2); add **all** new permission keys now (`settings:zones:set_capabilities`, `settings:restrictions:read/write`, role pools per decision 14) and run `admincatalog sync`; GLOBAL/COUNTRY scopes only.
+- **Out of scope:** zones, restrictions, evaluation, any consumer, outlets-left-outside (slice 9).
+- **Tables:** `MarketplaceArea`, `GeographyRevision`; `AuditLog` append; `OutboxMessage`.
+- **Files:** `db/schema/schema.sql`, `internal/modules/geography/`, `internal/modules/iam/internal/realms/admin/catalog/data.go`, `internal/app/modules.go`, `Caddyfile`; `schema.prisma`; `@repo/types`; ERP market pages, map adapted from `erp/components/cities/geography/CityGeographyWorkspace.tsx`; ERP proxy routes.
+- **Tests:** spatial fixtures (ADR-0004 §7); overlap, touching edges, cross-country overlap, two concurrent writers; refusal does not leak another country's area; lifecycle table; scope 404s.
+- **Proof:** scripted gateway pass; ERP by hand; `db:check`.
+- **Caddy:** `/api/admin/v1/geography/*`.
 - **Stop:** areas managed in the ERP; nothing consumes them.
 
-### 6. OperationalZone and capabilities — Sonnet
-- **Goal:** zones, flags, activation (ADR-0003 §2.5, §3, §4.2).
+## Slice 6 — OperationalZone and capabilities
+**Model:** Sonnet. Depends on 5.
+- **Goal:** zones, six capability flags, activation (ADR-0003 §2.5, §3, §4.2).
+- **Scope:** zone list, get, create, update, boundary, capabilities, activate, deactivate, retire, delete draft, history; "create from area boundary"; an area boundary change now rechecks zones; the ERP warns that a non-active zone stops orders to its ground (§5.2); `geography.operational_zone.changed`.
+- **Out of scope:** restrictions, evaluation, consumers, the old `Zone`.
 - **Tables:** `OperationalZone`.
-- **Endpoints:** zone CRUD, boundary, capabilities, activate, deactivate, retire, history; "create from area boundary". Area boundary change now rechecks zones.
-- **Permissions:** rename `set_level` → `set_capabilities` via `admincatalog sync` (NEEDS EMMANUEL 3, 4).
-- **Frontend:** ERP zone panel (replaces `ZoneEditPanel` for the new model).
-- **Tests / proof:** covered-by and sibling-overlap cases; transition table; events enqueued; acknowledging handlers registered.
-- **Caddy:** none new. **Express deleted:** none.
+- **Files:** `db/schema/schema.sql`, `internal/modules/geography/`; `schema.prisma`, `@repo/types`, ERP zone panel and proxy routes.
+- **Tests:** covered-by, sibling overlap, transition table, permission per route, events enqueued.
+- **Proof:** scripted gateway pass; ERP by hand.
+- **Caddy:** none new.
 - **Stop:** zones managed; no consumer.
 
-### 7. GeographicRestriction — Sonnet
-- **Goal:** restrictions with scheduling, expiry, lift, history.
+## Slice 7 — GeographicRestriction
+**Model:** Sonnet. Depends on 6.
+- **Goal:** restrictions with scheduling, expiry, lift and history (ADR-0003 §2.6, §4.3).
+- **Scope:** list by derived state, get, create, modify, lift, history; the three target kinds; `geography.restriction.changed`. Permissions exist since slice 5. No approval step (decision 15).
+- **Out of scope:** evaluation, consumers, jobs.
 - **Tables:** `GeographicRestriction`.
-- **Endpoints:** list (by derived state), get, create, modify, lift, history.
-- **Permissions:** `settings:restrictions:*` (NEEDS EMMANUEL 14, 15).
-- **Frontend:** ERP restriction list and map layer.
-- **Tests / proof:** state derivation at boundaries of `startsAt`/`endsAt` with an injected clock; exactly-one-target and at-least-one-effect checks; immutability after expiry.
-- **Caddy:** none new. **Express deleted:** none.
+- **Files:** `db/schema/schema.sql`, `internal/modules/geography/`; `schema.prisma`, `@repo/types`, ERP restriction list and map layer.
+- **Tests:** state at the exact `startsAt`/`endsAt` instants with an injected clock; exactly one target; at least one effect; immutable after expiry or lift.
+- **Proof:** scripted gateway pass; ERP by hand.
+- **Caddy:** none new.
 - **Stop:** restrictions managed; no consumer.
 
-### 8. Evaluation contract — Opus
-- **Goal:** ADR-0003 §5 and §8 in the Go module, plus the Express read adapter.
+## Slice 8 — Evaluation and internal endpoints
+**Model:** Opus. **CUSTOM PROMPT** (platform change, cross-backend, new secret). Depends on 7.
+- **Goal:** ADR-0003 §5, §6 and §8: the rules, in Go only, callable by Express.
+- **Scope:** module contract; admin `…/geography/check`; internal route group with `INTERNAL_API_SECRET`; `registration-eligibility`, `point-policy`, `delivery-policy`; thin Express client with timeouts, failing closed, **not yet called**; record the internal-HTTP exception in the workspace `CLAUDE.md`.
+- **Out of scope:** any consumer switch; any rule in TypeScript; `area-shapes` (slice 13).
+- **Files:** `internal/platform/{auth,httpx,config,ratelimit}`, `internal/app/`, `internal/modules/geography/`, `.env.example` (name only, empty); new `apps/backend/src/lib/geography/client.ts`, `apps/backend/src/env.ts`; ERP "check a location".
 - **Tables:** read only.
-- **Endpoints:** admin `…/geography/check` (what applies at one or two points, with reason codes).
-- **Express:** one read-only adapter over the new tables, not yet called (NEEDS EMMANUEL 5, 6, 12).
-- **Frontend:** ERP "check a location" tool.
-- **Tests / proof:** one JSON fixture file (shapes, flags, restrictions, instants, expected decisions) run by both Go and TypeScript; every precedence rule and all six delivery rules.
-- **Caddy:** none new. **Express deleted:** none.
-- **Stop:** both implementations agree on every fixture.
+- **Tests:** a fixture per rule of §5.1–§5.3, including: draft zone destination, unzoned in-area destination, external switch, other area, edge points, scheduled restriction at `at`; internal routes refuse without the secret and with every realm's token; isolation matrix; client failure paths.
+- **Proof:** the client against a running Go returns each fixture's decision; `/internal/*` through the gateway never reaches Go.
+- **Caddy:** none.
+- **Stop:** endpoints live; nothing depends on them.
 
-### 9. Merchant cutover — Opus
-- **Goal:** outlet registration, coverage and placement use the new model (restrictive).
-- **Tables:** `Outlet.cityId` FK added; `Outlet.zoneId` no longer written or read by merchant code.
-- **Endpoints:** Go `…/merchant/v1/geography/{cities,coverage,placement}`; Express outlet create and update call the adapter's registration eligibility. P3–P5 removed.
-- **Frontend:** merchant outlet create (map, verdict copy, new refusal codes); admin outlet placement view.
-- **Tests / proof:** route tests per refusal code; preview and create never disagree; a merchant flow by hand.
+## Slice 9 — Merchant cutover
+**Model:** Opus. **CUSTOM PROMPT** (cutover, cross-module). Depends on 8.
+- **Goal:** outlet registration, coverage and placement use the new model, restrictively.
+- **Scope:** Go `/api/merchant/v1/geography/{cities,coverage,placement}`; Express outlet create and update call `registration-eligibility`; `Outlet.cityId` gets its FK and country check; `Outlet.zoneId` no longer written; admin outlet placement view; **outlets left outside** (decision 7): `geography.outlets.left_outside` on area boundary change and retirement, and `GET …/geography/outlets-outside` with an ERP list, outlet points supplied by the Merchant module through an interface Geography declares; stop the `MarketSignal` write.
+- **Out of scope:** discovery, storefront, customer paths; dropping columns.
+- **Tables:** `Outlet` (FK; Express stays writer); reads through contracts.
+- **Files:** `internal/modules/{geography,merchant}/`, `internal/app/modules.go`, `Caddyfile`; `merchant.{city,outlet,geography}.service.ts`, `merchant.placement.ts`, `merchant.city.*` routes, `admin.outlet.service.ts`; `merchant-dashboard` (`app/(dashboard)/outlets/create`, `components/outlets/OutletLocationPicker.tsx`, `app/api/cities`, `lib/merchant/outlets.ts`); ERP outlets pages.
+- **Tests:** each refusal code; preview and create agree; Go unavailable → 503; left-outside event and list, scoped.
+- **Proof:** merchant flow by hand through the gateway.
 - **Caddy:** the three merchant geography paths.
-- **Express deleted:** `merchant.city.service.ts`, `merchant.placement.ts`, `merchant.geography.service.ts` (including the zone recompute, G-13) and the `MarketSignal` write in outlet create.
-- **Stop:** no merchant path reads `Zone` or a city boundary.
+- **Express deleted:** `merchant.city.service.ts`, `merchant.placement.ts`, `merchant.geography.service.ts` (with the zone recompute, G-13); P3–P5.
+- **Stop:** no merchant path reads `Zone` or a city boundary. Discovery still reads `Outlet.zoneId`: note in the report that outlets created now have none until slice 10, so run 10 next (0 outlets today).
 
-### 10. Customer cutover — Opus
-- **Goal:** markets, location resolution, discovery and promotions use areas and zones (NEEDS EMMANUEL 1, 16).
-- **Tables:** `ConsumerMarket.cityId` → `marketplaceAreaId`; `HeroPromotion.cityId` → `marketplaceAreaId` (0 rows; destructive: approval).
-- **Endpoints:** Go `GET /api/customer/v1/geo/markets`, `/geo/markets/{slug}`, `/geo/locate`; Express discovery, storefront and address book use the adapter; Go's session reads move off `OperatingCities`.
-- **Frontend:** customer `lib/data/{markets,cities,market}`, `app/city/[citySlug]` (URLs unchanged), location picker; ERP marketing place picker.
-- **Tests / proof:** serviceability and discovery tests rewritten against fixtures; `task session-diff` sessions still equal; storefront by hand.
+## Slice 10 — Customer cutover
+**Model:** Opus. **CUSTOM PROMPT** (cutover, cross-module, destructive). Depends on 9.
+- **Goal:** markets, location, discovery, storefront and promotions use areas and zones.
+- **Scope:** Go `GET /api/customer/v1/geo/markets`, `/geo/markets/{slug}`, `/geo/locate`; Express discovery, storefront and address book call `point-policy`/`delivery-policy`; Go session reads move off `OperatingCities`; generic restriction wording (decision 16); `/city/[slug]` unchanged.
+- **Out of scope:** dropping `Zone` or city columns.
+- **Tables:** `ConsumerMarket.cityId` → `marketplaceAreaId`; `HeroPromotion.cityId` → `marketplaceAreaId` (approval).
+- **Files:** `internal/modules/{geography,customer}/`, `Caddyfile`; `modules/customer/services/*`, `customer.geo.*`, `modules/marketing/`; `customer-app` (`lib/data/{markets,cities,market}`, `lib/market/context.ts`, `app/city/**`, `app/api/cities`, `components/location/LocationWorkbench.tsx`); ERP `marketing/places.ts`.
+- **Tests:** serviceability and discovery tests rewritten for decision 5; batch behaviour (one call per page of outlets).
+- **Proof:** `task session-diff` sessions still equal; storefront by hand.
 - **Caddy:** the three customer geo paths.
-- **Express deleted:** `customer.geo.service.ts` city resolution, the old geo controllers; Go `internal/geo` and `OperatingCities`.
+- **Express deleted:** city resolution in `customer.geo.service.ts` and its routes; Go `internal/geo` and `OperatingCities`.
 - **Stop:** no customer path reads `Zone` or a city boundary. If discovery does not fit, stop after markets and location and report.
 
-### 11. City as locality, in Go — Sonnet
-- **Goal:** Go owns `City` with the reduced shape; checklist counts authorized areas (NEEDS EMMANUEL 11).
-- **Tables:** `City` (Go sole writer). `timezone` and `slug` become nullable here (they are dropped in slice 12). First move every remaining reader of `City.timezone`, `slug` and boundary (outlet clocks, meals services, admin outlets, KPIs, jobs): list them at the start of the session.
-- **Endpoints:** admin `…/geography/cities` (list, get, create, update, activate, deactivate; `status` not patchable, G-7).
-- **Frontend:** ERP cities pages and country → cities tabs; country pickers; `@repo/types` city types.
-- **Tests / proof:** scope (CITY sees only its own, G-1..G-4); duplicate and optimistic-lock cases.
-- **Caddy:** covered by `/geography/*`; `GET /countries/{ref}` response changes its `cities` shape together with the ERP.
-- **Express deleted:** `admin.city.service.ts` and routes (Y1–Y9, C11, C13), city leaderboard.
-- **Stop:** Express writes no geography table except `MarketSignal` and `Zone` leftovers.
+## Slice 11 — City as a locality, in Go
+**Model:** Sonnet. **CUSTOM PROMPT** (cutover, cross-module readers). Depends on 10.
+- **Goal:** Go owns `City` in its reduced shape.
+- **Scope:** admin `…/geography/cities` (list, get, create, update, activate, deactivate; `status` not patchable, G-7); checklist counts authorized areas (decision 11); first list and move every remaining reader of `City.timezone`, `slug` and boundary (outlet clocks, meals services, admin outlets, KPIs, jobs).
+- **Out of scope:** dropping the old columns.
+- **Tables:** `City` (Go sole writer); `timezone` and `slug` become nullable.
+- **Files:** `internal/modules/geography/`; `admin.city.*`, `modules/meals/services/*`, `jobs/`; ERP `cities` and `countries/[countrySlug]/cities` pages, pickers; `packages/types/src/domain/city.ts`.
+- **Tests:** CITY scope sees only its own city (G-1..G-4); duplicates; stale version.
+- **Proof:** scripted gateway pass; ERP by hand.
+- **Caddy:** covered by `/geography/*`; the `cities` shape in `GET /countries/{ref}` changes together with the ERP.
+- **Express deleted:** Y1–Y9, C11, C13, C12.
+- **Stop:** Express writes neither `Country` nor `City`.
 
-### 12. Remove the old model — Sonnet
-- **Goal:** delete everything unused.
-- **Tables:** drop `Zone`, `Outlet.zoneId`, old `City` columns, `MarketSignal` (NEEDS EMMANUEL 13); old enums (destructive: approval).
-- **Endpoints removed:** Z1–Z7, Y14–Y18, M1.
-- **Frontend:** old geography workspace, zone proxies, launch-signals panel, dead `@repo/types`.
-- **Express deleted:** zone and market-signal services and notifications; `@repo/geo` package.
-- **Tests / proof:** `grep` for the removed names is empty; both CIs; `db:check`.
-- **Stop:** one geography model remains.
+## Slice 12 — Remove the old model
+**Model:** Sonnet. **CUSTOM PROMPT** (destructive, cross-module). Depends on 11.
+- **Goal:** one geography model remains.
+- **Scope:** delete Z1–Z7, Y14–Y18, M1 and their UI; drop `MarketSignal` (decision 13: record that pre-launch interest gathering moves to a future growth/marketing module); remove `settings:zones:set_level`.
+- **Out of scope:** new behaviour.
+- **Tables:** drop `Zone`, `Outlet.zoneId`, old `City` columns, `MarketSignal`, unused enums (approval).
+- **Files:** `admin.{zone,marketSignal}.*`, `admin.zone.notification.service.ts`, `packages/geo/`, ERP geography workspace, zone and market-signal proxies and panel, `@repo/types`, `schema.prisma`, IAM catalog.
+- **Tests:** whole suites.
+- **Proof:** `grep` for removed names is empty outside migrations and docs; both CIs; `db:check`.
+- **Stop:** old model gone.
 
-### 13. Admin MARKET scope — Opus
-- **Goal:** ADR-0003 §7 (NEEDS EMMANUEL 8). Starts with an amendment to Go ADR-0002 and its own review.
-- **Tables:** `AdminUserScope.marketplaceAreaId` replaces `cityId`, enum value and CHECK (data check first; existing CITY scopes need reassignment).
-- **Endpoints:** Go identity routes accept MARKET; Express scope filters replaced where they read `cityIds`.
-- **Frontend:** ERP identity scope picker.
-- **Tests / proof:** scope unit matrix; isolation matrix; session-diff identity reads updated.
+## Slice 13 — Admin MARKET scope
+**Model:** Opus. **CUSTOM PROMPT** (cross-module: IAM; cutover). Depends on 12.
+- **Goal:** MARKET replaces CITY (decision 8, ADR-0003 §7).
+- **Scope:** amendment to Go ADR-0002 first, reviewed; schema; Go identity routes; internal `area-shapes`; Express scope filters that read `cityIds`; ERP scope picker. Existing CITY scopes are listed and reassigned by Emmanuel.
+- **Out of scope:** new roles or permissions.
+- **Tables:** `AdminUserScope.marketplaceAreaId` replaces `cityId`; enum and CHECK.
+- **Files:** `internal/modules/iam/`, `internal/modules/geography/`; `apps/backend/src/lib/permissions/`, `modules/admin/lib/scope/`, every service reading `cityIds`; ERP identity pages.
+- **Tests:** scope unit matrix; isolation matrix; outlet filtering by shape.
+- **Proof:** `task session-diff` identity reads updated; ERP by hand as a MARKET admin.
 - **Caddy:** none.
 - **Express deleted:** `cityIds` handling.
-- **Stop:** no CITY scope remains. If the Express surface is too large for one session, stop after listing and converting one module group, and plan the rest.
+- **Stop:** no CITY scope remains. If the Express surface is too large, convert one module group and plan the rest.
 
 ---
 
 ## Not in this plan
 
-Outlet delivery areas, routing and feasibility (Delivery); coverage analytics and heat maps (spec §9); `AdministrativeArea`; cross-area delivery permissions; approval workflow; consumers of the geography events; moving the remaining Express merchant and customer routes to Go.
+Outlet delivery areas, routing and feasibility (Delivery); coverage analytics and heat maps (spec §9); `AdministrativeArea`; cross-area delivery permissions; approval workflow; real consumers of the geography events; pre-launch interest gathering (future growth/marketing module); porting Finance (which removes the temporary readiness copy); moving the remaining Express merchant and customer routes to Go.

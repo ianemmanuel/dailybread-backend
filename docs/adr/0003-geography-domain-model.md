@@ -1,9 +1,9 @@
 # ADR-0003 (Go backend): Geography domain model & operating policy
 
-- **Status:** Proposed (2026-12-08). Items marked **NEEDS EMMANUEL** are proposals, not decisions; they are collected in §12.
+- **Status:** Accepted (2026-12-08). Emmanuel's answers to the open points are recorded in §12 and cited as "decision n".
 - **Baseline:** `docs/geography/geography-coverage-spec.pdf` (v1.0). Cited as "spec §n". Its locked decisions (spec §16.1, cited L1–L18) are binding. This ADR designs its pending Stages 2–4.
 - **Evidence:** `docs/geography/00-recon.md` (B.2 references, D conflicts 1–8), `docs/recon/06-geography-recon.md` (cited R06; bugs G-n), `docs/geography/01-postgis-spike.md`.
-- **Related:** Go ADR-0001 (structure), ADR-0002 (IAM scope), ADR-0004 (PostGIS, proposed with this one); product ADR-0004 (one writer per table), ADR-0005 (module ownership), ADR-0006 (schema ownership).
+- **Related:** Go ADR-0001 (structure), ADR-0002 (IAM scope), ADR-0004 (PostGIS, accepted with this one); product ADR-0004 (one writer per table), ADR-0005 (module ownership), ADR-0006 (schema ownership).
 - "Product ADR-n" means `DailyBread/docs/architecture/adr/`.
 
 ## 1. Context and binding decisions
@@ -56,11 +56,11 @@ A named place used for addresses, municipal compliance and map centring. It is *
 | `latitude`, `longitude` | optional map centre; never used as a point in an evaluation |
 | `status` | `ACTIVE`/`INACTIVE`: offered in pickers or not |
 
-Dropped from today's table: `code`, `slug`, `timezone`, `boundary`, `boundingBox`, `boundarySource`, `boundarySetAt`, `boundarySetById`, `osmId`, deactivation columns (the audit trail holds the reason). There is no stored City ↔ MarketplaceArea link (**NEEDS EMMANUEL 1**).
+Dropped from today's table: `code`, `slug`, `timezone`, `boundary`, `boundingBox`, `boundarySource`, `boundarySetAt`, `boundarySetById`, `osmId`, deactivation columns (the audit trail holds the reason). There is no stored City ↔ MarketplaceArea link (decision 1).
 
 ### 2.4 MarketplaceArea
 
-Where DailyBread establishes a presence (spec §4, L2). May cover several municipalities. This is **the market** a customer browses (**NEEDS EMMANUEL 1**).
+Where DailyBread establishes a presence (spec §4, L2). May cover several municipalities. This is **the market** a customer browses (decision 1).
 
 | Column | Notes |
 |---|---|
@@ -74,8 +74,8 @@ Where DailyBread establishes a presence (spec §4, L2). May cover several munici
 | `externalPlatformDeliveryEnabled`, `externalMerchantDeliveryEnabled` | external delivery policy (spec §3.2, §7); default **true** (L9) |
 | `authorizedAt`, `retiredAt` (+ `ById`) | lifecycle, §4.1 |
 
-Invariants, enforced by the service inside one transaction holding an advisory lock per country (closes G-11, G-18):
-- non-retired areas of a country do not overlap (shared edges are allowed) (**NEEDS EMMANUEL 2**);
+Invariants, enforced by the service inside the write transaction (closes G-11, G-18):
+- non-retired areas **never overlap anywhere**, across countries too (decision 2). Interiors may not intersect; touching edges are allowed: `extensions.ST_Intersects(a, b) AND NOT extensions.ST_Touches(a, b)` refuses the write. The transaction first takes one global lock, `pg_advisory_xact_lock(hashtext('geography:marketplace-area-boundaries'))`, so two writers cannot both pass the check. A database exclusion constraint cannot express this: the GiST operator usable in one (`&&`) compares bounding boxes, not interiors. A database test covers overlap, containment, touching edges and two concurrent writers. A refusal never names an area outside the caller's scope;
 - a boundary change is refused if any non-retired zone would fall outside it (closes G-8);
 - an authorized area always has a boundary.
 
@@ -115,7 +115,7 @@ A restriction that targets an area or zone uses that row's geometry at evaluatio
 
 Append-only: `entityType` (`MARKETPLACE_AREA`, `OPERATIONAL_ZONE`, `RESTRICTION`), `entityId`, `action`, `snapshot` jsonb (the whole row after the change, GeoJSON included), `reason?`, `actorAdminId`, `createdAt`. Written in the same transaction as the change (spec §14; closes G-26). An `AuditLog` entry is appended in the same transaction so the ERP audit view stays complete; the revision table is the authoritative history because `AuditLog` is archived by Express. No update or delete statement exists for it (arch test).
 
-Review/approval of sensitive changes (spec §14) is not built in v1 (**NEEDS EMMANUEL 15**).
+Review/approval of sensitive changes (spec §14) is not built in v1 (decision 15).
 
 ## 3. Capability model
 
@@ -124,15 +124,15 @@ Review/approval of sensitive changes (spec §14) is not built in v1 (**NEEDS EMM
 | Capability | Lives on | Meaning |
 |---|---|---|
 | outlet registration | MarketplaceArea | an outlet may be registered at a point in the area |
-| ordering | OperationalZone | outlets in the zone may take orders |
+| ordering | OperationalZone | outlets in the zone may take orders, and customers located in the zone may order (§5.2) |
 | platform delivery | OperationalZone | DailyBread couriers may deliver for those outlets |
 | merchant delivery | OperationalZone | those outlets may deliver themselves |
 | pickup | OperationalZone | customers may collect from them |
-| meal plans | OperationalZone | outlets may offer meal plans (**NEEDS EMMANUEL 4**) |
+| meal plans | OperationalZone | outlets may offer meal plans (decision 4) |
 
-- **No inheritance** (**NEEDS EMMANUEL 3**). Registration belongs to the area because merchants register before launch and before zones exist (L5, spec §6.1). The operating capabilities belong to the zone because the zone is the launchable unit (L3). A market launched as a whole is one zone drawn from the area boundary; the ERP offers that as one action.
+- **No inheritance** (decision 3). Registration belongs to the area because merchants register before launch and before zones exist (L5, spec §6.1). The operating capabilities belong to the zone because the zone is the launchable unit (L3). A market launched as a whole is one zone drawn from the area boundary; the ERP offers that as one action.
 - Ordering is a precondition: a fulfilment capability or meal plans is never effective where ordering is not. Any combination may still be *configured*.
-- **Level 0** (spec §6.2) is not a value. It is what a point has when it is inside an authorized area and in no activated zone, or its zone has ordering off: registration and preparation only.
+- **Level 0** (spec §6.2) is not a value. It is what an **outlet** has when its point is inside an authorized area and in no activated zone, or its zone has ordering off: registration and preparation only. For a **destination** the rule differs (§5.2).
 - **Configured, activated, restricted** (spec §6.3) are three separate inputs, and "effective" is derived, never stored:
 
 ```
@@ -186,13 +186,14 @@ Immediate = `startsAt` of now. Scheduled = a future one. Expiry needs nothing. L
 
 Containment is always `extensions.ST_Covers` (a point on the edge is inside). Where two areas or zones share an edge, the lowest id wins.
 
-**Precedence, strongest first:**
-1. Country gate.
-2. Active restrictions. They only ever remove; several combine by union.
-3. Lifecycle (retired, draft, deactivated).
-4. Configured capabilities and external delivery policy.
+Two points are judged separately: the **outlet's** point decides what the outlet may offer (§5.3), and the **destination** point decides whether a customer there may order (§5.2).
 
-Nothing can grant what a higher rule removes. There are no priorities or overrides between restrictions.
+**Precedence.** Every rule below is a refusal and none can grant what another removes. When several apply, reasons are listed strongest first:
+1. Country gate.
+2. Another marketplace area (delivery only).
+3. Active restrictions. They only ever remove; several combine by union. There are no priorities or overrides between them.
+4. Lifecycle (retired, draft, deactivated).
+5. Configured capabilities, then the external delivery policy.
 
 ### 5.1 Outlet registration eligibility (spec §12.1, L4)
 
@@ -204,25 +205,34 @@ Allowed only if **all** hold:
 
 Otherwise refused with `OUTSIDE_MARKETPLACE_AREA`, `REGISTRATION_CLOSED`, `COUNTRY_NOT_OPEN` or `LOCATION_RESTRICTED`. This is **restrictive, unlike today**: where no area is authorized, nothing can be registered.
 
-An existing outlet that a later boundary change or retirement leaves outside every area is not deleted or suspended by Geography; it simply has no effective capability, and an event tells whoever needs to act (**NEEDS EMMANUEL 7**).
+**Outlets left outside** (decision 7). An existing outlet that a later boundary change or retirement leaves outside every authorized area is not deleted or suspended; it simply has no effective capability. In the same transaction as the change Geography emits `geography.outlets.left_outside` (§9), and the ERP shows a list of the outlets that are outside every area now (derived, not stored). Outlet points come from the Merchant module through an interface Geography declares; Geography never reads or writes `Outlet` itself.
 
-### 5.2 Destination policy and external delivery (spec §7, §10)
+### 5.2 Destination policy: may a customer order to this point (decision 5)
 
-Boundaries are not delivery walls (L7) and there is no fixed distance (L8). Geography answers only "is this arrangement permitted from this outlet point to this destination point at this time". Delivery owns the outlet's reach (L6) and feasibility.
+For destination point `d` and an outlet in area `A`:
+1. `d` is in the outlet's country, and that country is open for customer operations;
+2. `d` is not inside **another** authorized, non-retired area (spec §7.4, L10; decision 6), else `OTHER_MARKETPLACE_AREA`. A future explicit cross-area permission would be its own configuration; none is built;
+3. no active restriction covering `d` blocks ordering;
+4. if `d` is inside a non-retired zone of `A`: that zone is activated and has `orderingEnabled`, else `DESTINATION_NOT_OPEN`;
+5. if `d` is inside `A` but in no zone, it is treated like external territory: **restrictions only**. The same holds outside every area.
 
-For arrangement `PLATFORM_DELIVERY` or `MERCHANT_DELIVERY`:
-1. the capability is effective **at the outlet's point** (§3);
-2. the destination is in the same country as the outlet's area;
-3. no active restriction covering the destination blocks the arrangement or ordering;
-4. if the destination is inside the outlet's own area: permitted. Destination zones do not gate it; to stop delivery somewhere, restrict it (**NEEDS EMMANUEL 5**);
-5. else if the destination is inside **another** authorized area: refused, `OTHER_MARKETPLACE_AREA` (spec §7.4, L10). A future explicit cross-area permission would be its own configuration; none is built (**NEEDS EMMANUEL 6** covers draft and retired areas);
-6. else (outside every area): permitted unless the outlet area's external policy for that arrangement is off (L9).
+Consequence of rule 4: a draft or deactivated zone stops orders to ground that would accept them if no zone were drawn there. The ERP says so when such a zone is saved.
 
-Pickup is evaluated at the outlet point only.
+### 5.3 Fulfilment arrangement and external delivery (spec §7, §10)
 
-Spec §7.3's six conditions map as: outlet approved and operational → Merchant; coverage includes the destination, and fulfilment confirmed feasible → Delivery; destination not excluded by another area, no restriction prohibits, arrangement permitted → Geography (rules 1–6). Orders combines the answers.
+Boundaries are not delivery walls (L7) and there is no fixed distance (L8). Delivery owns the outlet's reach (L6) and feasibility.
 
-Refusal codes are stable identifiers. A restriction's `reason` and `category` are never returned to customers or merchants; they get `LOCATION_RESTRICTED` and generic copy (**NEEDS EMMANUEL 16**).
+For arrangement `PLATFORM_DELIVERY` or `MERCHANT_DELIVERY` from an outlet to `d`:
+1. ordering and the arrangement are effective **at the outlet's point** (§3): the outlet's own zone decides which arrangements it may use;
+2. §5.2 permits `d`;
+3. no active restriction covering `d` blocks the arrangement;
+4. if `d` is outside every area, the outlet area's external switch for that arrangement is on (default on, L9). The switch does not apply to points inside `A`.
+
+Pickup has no destination: it is evaluated at the outlet point only.
+
+Spec §7.3's six conditions map as: outlet approved and operational → Merchant; coverage includes the destination, and fulfilment confirmed feasible → Delivery; destination not excluded by another area, no restriction prohibits, arrangement permitted → Geography (§5.2, §5.3). Orders combines the answers.
+
+Refusal codes are stable identifiers. A restriction's `reason` and `category` are never returned to customers or merchants; they get `LOCATION_RESTRICTED` and generic copy (decision 16).
 
 ## 6. What happens to what exists
 
@@ -239,18 +249,33 @@ Refusal codes are stable identifiers. A restriction's `reason` and `category` ar
 | `Outlet.deliveryRadius`, `deliveryZones` | Untouched; Delivery's later | — |
 | `HeroPromotion.cityId` (scope CITY) | `marketplaceAreaId`; `countryId` stays | Marketing; slice 10 |
 | `DocumentTypeConfig.cityId` | Unchanged: municipal rules follow the municipality | Compliance |
-| `MarketSignal` | Dropped; "outlets registered where nobody can sell yet" is derived from outlet points and zone state (**NEEDS EMMANUEL 13**) | slice 12 |
+| `MarketSignal` | Dropped from Geography (decision 13). Pre-launch interest gathering (spec §6.1) moves to a future growth/marketing module | writes stop in slice 9; dropped in slice 12 |
 | `MealEscalation.cityId/countryId` | Unchanged columns (locality of the outlet) | Meals; revisit in slice 13 |
 | `AdminUserScope.cityId` | §7 | IAM; slice 13 |
-| Country launch checklist "has a city" | "has an authorized MarketplaceArea" (**NEEDS EMMANUEL 11**) | slice 11 |
+| Country launch checklist "has a city" | "has an authorized MarketplaceArea" (decision 11) | slice 11 |
 
 **00-recon D conflicts:** 1 City = market = boundary → split (§2.3, §2.4). 2 Region name → Region retired. 3 permissive boundaryless city → §5.1. 4 ladder → §3. 5 delivery reach on Outlet → stays out of Geography (§5.2). 6 `Outlet.zoneId` → derived. 7 admin tiers → §7. 8 "Atlas primary ORM" → read as: Atlas owns the schema, Go queries with sqlc, Express with Prisma; no ORM is introduced.
 
-**Express consumers during the transition.** Outlet registration, discovery and storefront remain in Express and need geography answers. There is no internal HTTP, so Express reads the new tables through **one read-only adapter** that implements the same rules with `ST_Covers`, proven against the same fixture file as the Go module, and deleted as each consumer moves to Go (**NEEDS EMMANUEL 12**). It never writes them.
+**Express consumers during the transition** (decision 12). Outlet registration, discovery and storefront remain in Express and need geography answers. **Rules are not re-implemented in TypeScript.**
+- Go serves **internal endpoints** for every rule evaluation, and Express calls them through one thin client.
+- Plain lists and names (markets, zone public names, cities) may be read by Express through Prisma. Anything that decides whether something is allowed may not.
+- The client is transitional and is deleted with Express.
+
+| Endpoint (`POST`, Go only) | Answers |
+|---|---|
+| `/internal/v1/geography/registration-eligibility` | §5.1 for one country and point |
+| `/internal/v1/geography/point-policy` | batch of points: placement, effective capabilities, whether a customer there may order |
+| `/internal/v1/geography/delivery-policy` | one destination against a batch of outlet points (§5.2, §5.3) |
+| `/internal/v1/geography/area-shapes` (slice 13) | shapes for a MARKET scope (§7) |
+
+- A new `internal` route group, authenticated by its own shared secret (`INTERNAL_API_SECRET`, at least 32 characters, compared in constant time). Not `INTERNAL_PROXY_SECRET`, which the Next.js apps hold. Unset secret = every internal route refuses.
+- Never routed by the gateway; Express calls the Go backend directly.
+- Failure is closed: if Go cannot answer, outlet registration returns 503 and discovery errors. Nothing falls back to "allowed".
+- This is a recorded exception to the workspace rule "no internal HTTP": it exists only while two backends do.
 
 ## 7. Admin scope (cross-module: IAM)
 
-**Proposal:** a `MARKET` tier **replaces** `CITY`: GLOBAL / COUNTRY / MARKET, with `AdminUserScope.marketplaceAreaId` (**NEEDS EMMANUEL 8**). Operations are run per market, and a city is now only an address label, so scoping people to it would leave "who runs this market" unanswerable.
+**Decision:** a `MARKET` tier **replaces** `CITY`: GLOBAL / COUNTRY / MARKET, with `AdminUserScope.marketplaceAreaId` (decision 8). Operations are run per market, and a city is now only an address label, so scoping people to it would leave "who runs this market" unanswerable.
 
 - Rows that belong to geography filter by `marketplaceAreaId` directly.
 - Rows that only have a point (outlets, and what hangs off them) are filtered by the **owning module**: it asks Geography for the scope's area shapes and applies `ST_Covers` to its own columns in its own SQL. No module joins another's table.
@@ -259,9 +284,9 @@ Refusal codes are stable identifiers. A restriction's `reason` and `category` ar
 
 **Until then:** areas, zones and restrictions are managed by GLOBAL and COUNTRY scopes only; a CITY scope sees none of them (fail closed). Out-of-scope ids are 404 (G-5). City reads are narrowed to the admin's own city, which closes G-1..G-4 on everything Go serves.
 
-A CITY admin reading **their own country** gets the identity fields and their own city, with no country-wide counts or launch checklist (**NEEDS EMMANUEL 9**).
+A CITY admin reading **their own country** gets the identity fields and their own city, with no country-wide counts or launch checklist (decision 9).
 
-**Permissions** (Go catalog): `settings:geography:read/write` for country, city and area; `settings:zones:read/write` for zones; `settings:zones:set_level` becomes `settings:zones:set_capabilities` (activation and flags); new `settings:restrictions:read/write` (**NEEDS EMMANUEL 14**). `settings:zones:receive_alert` stays for the later consumer.
+**Permissions** (Go catalog): `settings:geography:read/write` for country, city and area; `settings:zones:read/write` for zones; new `settings:zones:set_capabilities` (activation and flags) replaces `settings:zones:set_level`, which is removed with Express's zone routes; new `settings:restrictions:read/write` (decision 14). `settings:zones:receive_alert` stays for the later consumer.
 
 ## 8. Public contract of the geography module
 
@@ -288,6 +313,7 @@ func (m *Module) Locate(ctx, p Point) (Placement, error)
 func (m *Module) LocateMany(ctx, ps []Point) ([]Placement, error) // same order; one query
 func (m *Module) CapabilitiesAt(ctx, p Point, at time.Time) (map[Capability]CapabilityState, error)
 func (m *Module) RegistrationEligibility(ctx, countryID string, p Point, at time.Time) (Decision, error)
+func (m *Module) DestinationOrdering(ctx, outlet, destination Point, at time.Time) (Decision, error)
 func (m *Module) DeliveryPermitted(ctx, q DeliveryQuery{Outlet, Destination Point; Arrangement Capability; At time.Time}) (Decision, error)
 
 func (m *Module) Markets(ctx) ([]Market, error)
@@ -309,6 +335,7 @@ Enqueued with `outbox.Enqueue` in the change's own transaction; `Key` = entity i
 | `geography.marketplace_area.changed` | authorized, boundary_changed, policy_changed, retired |
 | `geography.operational_zone.changed` | activated, deactivated, capabilities_changed, boundary_changed, retired |
 | `geography.restriction.changed` | created, modified, lifted |
+| `geography.outlets.left_outside` | `areaId`, `revisionId`, `outletIds` (decision 7) |
 
 - The outbox allows one handler per topic and **dead-letters a message whose topic has none** (`platform/outbox`, `run`). Geography therefore registers an acknowledging handler (logs, succeeds) for each topic until a consumer exists; the consumer replaces it, and fan-out to several consumers is composed in `internal/app`.
 - Events acknowledged that way are **not replayed**. A consumer added later reads current state; history is `GeographyRevision`.
@@ -319,10 +346,11 @@ Enqueued with `outbox.Enqueue` in the change's own transaction; `Key` = entity i
 
 | Audience | Paths |
 |---|---|
-| Admin | `/api/admin/v1/countries…` (ported, same contract); `/api/admin/v1/geography/{cities,marketplace-areas,operational-zones,restrictions}…`; `…/geography/check` (what applies at a point) |
+| Admin | `/api/admin/v1/countries…` (ported, same contract); `/api/admin/v1/geography/{cities,marketplace-areas,operational-zones,restrictions}…`; `…/geography/check` (what applies at a point); `…/geography/outlets-outside` |
 | Merchant | `/api/merchant/v1/geography/{cities,coverage,placement}` |
 | Customer | `/api/customer/v1/geo/markets`, `/geo/markets/{slug}`, `/geo/locate` |
 | Meta | `/api/meta/v1/countries` (ported) |
+| Internal (Express only) | `/internal/v1/geography/…` (§6) |
 
 Envelope and error shape follow Go ADR-0001. Boundaries travel as GeoJSON. Request types live in `@repo/types` and change in the same piece of work as the route.
 
@@ -339,22 +367,26 @@ Envelope and error shape follow Go ADR-0001. Boundaries travel as GeoJSON. Reque
 
 Each Go-only table is added to `TestGoIsTheSoleWriterOf` and to DailyBread's Express write guard.
 
-## 12. NEEDS EMMANUEL
+## 12. Decisions
 
-1. **Market = MarketplaceArea.** Slug, `/city/[slug]`, `ConsumerMarket` and promotions point at the area; City is a locality with no link to areas. *Proposed:* yes. Alternative: keep City as the market and add a City ↔ area link.
-2. **Marketplace areas never overlap** (within a country). *Proposed:* yes; overlap would make "which market is this outlet in" ambiguous.
-3. **Capability placement:** registration on the area, operating capabilities on zones only, no inheritance. *Proposed:* yes. Alternative: area defaults that zones override.
-4. **Meal plans as a sixth zone capability.** The spec lists five (§6); today's ladder has a meal-plan flag. *Proposed:* add it.
-5. **Destination zones do not gate delivery** inside the outlet's own area; only restrictions do. *Proposed:* yes. Alternative: the destination zone must also be active and permit the arrangement (stricter than for destinations outside the area).
-6. **Which "other registered areas" are excluded** (L10): *Proposed:* authorized, non-retired areas only; drafts and retired areas do not block delivery.
-7. **Outlets left outside** by a boundary change or retirement: *Proposed:* kept, no effective capability, event emitted, no automatic suspension.
-8. **Admin scope:** MARKET replaces CITY. *Proposed:* yes. Alternatives: keep CITY, or have both tiers.
-9. **CITY admin reading their own country:** *Proposed:* identity fields and own city only; no counts or checklist.
-10. **Country activation needs Finance readiness**, which lives in Express (`finance.readiness.*`), and D1 moves Country writes to Go. *Proposed:* port readiness read-only into a Go `finance` skeleton, pinned by shared fixtures; accept two implementations until Finance moves (Go also needs the provider credential variables to check they resolve). Alternative: leave all Country writes in Express until Finance moves (a change to D1).
-11. **Launch checklist:** replace "has an active city" with "has an authorized marketplace area". *Proposed:* yes.
-12. **Express adapter** for geography reads during the transition (a second implementation of §5, fixture-pinned). *Proposed:* yes. Alternative: move the dependent merchant and customer routes to Go first, which is far larger.
-13. **MarketSignal:** *Proposed:* drop it (0 rows) and derive launch demand later. Alternative: keep it, re-pointed to areas.
-14. **Restriction permissions:** new `settings:restrictions:read/write`. *Proposed:* write for operations_admin (and super_admin) only; read also for merchant_ops, courier_ops, customer_care.
-15. **Review/approval for sensitive changes** (spec §14): *Proposed:* none in v1; reason + history + permission.
-16. **What customers and merchants are told** about a restriction: *Proposed:* generic wording; category and reason stay internal.
-17. **Repository visibility.** The Go repo is public and these documents are only on local `main`. CI, and DailyBread's CI (which builds from Go `main`), cannot see slice 1 until it is pushed. *Proposed:* make the repo private, then push.
+Emmanuel's answers, 2026-12-08.
+
+| # | Decision |
+|---|---|
+| 1 | The market is the MarketplaceArea: slug, `/city/[slug]`, saved markets and promotions point at it. City is a locality with no link to areas |
+| 2 | Marketplace areas **never overlap anywhere** (global, not per country). Enforced in the write transaction (§2.4) |
+| 3 | Registration is set on the area, operating capabilities on zones, no inheritance |
+| 4 | Meal plans is a sixth zone capability |
+| 5 | The destination zone's ordering capability, its activation and restrictions govern whether a customer may order; the outlet's own zone governs the arrangement. Points inside an area but outside every zone are like external territory: restrictions only (§5.2, §5.3) |
+| 6 | Only authorized, non-retired areas are excluded from another area's delivery |
+| 7 | Outlets left outside are kept without capabilities, not suspended. Geography emits an outbox event and the ERP lists them (§5.1) |
+| 8 | MARKET replaces the CITY admin scope |
+| 9 | A CITY admin sees their own country's identity fields and own city only |
+| 10 | Finance readiness is ported read-only into Go. The duplicate is marked **TEMPORARY** in code and docs; it is removed when **the Finance module moves to Go** |
+| 11 | The launch checklist requires an authorized marketplace area |
+| 12 | No TypeScript rules. Go internal endpoints plus a thin Express client; plain lists via Prisma; the client is deleted with Express (§6) |
+| 13 | `MarketSignal` is dropped from Geography. Pre-launch interest gathering (spec §6.1) moves to a future growth/marketing module |
+| 14 | New `settings:restrictions:read/write`: write for operations_admin and super_admin; read also for merchant_ops, courier_ops and customer_care |
+| 15 | No review/approval workflow in v1 |
+| 16 | Customers and merchants see generic restriction wording |
+| 17 | The Go repository stays public. Nothing here may depend on it being private (ADR-0004 §4) |
