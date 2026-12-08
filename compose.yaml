@@ -1,11 +1,13 @@
 # THE dev database for DailyBread (Go and the Turborepo's Express API share it).
 # The schema is built only by `atlas migrate apply`. Credentials come from the
 # gitignored .env next to this file (see .env.example); the defaults are local-only.
+# Both databases run the PostGIS image of deploy/postgres/ (ADR-0004). A volume
+# created before it needs one manual step: docs/plans/postgis-volume.md.
 name: dailybread-backend
 
 services:
   db:
-    image: postgres:17.6
+    image: ghcr.io/ianemmanuel/dailybread-postgres:17.12-postgis3.7.0-r1@sha256:1c246066032bb2edda552b1bc587f0badea07512d59f12ffb6213a3925259bfd
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-dailybread}
@@ -16,19 +18,19 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dailybread} -d ${POSTGRES_DB:-dailybread}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-dailybread} -d ${POSTGRES_DB:-dailybread}"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 10s
 
-  # Atlas's scratch database ("dev database"): an EMPTY Postgres of the same version
+  # Atlas's scratch database ("dev database"): an EMPTY Postgres of the same image
   # that Atlas replays SQL into for `migrate diff` / `schema diff`. Never holds data:
   # its data directory is a tmpfs, so every restart starts empty. Local-only password.
   # On demand only (profile "tools"): docker compose --profile tools up -d atlas-dev
   atlas-dev:
     profiles: ["tools"]
-    image: postgres:17.6
+    image: ghcr.io/ianemmanuel/dailybread-postgres:17.12-postgis3.7.0-r1@sha256:1c246066032bb2edda552b1bc587f0badea07512d59f12ffb6213a3925259bfd
     restart: unless-stopped
     environment:
       POSTGRES_DB: dev
@@ -39,7 +41,7 @@ services:
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d dev"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d dev"]
       interval: 5s
       timeout: 5s
       retries: 10

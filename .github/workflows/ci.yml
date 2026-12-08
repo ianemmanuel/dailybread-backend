@@ -1,5 +1,5 @@
 # CI for the Go backend. Required on main (branch protection: check "ci").
-#   1. atlas migrate apply on an empty Postgres 17.6 (the only way a database changes)
+#   1. atlas migrate apply on an empty Postgres 17 + PostGIS (the only way a database changes)
 #   2. task check: build, vet, tests (incl. the isolation matrix and the DB
 #      tests against that database), golangci-lint
 #   3. atlas migrate diff must produce nothing: db/schema and db/migrations agree
@@ -24,23 +24,23 @@ jobs:
     timeout-minutes: 20
     services:
       db:
-        image: postgres:17.6
+        image: ghcr.io/ianemmanuel/dailybread-postgres:17.12-postgis3.7.0-r1@sha256:1c246066032bb2edda552b1bc587f0badea07512d59f12ffb6213a3925259bfd
         env:
           POSTGRES_USER: dailybread
           POSTGRES_PASSWORD: ci
           POSTGRES_DB: dailybread
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U dailybread" --health-interval 2s --health-timeout 5s --health-retries 30
+          --health-cmd "pg_isready -h 127.0.0.1 -U dailybread" --health-interval 2s --health-timeout 5s --health-retries 30
       # Atlas's empty scratch database (atlas.hcl dev_url), as compose's atlas-dev.
       atlas-dev:
-        image: postgres:17.6
+        image: ghcr.io/ianemmanuel/dailybread-postgres:17.12-postgis3.7.0-r1@sha256:1c246066032bb2edda552b1bc587f0badea07512d59f12ffb6213a3925259bfd
         env:
           POSTGRES_PASSWORD: atlas-dev
           POSTGRES_DB: dev
         ports: ["5433:5432"]
         options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       DATABASE_URL: postgres://dailybread:ci@localhost:5432/dailybread?search_path=public&sslmode=disable
     steps:
