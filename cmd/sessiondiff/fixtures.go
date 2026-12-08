@@ -85,12 +85,18 @@ var fixtureTables = map[string]bool{
 	"Outlet": true, "CountryPaymentMethod": true, "MerchantPayoutAccount": true,
 	"MerchantComplianceCase": true, "MerchantAppeal": true, "MenuItem": true,
 	"ConsumerAccount": true, "ConsumerAddress": true, "ConsumerMarket": true,
+	// Geography slice 3 (countries.go): catalogue rows, launch checklist and finance readiness.
+	"MerchantType": true, "MerchantTypeCountry": true, "DocumentTypeConfig": true, "Currency": true,
+	"PaymentProvider": true, "CountryProviderAccount": true, "CountryFinancialConfig": true,
 }
 
 // keyColumn is a fixture table's primary key: "id" but where named here.
 func keyColumn(table string) string {
-	if table == "AdminPermissionSetup" {
+	switch table {
+	case "AdminPermissionSetup":
 		return "adminUserId"
+	case "Currency":
+		return "code"
 	}
 	return "id"
 }

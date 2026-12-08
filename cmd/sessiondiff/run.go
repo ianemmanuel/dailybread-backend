@@ -54,6 +54,7 @@ type runner struct {
 	countryAdmin                        string
 	flagMerchant, suspendedMerchant     string
 	ix                                  *identityFixtures
+	cx                                  *countryFixtures
 }
 
 var paths = map[harness.Realm]string{
@@ -594,7 +595,7 @@ func runFixtures(ctx context.Context, r *runner) (ok bool, err error) {
 	steps := []struct {
 		name string
 		fn   func() error
-	}{{"geography", r.geography}, {"admins", r.admins}, {"identity", r.identity}, {"merchants", r.merchants}, {"flags", r.flags}, {"customers", r.customers}}
+	}{{"geography", r.geography}, {"admins", r.admins}, {"identity", r.identity}, {"merchants", r.merchants}, {"flags", r.flags}, {"customers", r.customers}, {"countries", r.countryFixtures}}
 	geoReady := time.Now()
 	for _, s := range steps {
 		if err := s.fn(); err != nil {
@@ -638,5 +639,9 @@ func runFixtures(ctx context.Context, r *runner) (ok bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	return ok && idOK, nil
+	countriesOK, err := r.compareCountries(ctx)
+	if err != nil {
+		return false, err
+	}
+	return ok && idOK && countriesOK, nil
 }
