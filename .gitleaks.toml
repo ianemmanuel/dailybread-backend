@@ -1,0 +1,18 @@
+# gitleaks configuration — run in CI by .github/workflows/ci.yml (secret scan).
+# Rules: gitleaks' defaults. Policy (CLAUDE.md): no secret-shaped literals in
+# code; tests build fake secrets at run time.
+#
+# The allowlist is ONLY for deliberate, published test vectors that cannot be
+# built at run time. Each entry names the vector, its public source and why it
+# cannot be built. Never allowlist a value from any .env, and never allowlist a
+# real key "because it was rotated".
+title = "DailyBread gitleaks config"
+
+[extend]
+useDefault = true
+
+# Example entry (keep the documentation shape):
+# [[allowlists]]
+# description = "<vector name> — published at <URL>; not a real secret because <reason>"
+# paths = ['''^path/to/file_test\.go$''']
+# regexes = ['''<the exact literal, anchored>''']

@@ -126,6 +126,12 @@ Moving a route to Go = build it here, prove it byte-equal with the diff harness,
 - Optimistic concurrency: conditional `UPDATE … WHERE "updatedAt" = $expected`, with a 409 on zero rows.
 - Scheduled jobs take `pg_try_advisory_xact_lock(hashtext('job:<name>'))` with the same names as Express.
 
+## Secrets
+
+- **No secret-shaped literals in code, tests, docs or `.env.example`.** Nothing that looks like a key (`whsec_…`, `sk_…`, `pk_…`, long base64/hex, a 32-byte string named `*secret*`/`*key*`) is written as a literal. Tests build fake secrets at run time (e.g. `"whsec_" + base64(bytes.Repeat(…))`); `.env.example` holds empty values or obvious placeholders such as `sk_test_xxx`.
+- Real values live only in gitignored `.env` files. Never copy one into a commit, log, PR or chat; compare secrets by hash or length/prefix only.
+- CI runs gitleaks (`.gitleaks.toml`, pinned and checksum-verified in `.github/workflows/ci.yml`) over the tree and the new commits, and fails on a hit. Its allowlist is only for published test vectors that cannot be built at run time, each documented with its source. A real secret that reached git is rotated first; removing it from the code does not un-leak it.
+
 ## Git
 
 Own history. Never commit or push unless asked. Never nest the Turborepo or any other repository in here.

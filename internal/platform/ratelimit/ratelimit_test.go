@@ -9,7 +9,8 @@ import (
 	"time"
 )
 
-const secret = "0123456789abcdef0123456789abcdef-secret"
+// A fake proxy secret built at run time (no secret-shaped literal, CLAUDE.md).
+var secret = strings.Repeat("0123456789abcdef", 2) + "-secret"
 
 func req(remote string, headers map[string]string) *http.Request {
 	r := httptest.NewRequest(http.MethodGet, "/api/customer/v1/x", nil)
