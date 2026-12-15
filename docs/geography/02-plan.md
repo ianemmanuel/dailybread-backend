@@ -105,6 +105,7 @@ The old `City`/`Zone` system stays authoritative for a consumer until that consu
 - **Proof:** scripted gateway pass; ERP by hand.
 - **Caddy:** none new.
 - **Stop:** zones managed; no consumer.
+- **Built (2026-12-15; Go #48, DailyBread #83):** as planned. Zone routes under `/api/admin/v1/geography/operational-zones`, the five operating flags on the zone (registration stays on the area), DRAFT / ACTIVE / RETIRED with deactivate returning to a draft, one transaction per write with revision, audit and event, and every zone write under the shared area-boundary lock so coverage and sibling overlap hold while an area changes. Decisions made in the build: retire is allowed from a draft or an active zone; a zone that was ever active cannot be deleted (checked in `GeographyRevision`); zone names are unique among non-retired zones of an area; a boundary outside the area is refused, never clipped; "create from area boundary" is `fromAreaBoundary` on create and runs the same checks as a drawn boundary (a first version skipped them; fixed before merge). Verified: Go tests (spatial, lifecycle, scope, concurrency), `db:check`, and by hand through the gateway and the ERP; not verified: per-permission 403s and COUNTRY/CITY scope through the gateway, which only the Go tests cover. See `DailyBread/docs/architecture/PROGRESS.md`.
 
 ## Slice 7 — GeographicRestriction
 **Model:** Sonnet. Depends on 6.
