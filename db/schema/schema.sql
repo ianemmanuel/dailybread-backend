@@ -2193,3 +2193,47 @@ CREATE TABLE "GeographyRevision" (
 );
 -- Create index "GeographyRevision_entityType_entityId_createdAt_idx" to table: "GeographyRevision"
 CREATE INDEX "GeographyRevision_entityType_entityId_createdAt_idx" ON "GeographyRevision" ("entityType", "entityId", "createdAt");
+
+-- Geography slice 6 (Go ADR-0003 §2.5, §3, §4.2): the smallest independently
+-- launchable and controllable unit, inside one MarketplaceArea. Written only
+-- by the Go backend (geography). Lifecycle is derived: DRAFT (activatedAt and
+-- retiredAt null), ACTIVE (activatedAt set), RETIRED (retiredAt set). The five
+-- operating capabilities live here (registration lives on the area); they
+-- are configuration, and "effective" is derived at evaluation time.
+-- "boundaries" (GeoJSON) is the one writable copy; "geom" is generated from
+-- it. That a zone is covered by its area and does not overlap a sibling's
+-- interior is enforced by the service under the global boundary lock: no
+-- constraint can compare rows. Name is unique per area among non-retired
+-- zones only, so a retired zone's name can be reused.
+-- Create "OperationalZone" table
+CREATE TABLE "OperationalZone" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "marketplaceAreaId" text NOT NULL,
+  "name" text NOT NULL,
+  "publicName" text NOT NULL,
+  "boundaries" jsonb NULL,
+  "geom" extensions.geometry(MultiPolygon,4326) NULL GENERATED ALWAYS AS (extensions.st_multi(extensions.st_setsrid(extensions.st_geomfromgeojson("boundaries"), 4326))) STORED,
+  "orderingEnabled" boolean NOT NULL DEFAULT false,
+  "platformDeliveryEnabled" boolean NOT NULL DEFAULT false,
+  "merchantDeliveryEnabled" boolean NOT NULL DEFAULT false,
+  "pickupEnabled" boolean NOT NULL DEFAULT false,
+  "mealPlansEnabled" boolean NOT NULL DEFAULT false,
+  "activatedAt" timestamp(3) NULL,
+  "activatedById" text NULL,
+  "retiredAt" timestamp(3) NULL,
+  "retiredById" text NULL,
+  "createdById" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "OperationalZone_marketplaceAreaId_fkey" FOREIGN KEY ("marketplaceAreaId") REFERENCES "MarketplaceArea" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OperationalZone_boundaries_type_check" CHECK (("boundaries" ->> 'type') = ANY (ARRAY['Polygon'::text, 'MultiPolygon'::text])),
+  CONSTRAINT "OperationalZone_geom_valid_check" CHECK (extensions.st_isvalid("geom")),
+  CONSTRAINT "OperationalZone_activated_boundary_check" CHECK (("activatedAt" IS NULL) OR ("boundaries" IS NOT NULL))
+);
+-- Create index "OperationalZone_marketplaceAreaId_idx" to table: "OperationalZone"
+CREATE INDEX "OperationalZone_marketplaceAreaId_idx" ON "OperationalZone" ("marketplaceAreaId");
+-- Create index "OperationalZone_geom_idx" to table: "OperationalZone"
+CREATE INDEX "OperationalZone_geom_idx" ON "OperationalZone" USING GIST ("geom");
+-- Create index "OperationalZone_marketplaceAreaId_name_active_key" to table: "OperationalZone"
+CREATE UNIQUE INDEX "OperationalZone_marketplaceAreaId_name_active_key" ON "OperationalZone" ("marketplaceAreaId", "name") WHERE ("retiredAt" IS NULL);

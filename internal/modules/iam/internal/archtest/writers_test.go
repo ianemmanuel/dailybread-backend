@@ -13,14 +13,14 @@ import (
 // Go allowed to write it (relative to the repository's internal/;
 // docs/table-ownership.md, "Go only"): the admin identity tables and the
 // permission catalog since the 8F-2 cutover, Country since geography slice 4,
-// MarketplaceArea and GeographyRevision since slice 5.
+// MarketplaceArea and GeographyRevision since slice 5, OperationalZone since slice 6.
 var soleWriters = []struct {
 	tables []string
 	root   string
 }{
 	{[]string{"AdminUser", "AdminUserScope", "AdminUserPermission", "AdminPermissionSetup",
 		"AdminPermission", "AdminRole", "AdminRolePermission"}, "modules/iam/internal/realms/admin/"},
-	{[]string{"Country", "MarketplaceArea", "GeographyRevision"}, "modules/geography/internal/store/"},
+	{[]string{"Country", "MarketplaceArea", "GeographyRevision", "OperationalZone"}, "modules/geography/internal/store/"},
 }
 
 // writeRe matches a SQL write to one of tables, quoted as in Go source
