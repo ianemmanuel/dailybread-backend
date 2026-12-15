@@ -21,12 +21,13 @@ cutover.
 | `MerchantUser` | iam (principal; see the exception below) | Express | 8C (read) |
 | `ConsumerAccount` | iam (principal; `fullName`, `phone`, `countryId` are Customer's, see below) | Express | 8C (read) |
 | `ClerkWebhookEvent` | iam (the webhook inbox) | Go only | 8E |
-| `OutboxMessage` | platform/outbox (generic; each module owns its topics; iam: the admin Clerk revocations; geography: `geography.country.changed`) | Go only | recon 05 PR B |
-| `AuditLog` | (audit; Express) | Express; **Go appends only**: system entries (below), the admin identity writes (8F-2), the Country writes (geography slice 4) | 8E |
+| `OutboxMessage` | platform/outbox (generic; each module owns its topics; iam: the admin Clerk revocations; geography: `geography.country.changed`, `geography.marketplace_area.changed`) | Go only | recon 05 PR B |
+| `AuditLog` | (audit; Express) | Express; **Go appends only**: system entries (below), the admin identity writes (8F-2), the Country writes (geography slice 4), the MarketplaceArea writes (slice 5) | 8E |
 | `MerchantAccount`, `MerchantApplication`, `MerchantProfile`, `Outlet`, `MerchantPayoutAccount`, `MerchantComplianceCase`, `MerchantAppeal` | merchant | Express | 8C/8D (read) |
 | `MenuItem` | meals | Express | 8D (read) |
 | `Country` | geography | **Go (geography), sole writer** (below); Express reads | geography slice 4 |
 | `City`, `Zone` | geography | Express | 8D (read) |
+| `MarketplaceArea`, `GeographyRevision` | geography (`geography/internal/store`, `queries/areas.sql`) | **Go only**; no Express code reads or writes them (`marketplace-area-writes.guard.test.ts`). `GeographyRevision` is append-only (`TestGeographyRevisionIsAppendOnly`) | geography slice 5 |
 | `ConsumerAddress`, `ConsumerMarket` | customer | Express | 8D (read) |
 | `MerchantType`, `MerchantTypeCountry` | merchant (read through `CountriesOfferingMerchantTypes`, `MerchantTypeLinkCounts`; `MerchantAccount` through `MerchantAccountCounts`, `ActiveMerchantAccountCount`) | Express | geography slice 3 (read) |
 | `DocumentTypeConfig` | compliance (`DocumentTypeCounts`) | Express | geography slice 3 (read) |
