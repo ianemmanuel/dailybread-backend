@@ -28,12 +28,15 @@ type modules struct {
 	// outbox delivers the modules' side effects on other systems after their
 	// commit (platform/outbox); App.Run runs its worker.
 	outbox *outbox.Outbox
+	// internal authenticates the /internal/v1 group (INTERNAL_API_SECRET).
+	internal auth.SharedSecret
 }
 
 // newModules builds the modules. It touches no database (connections are
 // used lazily), so the route tests can call it with zero Deps.
 func newModules(d Deps) modules {
 	m := modules{
+		internal:   auth.SharedSecret{Secret: d.Config.InternalAPISecret},
 		outbox:     outbox.New(d.DB, d.Log),
 		merchant:   merchant.New(d.DB),
 		meals:      meals.New(d.DB),
@@ -81,9 +84,10 @@ func (m modules) enabled() []Module {
 
 // authenticators returns one Authenticator per audience (one Clerk instance
 // each): IAM's for every configured realm, auth.DenyAll for the rest
-// (Required routes answer 401, Public routes work).
+// (Required routes answer 401, Public routes work); and the shared secret
+// for auth.Internal, which is no Clerk realm.
 func (m modules) authenticators() map[auth.Audience]auth.Authenticator {
-	out := map[auth.Audience]auth.Authenticator{}
+	out := map[auth.Audience]auth.Authenticator{auth.Internal: m.internal}
 	for _, a := range auth.Audiences {
 		out[a] = auth.DenyAll{}
 	}

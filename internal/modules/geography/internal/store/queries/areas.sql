@@ -121,17 +121,3 @@ ORDER BY r."createdAt" DESC, r."id" DESC;
 -- The ERP's audit view stays complete (ADR-0003 §2.7); in the write's transaction.
 INSERT INTO "AuditLog" ("adminUserId", "action", "entityType", "entityId", "changes", "metadata", "createdAt")
 VALUES (@admin_user_id, @action, 'MarketplaceArea', @entity_id, sqlc.narg(changes), sqlc.narg(metadata), @created_at);
-
--- name: RegistrationAreaAt :many
--- The spatial half of registration eligibility (ADR-0003 §5.1 rules 1-2;
--- the rule itself is slice 8): authorized, non-retired areas of the country
--- with registration on that cover the point. ST_Covers includes the edge;
--- where two areas share an edge, the lowest id wins (§5).
-SELECT a."id"
-FROM "MarketplaceArea" a
-WHERE a."countryId" = @country_id
-  AND a."authorizedAt" IS NOT NULL AND a."retiredAt" IS NULL
-  AND a."outletRegistrationEnabled"
-  AND extensions.ST_Covers(a."geom", extensions.ST_SetSRID(extensions.ST_MakePoint(@lng::float8, @lat::float8), 4326))
-ORDER BY a."id"
-LIMIT 1;

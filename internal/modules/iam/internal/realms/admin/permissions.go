@@ -91,6 +91,13 @@ func (p PermissionSet) HasAny(keys ...PermissionKey) bool {
 	return slices.ContainsFunc(keys, p.Has)
 }
 
+// PermissionSetOf is a set holding exactly keys, for handler tests of other
+// modules (admintest.WithAdminPermissions). Production authority always comes
+// from EffectivePermissions.
+func PermissionSetOf(keys ...PermissionKey) PermissionSet {
+	return PermissionSet{keys: slices.Clone(keys)}
+}
+
 // Keys returns the keys in grant order.
 func (p PermissionSet) Keys() []PermissionKey { return slices.Clone(p.keys) }
 

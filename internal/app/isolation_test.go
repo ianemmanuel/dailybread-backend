@@ -72,6 +72,12 @@ func (probeModule) RegisterRoutes(r httpx.Routes) {
 	r.Customer.Handle("GET /api/customer/v1"+probeSegment, auth.Required, who)
 	r.Customer.Handle("GET /api/customer/v1"+probeSegment+"/public", auth.Public, who)
 	r.Courier.Handle("GET /api/courier/v1"+probeSegment, auth.Required, who)
+	r.Internal.Handle("POST /internal/v1"+probeSegment, auth.Required, func(w http.ResponseWriter, r *http.Request) error {
+		if p, ok := auth.PrincipalFrom(r.Context()); ok {
+			return httpx.OK(w, string(p.Audience))
+		}
+		return httpx.OK(w, "anonymous")
+	})
 }
 
 type matrix struct {
@@ -149,6 +155,18 @@ func TestIsolationMatrix(t *testing.T) {
 		if status, c, _ := m.call(rt.Method, rt.Path, ""); status != 401 || c != "MISSING_TOKEN" {
 			t.Errorf("%s with no token: %d %s", route, status, c)
 		}
+		if rt.Audience == auth.Internal {
+			// No Clerk realm's valid token opens an internal route: bearer
+			// tokens are not its credentials (TestInternalRoutes covers the secret).
+			for _, a := range auth.Audiences {
+				tok := m.instances[a].Token(sameUser, origins[a])
+				if status, c, _ := m.call(rt.Method, rt.Path, tok); status != 401 || c != "MISSING_TOKEN" {
+					t.Errorf("%s with a %s token: %d %s", route, a, status, c)
+				}
+			}
+			checked++
+			continue
+		}
 		// 2. Every other realm's valid token for the same user id.
 		for _, a := range auth.Audiences {
 			if a == rt.Audience {
@@ -171,8 +189,8 @@ func TestIsolationMatrix(t *testing.T) {
 		}
 		checked++
 	}
-	if checked < 5 {
-		t.Fatalf("matrix covered %d routes; the Required probes alone are 5", checked)
+	if checked < 6 {
+		t.Fatalf("matrix covered %d routes; the Required probes alone are 6", checked)
 	}
 }
 

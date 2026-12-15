@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/config"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/ratelimit"
 )
@@ -24,7 +25,7 @@ func TestRateLimitPolicy(t *testing.T) {
 		}
 		return "", "", false
 	}
-	h := rateLimiting(c, identify)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) }))
+	h := rateLimiting(c, identify, auth.SharedSecret{})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) }))
 	send := func(n int, method, path, token, remote string) []int {
 		var out []int
 		for range n {
@@ -89,7 +90,7 @@ func TestRateLimitPolicy(t *testing.T) {
 			t.Errorf("isExpensiveRoute(%s %s) = %v", c.method, c.path, got)
 		}
 	}
-	if rateLimiting(config.RateLimit{Enabled: false}, identify) != nil {
+	if rateLimiting(config.RateLimit{Enabled: false}, identify, auth.SharedSecret{}) != nil {
 		t.Fatal("RATE_LIMIT_ENABLED=false still limits")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/config"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/ratelimit"
 )
@@ -37,8 +38,11 @@ func rateLimiters(c config.RateLimit, trust ratelimit.TrustProxy) []*ratelimit.L
 	}
 }
 
-// rateLimiting is the router middleware, or nil when disabled.
-func rateLimiting(c config.RateLimit, identify func(r *http.Request) (realm, userID string, ok bool)) func(http.Handler) http.Handler {
+// rateLimiting is the router middleware, or nil when disabled. A request
+// that carries the valid internal secret (the Express backend on
+// /internal/v1) is not limited: it is one trusted caller serving every
+// user's request. The header alone exempts nothing.
+func rateLimiting(c config.RateLimit, identify func(r *http.Request) (realm, userID string, ok bool), internal auth.SharedSecret) func(http.Handler) http.Handler {
 	if !c.Enabled {
 		return nil
 	}
@@ -47,7 +51,8 @@ func rateLimiting(c config.RateLimit, identify func(r *http.Request) (realm, use
 			realm, id, ok := identify(r)
 			return ratelimit.Caller{App: realm, UserID: id}, ok
 		}}
-	return ratelimit.Middleware(rv, isHealthProbe, rateLimiters(c, c.TrustProxy)...)
+	skip := func(r *http.Request) bool { return isHealthProbe(r) || internal.Verified(r) }
+	return ratelimit.Middleware(rv, skip, rateLimiters(c, c.TrustProxy)...)
 }
 
 func isHealthProbe(r *http.Request) bool { return r.URL.Path == "/health" || r.URL.Path == "/ready" }

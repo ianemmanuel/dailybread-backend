@@ -6,23 +6,28 @@
 // still writes City and Zone. Since slice 5 it also manages marketplace areas
 // (MarketplaceArea, GeographyRevision; Go only) and, since slice 6, their
 // operational zones (OperationalZone; Go only) and, since slice 7, their
-// geographic restrictions (GeographicRestriction; Go only), none of which
-// anything consumes yet.
+// geographic restrictions (GeographicRestriction; Go only). Since slice 8 it
+// is the only evaluator of the geography rules (ADR-0003 §3, §5,
+// internal/policy): the admin location check, and the internal routes the
+// Express backend calls through its thin client (§6; nothing calls them yet).
 //
 // This root package is the module's contract and wiring only (Go ADR-0001
 // rule 1); the implementation is in internal/geo (model and rules),
 // internal/store (loading, with Express's 60 s cache and the area writes),
 // internal/countries (the country routes), internal/areas (the marketplace
-// area routes) and internal/osm (the boundary preview).
+// area routes), internal/osm (the boundary preview) and internal/policy (the
+// evaluation rules and their routes).
 package geography
 
 import (
 	"context"
+	"time"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/areas"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/countries"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/geo"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/osm"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/policy"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
@@ -113,6 +118,38 @@ const TopicRestrictionChanged = areas.TopicRestrictionChanged
 // RestrictionChanged is its payload.
 type RestrictionChanged = areas.RestrictionChanged
 
+// The evaluation contract (ADR-0003 §5, §8; slice 8), documented in
+// internal/policy. Names refine §8's: point policy is LocateMany +
+// CapabilitiesAt + destination eligibility in one answer.
+type (
+	EvalPoint          = policy.Point
+	Placement          = policy.Placement
+	ReasonCode         = policy.ReasonCode
+	Decision           = policy.Decision
+	Capability         = policy.Capability
+	CapabilityState    = policy.CapabilityState
+	PointResult        = policy.PointResult
+	RegistrationResult = policy.RegistrationResult
+	OutletQuery        = policy.OutletQuery
+	DeliveryResult     = policy.DeliveryResult
+)
+
+// RegistrationEligibility is §5.1 for one country and point at at.
+func (m *Module) RegistrationEligibility(ctx context.Context, countryID string, p EvalPoint, at time.Time) (RegistrationResult, error) {
+	return m.eval.RegistrationEligibility(ctx, countryID, p, at)
+}
+
+// PointPolicy is placement, capability states and destination eligibility
+// for each point, in order.
+func (m *Module) PointPolicy(ctx context.Context, ps []EvalPoint, at time.Time) ([]PointResult, error) {
+	return m.eval.PointPolicy(ctx, ps, at)
+}
+
+// DeliveryPolicy judges one destination against each outlet, in order.
+func (m *Module) DeliveryPolicy(ctx context.Context, destination EvalPoint, outlets []OutletQuery, at time.Time) ([]DeliveryResult, error) {
+	return m.eval.DeliveryPolicy(ctx, destination, outlets, at)
+}
+
 // Module is Geography as the app sees it.
 type Module struct {
 	cities    *store.Cities
@@ -120,6 +157,8 @@ type Module struct {
 	areas     *areas.Handlers
 	zones     *areas.ZoneHandlers
 	restrict  *areas.RestrictionHandlers
+	eval      *policy.Evaluator
+	checks    *policy.Handlers
 }
 
 // New returns the module over db (a pool, or a transaction in tests). The
@@ -132,7 +171,10 @@ func New(db store.DB, d Deps) *Module {
 		d.Outbox.Handle(areas.TopicZoneChanged, areas.AcknowledgeZoneChanged)
 		d.Outbox.Handle(areas.TopicRestrictionChanged, areas.AcknowledgeRestrictionChanged)
 	}
+	eval := &policy.Evaluator{Store: store.NewPolicy(db)}
 	return &Module{
+		eval:   eval,
+		checks: &policy.Handlers{Eval: eval},
 		cities: store.NewCities(db),
 		countries: &countries.Handlers{Store: store.NewCountries(db),
 			Merchants: d.Merchants, DocumentTypes: d.DocumentTypes, Finance: d.Finance, Outbox: d.Outbox},
@@ -173,6 +215,7 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	m.registerAreaRoutes(r)
 	m.registerZoneRoutes(r)
 	m.registerRestrictionRoutes(r)
+	m.registerPolicyRoutes(r)
 	// Any signed-in merchant user, as Express's merchantAuthChain (no state gate).
 	r.Merchant.Handle("GET /api/meta/v1/countries", auth.Required, h.Onboarding)
 	r.Merchant.Handle("GET /api/meta/v1/countries/{$}", auth.Required, h.Onboarding)
@@ -240,6 +283,20 @@ func (m *Module) registerRestrictionRoutes(r httpx.Routes) {
 	r.Admin.Handle("PATCH "+p+"/{id}", write, h.ModifyRestriction)
 	r.Admin.Handle("POST "+p+"/{id}/lift", write, h.LiftRestriction)
 	r.Admin.Handle("GET "+p+"/{id}/history", read, h.RestrictionHistory)
+}
+
+// registerPolicyRoutes adds the evaluation routes (slice 8). The admin check
+// needs settings:geography:read; its zone and restriction sections also need
+// settings:zones:read and settings:restrictions:read (checked in the
+// handler). The internal routes are the Express backend's (INTERNAL_API_SECRET,
+// ADR-0003 §6): Required on the internal group, never routed by the gateway.
+func (m *Module) registerPolicyRoutes(r httpx.Routes) {
+	h := m.checks
+	r.Admin.Handle("GET /api/admin/v1/geography/check", iam.Permission(iam.PermSettingsGeographyRead), h.Check)
+	const p = "/internal/v1/geography"
+	r.Internal.Handle("POST "+p+"/registration-eligibility", auth.Required, h.RegistrationEligibility)
+	r.Internal.Handle("POST "+p+"/point-policy", auth.Required, h.PointPolicy)
+	r.Internal.Handle("POST "+p+"/delivery-policy", auth.Required, h.DeliveryPolicy)
 }
 
 // OperatingCities is getOperatingCities: every ACTIVE city of a country open

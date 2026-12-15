@@ -85,13 +85,16 @@ func (rt *Router) Group(a auth.Audience, authn auth.Authenticator, prefixes ...s
 }
 
 // Routes is what a module receives to mount its handlers: one group per
-// audience, plus Root for routes outside /api (webhooks).
+// audience, plus Root for routes outside /api (webhooks) and Internal for
+// /internal/v1 (the Express backend, authenticated by a shared secret; never
+// routed by the gateway, Go ADR-0003 §6).
 type Routes struct {
 	Root     *Group
 	Admin    *Group
 	Merchant *Group
 	Customer *Group
 	Courier  *Group
+	Internal *Group
 }
 
 // Group is a set of routes sharing an audience, its Authenticator and its prefixes.

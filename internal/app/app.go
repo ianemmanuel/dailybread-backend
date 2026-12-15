@@ -48,6 +48,10 @@ var audiencePrefixes = map[auth.Audience][]string{
 	auth.Courier:  {"/api/courier/v1"},
 }
 
+// internalPrefix is the internal group's (Go ADR-0003 §6). The gateway never
+// routes it: Express calls the Go backend directly.
+const internalPrefix = "/internal/v1"
+
 // App is a built, not yet running, server.
 type App struct {
 	deps   Deps
@@ -69,7 +73,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	hc := health.New(pool)
 	mods := newModules(deps)
 	router := buildRouter(hc, mods.authenticators(), mods.enabled())
-	if mw := rateLimiting(cfg.RateLimit, mods.iam.IdentifyCaller); mw != nil {
+	if cfg.InternalAPISecret == "" {
+		log.Warn("INTERNAL_API_SECRET is not set: every /internal/v1 route answers 401")
+	}
+	if mw := rateLimiting(cfg.RateLimit, mods.iam.IdentifyCaller, mods.internal); mw != nil {
 		router.Use(mw)
 		log.Info("✓ Rate limiting on", slog.Duration("window", cfg.RateLimit.Window))
 	} else {
@@ -101,6 +108,11 @@ func buildRouter(hc *health.Checker, authns map[auth.Audience]auth.Authenticator
 			routes.Courier = g
 		}
 	}
+	var internal auth.Authenticator = auth.DenyAll{}
+	if a := authns[auth.Internal]; a != nil {
+		internal = a
+	}
+	routes.Internal = rt.Group(auth.Internal, internal, internalPrefix)
 	hc.Register(routes.Root)
 	for _, m := range mods {
 		m.RegisterRoutes(routes)
