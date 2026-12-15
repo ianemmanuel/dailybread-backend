@@ -545,6 +545,11 @@ func (h *ZoneHandlers) DeleteZone(w http.ResponseWriter, r *http.Request) error 
 			if was {
 				return errZoneWasActivated
 			}
+			if rs, err := tx.RestrictionsOfZone(ctx, z.ID); err != nil {
+				return err
+			} else if rs > 0 {
+				return errZoneHasRestrictions
+			}
 			return nil
 		},
 		mutate: func(ctx context.Context, tx *store.ZoneTx) (string, error) {

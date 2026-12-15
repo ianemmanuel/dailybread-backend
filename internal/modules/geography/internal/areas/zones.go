@@ -74,6 +74,8 @@ var (
 	errZoneNotDraft      = httpx.NewError(http.StatusConflict, "ZONE_NOT_DRAFT", "Only a draft operational zone can be deleted")
 	errZoneWasActivated  = httpx.NewError(http.StatusConflict, "ZONE_WAS_ACTIVATED",
 		"This operational zone has been active before, so it cannot be deleted. Retire it instead; its history is kept")
+	errZoneHasRestrictions = httpx.NewError(http.StatusConflict, "ZONE_HAS_RESTRICTIONS",
+		"This operational zone has geographic restrictions, which are never deleted, so it cannot be deleted. Retire it instead")
 	errZoneBoundaryRequired = httpx.NewError(http.StatusBadRequest, "ZONE_BOUNDARY_REQUIRED",
 		"An active operational zone must have a boundary: draw one before activating, and do not remove it afterwards")
 	errAreaBoundaryRequired = httpx.NewError(http.StatusConflict, "AREA_BOUNDARY_REQUIRED",

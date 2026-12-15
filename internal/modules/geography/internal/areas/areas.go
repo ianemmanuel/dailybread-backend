@@ -88,6 +88,8 @@ var (
 		"Another marketplace area already uses this slug")
 	errAreaHasActiveZones = httpx.NewError(http.StatusConflict, "AREA_HAS_ACTIVE_ZONES",
 		"This marketplace area has active operational zones. Deactivate or retire them first")
+	errAreaHasRestrictions = httpx.NewError(http.StatusConflict, "AREA_HAS_RESTRICTIONS",
+		"This marketplace area has geographic restrictions, which are never deleted, so it cannot be deleted")
 	errAreaHasZones = httpx.NewError(http.StatusConflict, "AREA_HAS_ZONES",
 		"This marketplace area has operational zones, so it cannot be deleted. Retire it instead once its zones are inactive")
 	errZonesNeedBoundary = httpx.NewError(http.StatusConflict, "ZONE_OUTSIDE_AREA",
@@ -131,6 +133,8 @@ type viewer struct {
 	// Zones (slice 6): settings:zones:write, and settings:zones:set_capabilities
 	// (activation and the capability flags, ADR-0003 §7).
 	canWriteZones, canSetCapabilities bool
+	// Restrictions (slice 7): settings:restrictions:write (create, modify, lift).
+	canWriteRestrictions bool
 }
 
 func viewerOf(r *http.Request) viewer {
@@ -140,8 +144,9 @@ func viewerOf(r *http.Request) viewer {
 		return viewer{none: true}
 	}
 	v := viewer{id: a.ID, canWrite: au.Permissions.Has(iam.PermSettingsGeographyWrite),
-		canWriteZones:      au.Permissions.Has(iam.PermSettingsZonesWrite),
-		canSetCapabilities: au.Permissions.Has(iam.PermSettingsZonesSetCapabilities)}
+		canWriteZones:        au.Permissions.Has(iam.PermSettingsZonesWrite),
+		canSetCapabilities:   au.Permissions.Has(iam.PermSettingsZonesSetCapabilities),
+		canWriteRestrictions: au.Permissions.Has(iam.PermSettingsRestrictionsWrite)}
 	switch au.Scope.Tier() {
 	case iam.TierGlobal:
 		v.scope = store.Scope{Global: true}

@@ -5,7 +5,9 @@
 // country writes (C4-C10): Geography is the only writer of Country. Express
 // still writes City and Zone. Since slice 5 it also manages marketplace areas
 // (MarketplaceArea, GeographyRevision; Go only) and, since slice 6, their
-// operational zones (OperationalZone; Go only), which nothing consumes yet.
+// operational zones (OperationalZone; Go only) and, since slice 7, their
+// geographic restrictions (GeographicRestriction; Go only), none of which
+// anything consumes yet.
 //
 // This root package is the module's contract and wiring only (Go ADR-0001
 // rule 1); the implementation is in internal/geo (model and rules),
@@ -104,12 +106,20 @@ const TopicZoneChanged = areas.TopicZoneChanged
 // ZoneChanged is its payload.
 type ZoneChanged = areas.ZoneChanged
 
+// TopicRestrictionChanged is the geographic restriction event (ADR-0003 §9):
+// created, modified, lifted.
+const TopicRestrictionChanged = areas.TopicRestrictionChanged
+
+// RestrictionChanged is its payload.
+type RestrictionChanged = areas.RestrictionChanged
+
 // Module is Geography as the app sees it.
 type Module struct {
 	cities    *store.Cities
 	countries *countries.Handlers
 	areas     *areas.Handlers
 	zones     *areas.ZoneHandlers
+	restrict  *areas.RestrictionHandlers
 }
 
 // New returns the module over db (a pool, or a transaction in tests). The
@@ -120,13 +130,15 @@ func New(db store.DB, d Deps) *Module {
 		d.Outbox.Handle(countries.TopicCountryChanged, countries.AcknowledgeCountryChanged)
 		d.Outbox.Handle(areas.TopicAreaChanged, areas.AcknowledgeAreaChanged)
 		d.Outbox.Handle(areas.TopicZoneChanged, areas.AcknowledgeZoneChanged)
+		d.Outbox.Handle(areas.TopicRestrictionChanged, areas.AcknowledgeRestrictionChanged)
 	}
 	return &Module{
 		cities: store.NewCities(db),
 		countries: &countries.Handlers{Store: store.NewCountries(db),
 			Merchants: d.Merchants, DocumentTypes: d.DocumentTypes, Finance: d.Finance, Outbox: d.Outbox},
-		areas: &areas.Handlers{Store: store.NewAreas(db), OSM: osm.New(d.OSMUserAgent), Outbox: d.Outbox},
-		zones: &areas.ZoneHandlers{Store: store.NewZones(db), Outbox: d.Outbox},
+		areas:    &areas.Handlers{Store: store.NewAreas(db), OSM: osm.New(d.OSMUserAgent), Outbox: d.Outbox},
+		zones:    &areas.ZoneHandlers{Store: store.NewZones(db), Outbox: d.Outbox},
+		restrict: &areas.RestrictionHandlers{Store: store.NewRestrictions(db), Outbox: d.Outbox},
 	}
 }
 
@@ -160,6 +172,7 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	}
 	m.registerAreaRoutes(r)
 	m.registerZoneRoutes(r)
+	m.registerRestrictionRoutes(r)
 	// Any signed-in merchant user, as Express's merchantAuthChain (no state gate).
 	r.Merchant.Handle("GET /api/meta/v1/countries", auth.Required, h.Onboarding)
 	r.Merchant.Handle("GET /api/meta/v1/countries/{$}", auth.Required, h.Onboarding)
@@ -209,6 +222,24 @@ func (m *Module) registerZoneRoutes(r httpx.Routes) {
 	r.Admin.Handle("POST "+p+"/{id}/deactivate", launch, h.DeactivateZone)
 	r.Admin.Handle("POST "+p+"/{id}/retire", write, h.RetireZone)
 	r.Admin.Handle("GET "+p+"/{id}/history", read, h.ZoneHistory)
+}
+
+// registerRestrictionRoutes adds the geographic restriction routes (slice 7;
+// inside the gateway's /api/admin/v1/geography prefix). Reads need
+// settings:restrictions:read; create, modify and lift
+// settings:restrictions:write (ADR-0003 §7, decision 14). There is no
+// delete route: restrictions are never deleted.
+func (m *Module) registerRestrictionRoutes(r httpx.Routes) {
+	read := iam.Permission(iam.PermSettingsRestrictionsRead)
+	write := iam.Permission(iam.PermSettingsRestrictionsWrite)
+	h := m.restrict
+	const p = "/api/admin/v1/geography/restrictions"
+	r.Admin.Handle("GET "+p, read, h.ListRestrictions)
+	r.Admin.Handle("POST "+p, write, h.CreateRestriction)
+	r.Admin.Handle("GET "+p+"/{id}", read, h.GetRestriction)
+	r.Admin.Handle("PATCH "+p+"/{id}", write, h.ModifyRestriction)
+	r.Admin.Handle("POST "+p+"/{id}/lift", write, h.LiftRestriction)
+	r.Admin.Handle("GET "+p+"/{id}/history", read, h.RestrictionHistory)
 }
 
 // OperatingCities is getOperatingCities: every ACTIVE city of a country open

@@ -582,6 +582,11 @@ func (h *Handlers) Delete(w http.ResponseWriter, r *http.Request) error {
 			if n.Every > 0 {
 				return errAreaHasZones
 			}
+			if rs, err := tx.RestrictionsOfArea(ctx, a.ID); err != nil {
+				return err
+			} else if rs > 0 {
+				return errAreaHasRestrictions
+			}
 			return nil
 		},
 		changes:    map[string]any{"before": map[string]any{"name": a.Name, "slug": a.Slug, "state": StateDraft}},

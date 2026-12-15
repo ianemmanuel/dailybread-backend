@@ -193,3 +193,43 @@ func TestZoneRoutesPermissions(t *testing.T) {
 		}
 	}
 }
+
+// TestRestrictionRoutesPermissions pins the permission of every geographic
+// restriction route (Go ADR-0003 §7, decision 14): reads
+// settings:restrictions:read; create, modify and lift
+// settings:restrictions:write. There is no DELETE route: restrictions are
+// never deleted, and the test fails if one appears.
+func TestRestrictionRoutesPermissions(t *testing.T) {
+	const p = "/api/admin/v1/geography/restrictions"
+	read, write := string(iam.PermSettingsRestrictionsRead), string(iam.PermSettingsRestrictionsWrite)
+	want := map[string]string{
+		"GET " + p:                   read,
+		"POST " + p:                  write,
+		"GET " + p + "/{id}":         read,
+		"PATCH " + p + "/{id}":       write,
+		"POST " + p + "/{id}/lift":   write,
+		"GET " + p + "/{id}/history": read,
+	}
+	mods := newModules(Deps{})
+	seen := map[string]bool{}
+	for _, r := range buildRouter(health.New(nil), mods.authenticators(), mods.enabled()).Routes() {
+		if !strings.HasPrefix(r.Path, p) {
+			continue
+		}
+		key := r.Method + " " + r.Path
+		seen[key] = true
+		perm, ok := want[key]
+		if !ok {
+			t.Errorf("%s is a restriction route with no expected permission", key)
+			continue
+		}
+		if r.Audience != auth.Admin || !strings.Contains(r.Policy.String(), perm) || strings.Count(r.Policy.String(), "settings:") != 1 {
+			t.Errorf("%s: policy %q, want exactly %s", key, r.Policy.String(), perm)
+		}
+	}
+	for k := range want {
+		if !seen[k] {
+			t.Errorf("%s is not registered", k)
+		}
+	}
+}
