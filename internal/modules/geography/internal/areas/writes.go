@@ -142,8 +142,10 @@ type change struct {
 	action     string     // revision action; the audit action is "marketplace_area."+action
 	event      bool       // enqueue TopicAreaChanged (§9 lists the action)
 	reason     string
-	boundary   []byte // checked GeoJSON to lock, validate and overlap-check; nil = none
-	changes    any    // AuditLog.changes
+	boundary   []byte                                            // checked GeoJSON to lock, validate and overlap-check; nil = none
+	lock       bool                                              // take the global boundary lock even without a boundary (retire, delete: they read zones)
+	check      func(ctx context.Context, tx *store.AreaTx) error // after the lock, before the write (rules about the area's zones)
+	changes    any                                               // AuditLog.changes
 	mutate     func(ctx context.Context, tx *store.AreaTx) (id string, err error)
 	snapshotOf func() []byte // read after mutate; a delete has no row left, so it captures one before
 }
@@ -153,10 +155,12 @@ func (h *Handlers) commit(ctx context.Context, v viewer, c change) (string, erro
 	now := h.now()
 	var id, msgID string
 	err := h.Store.Write(ctx, func(tx *store.AreaTx) error {
-		if c.boundary != nil {
+		if c.boundary != nil || c.lock {
 			if err := tx.LockBoundaries(ctx); err != nil {
 				return err
 			}
+		}
+		if c.boundary != nil {
 			valid, why, err := tx.CheckGeometry(ctx, c.boundary)
 			if err != nil {
 				return err
@@ -173,6 +177,11 @@ func (h *Handlers) commit(ctx context.Context, v viewer, c change) (string, erro
 			}
 			if h.afterOverlapCheck != nil {
 				h.afterOverlapCheck()
+			}
+		}
+		if c.check != nil {
+			if err := c.check(ctx, tx); err != nil {
+				return err
 			}
 		}
 		var err error
@@ -394,6 +403,7 @@ func (h *Handlers) Boundary(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if _, err := h.commit(ctx, v, change{area: a, action: "boundary_changed", event: true, reason: reason, boundary: boundary,
+		check: zonesStayInside(a.ID, boundary),
 		changes: map[string]any{"before": map[string]any{"hasBoundary": len(a.Boundaries) > 0},
 			"after": map[string]any{"hasBoundary": boundary != nil}},
 		mutate: func(ctx context.Context, tx *store.AreaTx) (string, error) {
@@ -493,8 +503,7 @@ func (h *Handlers) Authorize(w http.ResponseWriter, r *http.Request) error {
 }
 
 // Retire serves POST …/marketplace-areas/{id}/retire (AUTHORIZED → RETIRED,
-// terminal; a reason is required). No zone exists before slice 6, so the
-// "no activated zones" rule (§4.1) has nothing to check yet.
+// terminal; a reason is required; refused while a zone is active, §4.1).
 func (h *Handlers) Retire(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	v := viewerOf(r)
@@ -518,7 +527,17 @@ func (h *Handlers) Retire(w http.ResponseWriter, r *http.Request) error {
 	case StateDraft:
 		return errNotAuthorized
 	}
-	if _, err := h.commit(ctx, v, change{area: a, action: "retired", event: true, reason: reason,
+	if _, err := h.commit(ctx, v, change{area: a, action: "retired", event: true, reason: reason, lock: true,
+		check: func(ctx context.Context, tx *store.AreaTx) error {
+			n, err := tx.ZoneCounts(ctx, a.ID)
+			if err != nil {
+				return err
+			}
+			if n.Active > 0 {
+				return errAreaHasActiveZones
+			}
+			return nil
+		},
 		changes: map[string]any{"before": map[string]any{"state": StateAuthorized}, "after": map[string]any{"state": StateRetired}},
 		mutate: func(ctx context.Context, tx *store.AreaTx) (string, error) {
 			return a.ID, tx.Retire(ctx, a.ID, exp, h.now(), v.id)
@@ -529,7 +548,7 @@ func (h *Handlers) Retire(w http.ResponseWriter, r *http.Request) error {
 }
 
 // Delete serves DELETE …/marketplace-areas/{id}?expectedUpdatedAt=: a draft
-// only (no zone can exist before slice 6). Its history stays.
+// with no zone, ever (a zone keeps its area: FK RESTRICT). Its history stays.
 func (h *Handlers) Delete(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	v := viewerOf(r)
@@ -554,7 +573,17 @@ func (h *Handlers) Delete(w http.ResponseWriter, r *http.Request) error {
 		return errNotDraft
 	}
 	var snap []byte
-	if _, err := h.commit(ctx, v, change{area: a, action: "deleted", reason: reason,
+	if _, err := h.commit(ctx, v, change{area: a, action: "deleted", reason: reason, lock: true,
+		check: func(ctx context.Context, tx *store.AreaTx) error {
+			n, err := tx.ZoneCounts(ctx, a.ID)
+			if err != nil {
+				return err
+			}
+			if n.Every > 0 {
+				return errAreaHasZones
+			}
+			return nil
+		},
 		changes:    map[string]any{"before": map[string]any{"name": a.Name, "slug": a.Slug, "state": StateDraft}},
 		snapshotOf: func() []byte { return snap },
 		mutate: func(ctx context.Context, tx *store.AreaTx) (string, error) {
@@ -570,4 +599,30 @@ func (h *Handlers) Delete(w http.ResponseWriter, r *http.Request) error {
 	return httpx.Success(w, http.StatusOK, "Draft marketplace area deleted", struct {
 		ID string `json:"id"`
 	}{a.ID})
+}
+
+// zonesStayInside is the area boundary rule of slice 6 (closes G-8): a
+// boundary change is refused when a non-retired zone would fall outside the
+// new boundary, or when the boundary is cleared under zones that have one.
+func zonesStayInside(areaID string, boundary []byte) func(context.Context, *store.AreaTx) error {
+	return func(ctx context.Context, tx *store.AreaTx) error {
+		if boundary == nil {
+			n, err := tx.ZoneCounts(ctx, areaID)
+			if err != nil {
+				return err
+			}
+			if n.WithBoundary > 0 {
+				return errZonesNeedBoundary
+			}
+			return nil
+		}
+		outside, err := tx.ZonesOutside(ctx, areaID, boundary)
+		if err != nil {
+			return err
+		}
+		if len(outside) > 0 {
+			return zonesOutsideError(outside)
+		}
+		return nil
+	}
 }

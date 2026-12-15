@@ -28,6 +28,7 @@ cutover.
 | `Country` | geography | **Go (geography), sole writer** (below); Express reads | geography slice 4 |
 | `City`, `Zone` | geography | Express | 8D (read) |
 | `MarketplaceArea`, `GeographyRevision` | geography (`geography/internal/store`, `queries/areas.sql`) | **Go only**; no Express code reads or writes them (`marketplace-area-writes.guard.test.ts`). `GeographyRevision` is append-only (`TestGeographyRevisionIsAppendOnly`) | geography slice 5 |
+| `OperationalZone` | geography (`geography/internal/store`, `queries/zones.sql`) | **Go only**; no Express code reads or writes it (`operational-zone-writes.guard.test.ts`). The old `Zone` stays Express's until the merchant and customer cutovers (slices 9, 10, 12) | geography slice 6 |
 | `ConsumerAddress`, `ConsumerMarket` | customer | Express | 8D (read) |
 | `MerchantType`, `MerchantTypeCountry` | merchant (read through `CountriesOfferingMerchantTypes`, `MerchantTypeLinkCounts`; `MerchantAccount` through `MerchantAccountCounts`, `ActiveMerchantAccountCount`) | Express | geography slice 3 (read) |
 | `DocumentTypeConfig` | compliance (`DocumentTypeCounts`) | Express | geography slice 3 (read) |

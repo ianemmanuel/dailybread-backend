@@ -35,12 +35,21 @@ const (
 	// Geography's country reads (geography slice 3) and writes (slice 4).
 	PermSettingsGeographyRead  PermissionKey = "settings:geography:read"
 	PermSettingsGeographyWrite PermissionKey = "settings:geography:write"
+
+	// Operational zones (geography slice 6): read, edit, and the launch decision
+	// (activation and the capability flags, ADR-0003 §7).
+	PermSettingsZonesRead            PermissionKey = "settings:zones:read"
+	PermSettingsZonesWrite           PermissionKey = "settings:zones:write"
+	PermSettingsZonesSetCapabilities PermissionKey = "settings:zones:set_capabilities"
 )
 
 // GoPermissionKeys lists every key above.
 var GoPermissionKeys = []PermissionKey{
 	PermSettingsGeographyRead,
 	PermSettingsGeographyWrite,
+	PermSettingsZonesRead,
+	PermSettingsZonesWrite,
+	PermSettingsZonesSetCapabilities,
 	PermMerchantsComplianceRead,
 	PermMerchantsAppealsRead,
 	PermMerchantsProfilesModerate,

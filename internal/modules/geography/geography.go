@@ -4,7 +4,8 @@
 // geography slice 3, the country reads (C1, C3, P7) and, since slice 4, the
 // country writes (C4-C10): Geography is the only writer of Country. Express
 // still writes City and Zone. Since slice 5 it also manages marketplace areas
-// (MarketplaceArea, GeographyRevision; Go only), which nothing consumes yet.
+// (MarketplaceArea, GeographyRevision; Go only) and, since slice 6, their
+// operational zones (OperationalZone; Go only), which nothing consumes yet.
 //
 // This root package is the module's contract and wiring only (Go ADR-0001
 // rule 1); the implementation is in internal/geo (model and rules),
@@ -96,11 +97,19 @@ const TopicAreaChanged = areas.TopicAreaChanged
 // AreaChanged is its payload.
 type AreaChanged = areas.AreaChanged
 
+// TopicZoneChanged is the operational zone event (ADR-0003 §9): activated,
+// deactivated, capabilities_changed, boundary_changed, retired.
+const TopicZoneChanged = areas.TopicZoneChanged
+
+// ZoneChanged is its payload.
+type ZoneChanged = areas.ZoneChanged
+
 // Module is Geography as the app sees it.
 type Module struct {
 	cities    *store.Cities
 	countries *countries.Handlers
 	areas     *areas.Handlers
+	zones     *areas.ZoneHandlers
 }
 
 // New returns the module over db (a pool, or a transaction in tests). The
@@ -110,12 +119,14 @@ func New(db store.DB, d Deps) *Module {
 		// Until a consumer exists (ADR-0003 §9: an unhandled topic is dead-lettered).
 		d.Outbox.Handle(countries.TopicCountryChanged, countries.AcknowledgeCountryChanged)
 		d.Outbox.Handle(areas.TopicAreaChanged, areas.AcknowledgeAreaChanged)
+		d.Outbox.Handle(areas.TopicZoneChanged, areas.AcknowledgeZoneChanged)
 	}
 	return &Module{
 		cities: store.NewCities(db),
 		countries: &countries.Handlers{Store: store.NewCountries(db),
 			Merchants: d.Merchants, DocumentTypes: d.DocumentTypes, Finance: d.Finance, Outbox: d.Outbox},
 		areas: &areas.Handlers{Store: store.NewAreas(db), OSM: osm.New(d.OSMUserAgent), Outbox: d.Outbox},
+		zones: &areas.ZoneHandlers{Store: store.NewZones(db), Outbox: d.Outbox},
 	}
 }
 
@@ -148,6 +159,7 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 		r.Admin.Handle(p+"/{$}", write, hf)
 	}
 	m.registerAreaRoutes(r)
+	m.registerZoneRoutes(r)
 	// Any signed-in merchant user, as Express's merchantAuthChain (no state gate).
 	r.Merchant.Handle("GET /api/meta/v1/countries", auth.Required, h.Onboarding)
 	r.Merchant.Handle("GET /api/meta/v1/countries/{$}", auth.Required, h.Onboarding)
@@ -173,6 +185,30 @@ func (m *Module) registerAreaRoutes(r httpx.Routes) {
 	r.Admin.Handle("POST "+p+"/{id}/authorize", write, h.Authorize)
 	r.Admin.Handle("POST "+p+"/{id}/retire", write, h.Retire)
 	r.Admin.Handle("GET "+p+"/{id}/history", read, h.History)
+}
+
+// registerZoneRoutes adds the operational zone routes (slice 6; inside the
+// gateway's /api/admin/v1/geography prefix). Reads need settings:zones:read;
+// create, edit, boundary, retire and delete settings:zones:write; the
+// capability flags, activation and deactivation settings:zones:set_capabilities
+// (ADR-0003 §7).
+func (m *Module) registerZoneRoutes(r httpx.Routes) {
+	read := iam.Permission(iam.PermSettingsZonesRead)
+	write := iam.Permission(iam.PermSettingsZonesWrite)
+	launch := iam.Permission(iam.PermSettingsZonesSetCapabilities)
+	h := m.zones
+	const p = "/api/admin/v1/geography/operational-zones"
+	r.Admin.Handle("GET "+p, read, h.ListZones)
+	r.Admin.Handle("POST "+p, write, h.CreateZone)
+	r.Admin.Handle("GET "+p+"/{id}", read, h.GetZone)
+	r.Admin.Handle("PATCH "+p+"/{id}", write, h.UpdateZone)
+	r.Admin.Handle("DELETE "+p+"/{id}", write, h.DeleteZone)
+	r.Admin.Handle("PUT "+p+"/{id}/boundary", write, h.ZoneBoundary)
+	r.Admin.Handle("PATCH "+p+"/{id}/capabilities", launch, h.ZoneCapabilities)
+	r.Admin.Handle("POST "+p+"/{id}/activate", launch, h.ActivateZone)
+	r.Admin.Handle("POST "+p+"/{id}/deactivate", launch, h.DeactivateZone)
+	r.Admin.Handle("POST "+p+"/{id}/retire", write, h.RetireZone)
+	r.Admin.Handle("GET "+p+"/{id}/history", read, h.ZoneHistory)
 }
 
 // OperatingCities is getOperatingCities: every ACTIVE city of a country open

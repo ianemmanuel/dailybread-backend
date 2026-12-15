@@ -86,6 +86,12 @@ var (
 		"Another marketplace area in this country already has this name")
 	errSlugTaken = httpx.NewError(http.StatusConflict, "AREA_SLUG_TAKEN",
 		"Another marketplace area already uses this slug")
+	errAreaHasActiveZones = httpx.NewError(http.StatusConflict, "AREA_HAS_ACTIVE_ZONES",
+		"This marketplace area has active operational zones. Deactivate or retire them first")
+	errAreaHasZones = httpx.NewError(http.StatusConflict, "AREA_HAS_ZONES",
+		"This marketplace area has operational zones, so it cannot be deleted. Retire it instead once its zones are inactive")
+	errZonesNeedBoundary = httpx.NewError(http.StatusConflict, "ZONE_OUTSIDE_AREA",
+		"Operational zones in this marketplace area have boundaries, so the area's boundary cannot be removed")
 	errOSMUnavailable = httpx.NewError(http.StatusBadGateway, "OSM_UNAVAILABLE",
 		"OpenStreetMap did not answer. Try again in a moment, or draw the boundary by hand")
 )
@@ -122,6 +128,9 @@ type viewer struct {
 	scope    store.Scope
 	none     bool // a CITY scope (or anything but GLOBAL/COUNTRY) sees no area
 	canWrite bool
+	// Zones (slice 6): settings:zones:write, and settings:zones:set_capabilities
+	// (activation and the capability flags, ADR-0003 §7).
+	canWriteZones, canSetCapabilities bool
 }
 
 func viewerOf(r *http.Request) viewer {
@@ -130,7 +139,9 @@ func viewerOf(r *http.Request) viewer {
 	if a == nil || !ok || !au.ScopeValid {
 		return viewer{none: true}
 	}
-	v := viewer{id: a.ID, canWrite: au.Permissions.Has(iam.PermSettingsGeographyWrite)}
+	v := viewer{id: a.ID, canWrite: au.Permissions.Has(iam.PermSettingsGeographyWrite),
+		canWriteZones:      au.Permissions.Has(iam.PermSettingsZonesWrite),
+		canSetCapabilities: au.Permissions.Has(iam.PermSettingsZonesSetCapabilities)}
 	switch au.Scope.Tier() {
 	case iam.TierGlobal:
 		v.scope = store.Scope{Global: true}

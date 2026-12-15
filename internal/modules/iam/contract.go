@@ -72,12 +72,15 @@ type (
 
 // The permission keys Go checks (each must be an active row of the catalog).
 const (
-	PermMerchantsComplianceRead   = admin.PermMerchantsComplianceRead
-	PermMerchantsAppealsRead      = admin.PermMerchantsAppealsRead
-	PermMerchantsProfilesModerate = admin.PermMerchantsProfilesModerate
-	PermMerchantsMealsModerate    = admin.PermMerchantsMealsModerate
-	PermSettingsGeographyRead     = admin.PermSettingsGeographyRead
-	PermSettingsGeographyWrite    = admin.PermSettingsGeographyWrite
+	PermMerchantsComplianceRead      = admin.PermMerchantsComplianceRead
+	PermMerchantsAppealsRead         = admin.PermMerchantsAppealsRead
+	PermMerchantsProfilesModerate    = admin.PermMerchantsProfilesModerate
+	PermMerchantsMealsModerate       = admin.PermMerchantsMealsModerate
+	PermSettingsGeographyRead        = admin.PermSettingsGeographyRead
+	PermSettingsGeographyWrite       = admin.PermSettingsGeographyWrite
+	PermSettingsZonesRead            = admin.PermSettingsZonesRead
+	PermSettingsZonesWrite           = admin.PermSettingsZonesWrite
+	PermSettingsZonesSetCapabilities = admin.PermSettingsZonesSetCapabilities
 )
 
 // GoPermissionKeys lists every key Go checks.

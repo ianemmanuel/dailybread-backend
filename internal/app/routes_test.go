@@ -148,3 +148,48 @@ func TestAdminPolicyRuleCatchesSlips(t *testing.T) {
 		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// TestZoneRoutesPermissions pins the permission of every operational zone
+// route (Go ADR-0003 §7): reads settings:zones:read; create, edit, boundary,
+// retire and delete settings:zones:write; the capability flags, activation
+// and deactivation settings:zones:set_capabilities. A zone route added
+// without a line here fails, so none can ship gated by the wrong key.
+func TestZoneRoutesPermissions(t *testing.T) {
+	const p = "/api/admin/v1/geography/operational-zones"
+	read, write, launch := string(iam.PermSettingsZonesRead), string(iam.PermSettingsZonesWrite), string(iam.PermSettingsZonesSetCapabilities)
+	want := map[string]string{
+		"GET " + p:                          read,
+		"POST " + p:                         write,
+		"GET " + p + "/{id}":                read,
+		"PATCH " + p + "/{id}":              write,
+		"DELETE " + p + "/{id}":             write,
+		"PUT " + p + "/{id}/boundary":       write,
+		"PATCH " + p + "/{id}/capabilities": launch,
+		"POST " + p + "/{id}/activate":      launch,
+		"POST " + p + "/{id}/deactivate":    launch,
+		"POST " + p + "/{id}/retire":        write,
+		"GET " + p + "/{id}/history":        read,
+	}
+	mods := newModules(Deps{})
+	seen := map[string]bool{}
+	for _, r := range buildRouter(health.New(nil), mods.authenticators(), mods.enabled()).Routes() {
+		if !strings.HasPrefix(r.Path, p) {
+			continue
+		}
+		key := r.Method + " " + r.Path
+		seen[key] = true
+		perm, ok := want[key]
+		if !ok {
+			t.Errorf("%s is a zone route with no expected permission", key)
+			continue
+		}
+		if r.Audience != auth.Admin || !strings.Contains(r.Policy.String(), perm) || strings.Count(r.Policy.String(), "settings:") != 1 {
+			t.Errorf("%s: policy %q, want exactly %s", key, r.Policy.String(), perm)
+		}
+	}
+	for k := range want {
+		if !seen[k] {
+			t.Errorf("%s is not registered", k)
+		}
+	}
+}
