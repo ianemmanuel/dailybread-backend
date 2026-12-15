@@ -41,6 +41,10 @@ const (
 	PermSettingsZonesRead            PermissionKey = "settings:zones:read"
 	PermSettingsZonesWrite           PermissionKey = "settings:zones:write"
 	PermSettingsZonesSetCapabilities PermissionKey = "settings:zones:set_capabilities"
+
+	// Geographic restrictions (geography slice 7; keys in the catalog since slice 5).
+	PermSettingsRestrictionsRead  PermissionKey = "settings:restrictions:read"
+	PermSettingsRestrictionsWrite PermissionKey = "settings:restrictions:write"
 )
 
 // GoPermissionKeys lists every key above.
@@ -50,6 +54,8 @@ var GoPermissionKeys = []PermissionKey{
 	PermSettingsZonesRead,
 	PermSettingsZonesWrite,
 	PermSettingsZonesSetCapabilities,
+	PermSettingsRestrictionsRead,
+	PermSettingsRestrictionsWrite,
 	PermMerchantsComplianceRead,
 	PermMerchantsAppealsRead,
 	PermMerchantsProfilesModerate,

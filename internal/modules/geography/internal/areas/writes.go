@@ -108,13 +108,20 @@ func checkTimezone(v string, fields *[]httpx.FieldError) string {
 }
 
 func checkReason(v string, required bool, fields *[]httpx.FieldError) string {
+	return checkReasonField("reason", v, required, fields)
+}
+
+// checkReasonField is checkReason for a note that is not called "reason" in
+// the body (the restriction modify's changeReason), so a refusal names the
+// field the client actually sent.
+func checkReasonField(field, v string, required bool, fields *[]httpx.FieldError) string {
 	v = strings.TrimSpace(v)
 	if (required && v == "") || utf8.RuneCountInString(v) > maxReason {
-		msg := "reason is at most 500 characters"
+		msg := field + " is at most 500 characters"
 		if required {
-			msg = "reason is required (at most 500 characters)"
+			msg = field + " is required (at most 500 characters)"
 		}
-		*fields = append(*fields, httpx.FieldError{Field: "reason", Message: msg})
+		*fields = append(*fields, httpx.FieldError{Field: field, Message: msg})
 	}
 	return v
 }
@@ -581,6 +588,11 @@ func (h *Handlers) Delete(w http.ResponseWriter, r *http.Request) error {
 			}
 			if n.Every > 0 {
 				return errAreaHasZones
+			}
+			if rs, err := tx.RestrictionsOfArea(ctx, a.ID); err != nil {
+				return err
+			} else if rs > 0 {
+				return errAreaHasRestrictions
 			}
 			return nil
 		},

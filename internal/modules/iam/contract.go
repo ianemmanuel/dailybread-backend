@@ -81,6 +81,8 @@ const (
 	PermSettingsZonesRead            = admin.PermSettingsZonesRead
 	PermSettingsZonesWrite           = admin.PermSettingsZonesWrite
 	PermSettingsZonesSetCapabilities = admin.PermSettingsZonesSetCapabilities
+	PermSettingsRestrictionsRead     = admin.PermSettingsRestrictionsRead
+	PermSettingsRestrictionsWrite    = admin.PermSettingsRestrictionsWrite
 )
 
 // GoPermissionKeys lists every key Go checks.
