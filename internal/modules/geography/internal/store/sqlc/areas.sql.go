@@ -469,47 +469,6 @@ func (q *Queries) OverlappingAreas(ctx context.Context, arg OverlappingAreasPara
 	return items, nil
 }
 
-const registrationAreaAt = `-- name: RegistrationAreaAt :many
-SELECT a."id"
-FROM "MarketplaceArea" a
-WHERE a."countryId" = $1
-  AND a."authorizedAt" IS NOT NULL AND a."retiredAt" IS NULL
-  AND a."outletRegistrationEnabled"
-  AND extensions.ST_Covers(a."geom", extensions.ST_SetSRID(extensions.ST_MakePoint($2::float8, $3::float8), 4326))
-ORDER BY a."id"
-LIMIT 1
-`
-
-type RegistrationAreaAtParams struct {
-	CountryID string
-	Lng       float64
-	Lat       float64
-}
-
-// The spatial half of registration eligibility (ADR-0003 §5.1 rules 1-2;
-// the rule itself is slice 8): authorized, non-retired areas of the country
-// with registration on that cover the point. ST_Covers includes the edge;
-// where two areas share an edge, the lowest id wins (§5).
-func (q *Queries) RegistrationAreaAt(ctx context.Context, arg RegistrationAreaAtParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, registrationAreaAt, arg.CountryID, arg.Lng, arg.Lat)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const retireArea = `-- name: RetireArea :execrows
 UPDATE "MarketplaceArea"
 SET "retiredAt" = $1, "retiredById" = $2, "updatedAt" = $1

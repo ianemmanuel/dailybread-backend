@@ -608,57 +608,6 @@ func TestScopeMatrix(t *testing.T) {
 	}
 }
 
-// ---- the spatial half of registration eligibility (§5.1; slice 8 builds the rule) ----
-
-func TestRegistrationAreaAt(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	open := f.authorize(f.mustCreate(f.countryA, "Open", "geo-t-open", square(-30, -40, 1)))
-	open = f.call(f.global(), f.actor, f.h.Policy, "PATCH", open.ID, "", fmt.Sprintf(`{"expectedUpdatedAt":%q,"outletRegistrationEnabled":true}`, ver(open))).area(t)
-	draft := f.mustCreate(f.countryA, "Draft", "geo-t-dr", square(-28, -40, 1))
-	_ = draft
-	closed := f.authorize(f.mustCreate(f.countryA, "Closed", "geo-t-closed", square(-26, -40, 1)))
-	_ = closed
-	retired := f.authorize(f.mustCreate(f.countryA, "Gone", "geo-t-gone", square(-24, -40, 1)))
-	retired = f.call(f.global(), f.actor, f.h.Policy, "PATCH", retired.ID, "", fmt.Sprintf(`{"expectedUpdatedAt":%q,"outletRegistrationEnabled":true}`, ver(retired))).area(t)
-	if r := f.transition(f.h.Retire, retired, "gone"); r.Status != http.StatusOK {
-		t.Fatal(r.Code)
-	}
-	// A neighbour sharing open's east edge, also open for registration.
-	east := f.authorize(f.mustCreate(f.countryA, "East", "geo-t-east", square(-29, -40, 1)))
-	east = f.call(f.global(), f.actor, f.h.Policy, "PATCH", east.ID, "", fmt.Sprintf(`{"expectedUpdatedAt":%q,"outletRegistrationEnabled":true}`, ver(east))).area(t)
-
-	lowest := open.ID
-	if east.ID < lowest {
-		lowest = east.ID
-	}
-	for _, c := range []struct {
-		name     string
-		country  string
-		lng, lat float64
-		want     string
-	}{
-		{"inside", f.countryA, -29.5, -39.5, open.ID},
-		{"outside every area", f.countryA, -10, -10, ""},
-		{"on the outer edge", f.countryA, -30, -39.5, open.ID},
-		{"on a corner", f.countryA, -30, -40, open.ID},
-		{"on the edge shared with a neighbour: lowest id", f.countryA, -29, -39.5, lowest},
-		{"swapped lng/lat", f.countryA, -39.5, -29.5, ""},
-		{"inside a draft", f.countryA, -27.5, -39.5, ""},
-		{"inside an authorized area with registration off", f.countryA, -25.5, -39.5, ""},
-		{"inside a retired area", f.countryA, -23.5, -39.5, ""},
-		{"inside, asked for another country", f.countryB, -29.5, -39.5, ""},
-	} {
-		got, err := f.h.Store.RegistrationAreaAt(ctx, c.country, c.lng, c.lat)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != c.want {
-			t.Errorf("%s: %q, want %q", c.name, got, c.want)
-		}
-	}
-}
-
 // TestGeomIndexIsUsed: the overlap query can use the GiST index (ADR-0004 §7, once per table).
 func TestGeomIndexIsUsed(t *testing.T) {
 	f := newFixture(t)

@@ -148,17 +148,6 @@ func (a *Areas) Revisions(ctx context.Context, entityType, entityID string) ([]R
 	return out, nil
 }
 
-// RegistrationAreaAt is the authorized, non-retired, registration-enabled
-// area of countryID covering (lng, lat), or "" (the spatial half of ADR-0003
-// §5.1; the rule with its reason codes is slice 8).
-func (a *Areas) RegistrationAreaAt(ctx context.Context, countryID string, lng, lat float64) (string, error) {
-	ids, err := a.q.RegistrationAreaAt(ctx, sqlc.RegistrationAreaAtParams{CountryID: countryID, Lng: lng, Lat: lat})
-	if err != nil || len(ids) == 0 {
-		return "", err
-	}
-	return ids[0], nil
-}
-
 // AreaTx is one area write's transaction.
 type AreaTx struct {
 	Tx pgx.Tx // for outbox.Enqueue

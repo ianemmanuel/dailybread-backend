@@ -21,8 +21,14 @@ const (
 	Courier  Audience = "courier"
 )
 
-// Audiences lists every audience, in mount order.
+// Audiences lists every Clerk audience, in mount order.
 var Audiences = []Audience{Admin, Merchant, Customer, Courier}
+
+// Internal is the Express backend calling the Go backend's /internal/v1
+// routes while both run (Go ADR-0003 §6). It is not a Clerk realm, so it is
+// deliberately not in Audiences: IAM never builds a realm for it, and it is
+// authenticated only by SharedSecret.
+const Internal Audience = "internal"
 
 // Principal is a verified caller: which Clerk instance vouched for it, and the
 // Clerk user id ("externalAuthId" in the schema).

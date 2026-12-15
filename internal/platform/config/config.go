@@ -58,6 +58,11 @@ type Config struct {
 	// OpenStreetMap's Nominatim, whose usage policy requires an identifying
 	// User-Agent. Optional; a generic one is used when unset.
 	OSMUserAgent string
+	// InternalAPISecret (INTERNAL_API_SECRET) authenticates the Express
+	// backend on the /internal/v1 routes (Go ADR-0003 §6): at least 32
+	// characters, and never INTERNAL_PROXY_SECRET, which the Next.js apps
+	// hold. Unset: every internal route refuses (401).
+	InternalAPISecret string
 }
 
 // IsProduction reports whether the process runs in production.
@@ -151,6 +156,16 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 	rl, rlErrs := loadRateLimit(get)
 	cfg.RateLimit = rl
 	errs = append(errs, rlErrs...)
+
+	cfg.InternalAPISecret = get("INTERNAL_API_SECRET", "")
+	if s := cfg.InternalAPISecret; s != "" {
+		if len(s) < 32 {
+			errs = append(errs, errors.New("INTERNAL_API_SECRET: at least 32 characters"))
+		} else if s == rl.InternalSecret {
+			// The Next.js apps hold INTERNAL_PROXY_SECRET; they must not reach /internal.
+			errs = append(errs, errors.New("INTERNAL_API_SECRET: must differ from INTERNAL_PROXY_SECRET"))
+		}
+	}
 
 	clerk, clerkErrs := loadClerk(get, cfg.Env)
 	cfg.Clerk = clerk

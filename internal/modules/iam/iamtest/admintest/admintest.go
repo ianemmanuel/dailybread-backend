@@ -20,3 +20,12 @@ func WithAdmin(ctx context.Context, adminID string, scope admin.Scope) context.C
 		Authority: &admin.Authority{Scope: scope, ScopeValid: true},
 	})
 }
+
+// WithAdminPermissions is WithAdmin with an exact permission set, for
+// handlers that read the admin's permissions to shape a response.
+func WithAdminPermissions(ctx context.Context, adminID string, scope admin.Scope, keys ...admin.PermissionKey) context.Context {
+	return core.WithActor(ctx, &core.Actor{
+		Realm: auth.Admin, ID: adminID,
+		Authority: &admin.Authority{Scope: scope, ScopeValid: true, Permissions: admin.PermissionSetOf(keys...)},
+	})
+}

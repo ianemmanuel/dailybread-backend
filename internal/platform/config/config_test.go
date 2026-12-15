@@ -69,3 +69,32 @@ func TestClerkAPIURL(t *testing.T) {
 		t.Fatalf("production: want a refusal, got %v", err)
 	}
 }
+
+// INTERNAL_API_SECRET (Go ADR-0003 §6): optional, at least 32 characters,
+// never the Next.js apps' INTERNAL_PROXY_SECRET. Values are built at run time.
+func TestInternalAPISecret(t *testing.T) {
+	base := map[string]string{"DATABASE_URL": "postgres://u:p@localhost:5432/db"}
+	load1 := func(extra map[string]string) (Config, error) {
+		m := map[string]string{}
+		for k, v := range base {
+			m[k] = v
+		}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return load(lookupFrom(m))
+	}
+	long := strings.Repeat("a", 40)
+	if cfg, err := load1(nil); err != nil || cfg.InternalAPISecret != "" {
+		t.Fatalf("unset: %v, set=%v", err, cfg.InternalAPISecret != "")
+	}
+	if _, err := load1(map[string]string{"INTERNAL_API_SECRET": long[:31]}); err == nil || !strings.Contains(err.Error(), "INTERNAL_API_SECRET") {
+		t.Errorf("31 characters accepted: %v", err)
+	}
+	if _, err := load1(map[string]string{"INTERNAL_API_SECRET": long, "INTERNAL_PROXY_SECRET": long}); err == nil || !strings.Contains(err.Error(), "must differ") {
+		t.Errorf("the proxy secret accepted: %v", err)
+	}
+	if cfg, err := load1(map[string]string{"INTERNAL_API_SECRET": long}); err != nil || cfg.InternalAPISecret != long {
+		t.Errorf("a valid secret refused: %v", err)
+	}
+}
