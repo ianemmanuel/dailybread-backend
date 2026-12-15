@@ -99,13 +99,11 @@ INSERT INTO "OperationalZone" ("marketplaceAreaId", "name", "publicName", "bound
 VALUES (@area_id, @name, @public_name, sqlc.narg(boundaries)::jsonb, @created_by_id, @now, @now)
 RETURNING "id";
 
--- name: InsertZoneFromAreaBoundary :one
--- "Create from area boundary": the zone starts as a copy of its area's
--- boundary (a market launched as a whole is one zone drawn from it).
-INSERT INTO "OperationalZone" ("marketplaceAreaId", "name", "publicName", "boundaries", "createdById", "createdAt", "updatedAt")
-SELECT a."id", @name, @public_name, a."boundaries", @created_by_id, @now, @now
-FROM "MarketplaceArea" a WHERE a."id" = @area_id AND a."boundaries" IS NOT NULL
-RETURNING "id";
+-- name: GetAreaBoundary :one
+-- The area's boundary, read inside the write transaction after the global
+-- boundary lock. "Create from area boundary" validates and inserts this exact
+-- value through the same path as a drawn boundary.
+SELECT a."boundaries" FROM "MarketplaceArea" a WHERE a."id" = @id;
 
 -- name: UpdateZoneDetails :execrows
 UPDATE "OperationalZone"

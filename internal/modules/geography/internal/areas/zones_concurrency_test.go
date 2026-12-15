@@ -75,6 +75,75 @@ func TestConcurrentOverlappingZonesExactlyOneSucceeds(t *testing.T) {
 	}
 }
 
+// TestConcurrentCreateFromAreaBoundaryCannotOverlap: regression for the copy
+// path that skipped the checks. Two copies of the whole area race (each
+// pausing after its checks), and a copy races a drawn zone. In every pairing
+// exactly one commits and the other is refused ZONE_OVERLAP, so no two live
+// siblings ever overlap. The pause hook sits after the overlap check, which
+// the copy path did not reach before the fix.
+func TestConcurrentCreateFromAreaBoundaryCannotOverlap(t *testing.T) {
+	pool := throwawayDB(t)
+	ctx := context.Background()
+	var actor, country string
+	if err := pool.QueryRow(ctx, `INSERT INTO "AdminUser" ("email", "firstName", "lastName") VALUES ('zrace3@geo.test', 'Race', 'Tester') RETURNING "id"`).Scan(&actor); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO "Country" ("name", "code", "currency", "phoneCode", "slug", "status")
+		VALUES ('ZRace3', 'QZ', 'KES', '+999', 'zrace3', 'INACTIVE') RETURNING "id"`).Scan(&country); err != nil {
+		t.Fatal(err)
+	}
+	for round, pair := range [][2]string{{"copy", "copy"}, {"copy", "drawn"}, {"drawn", "copy"}} {
+		var areaID string
+		if err := pool.QueryRow(ctx, `INSERT INTO "MarketplaceArea" ("countryId", "name", "publicName", "slug", "timezone", "boundaries", "authorizedAt")
+			VALUES ($1, $2, 'ZRace3', $3, 'Africa/Nairobi', $4::jsonb, CURRENT_TIMESTAMP) RETURNING "id"`,
+			country, fmt.Sprintf("ZRace3 area %d", round), fmt.Sprintf("zrace3-area-%d", round), square(-10+float64(round)*3, -40, 1)).Scan(&areaID); err != nil {
+			t.Fatal(err)
+		}
+		west := -10 + float64(round)*3
+		var once sync.Once
+		var entered sync.WaitGroup
+		entered.Add(1)
+		h := &ZoneHandlers{Store: store.NewZones(pool),
+			afterOverlapCheck: func() { once.Do(entered.Done); time.Sleep(300 * time.Millisecond) }}
+		f := &fixture{t: t, actor: actor}
+		start := make(chan struct{})
+		results := make([]result, 2)
+		var wg sync.WaitGroup
+		for i := range 2 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				b := map[string]any{"marketplaceAreaId": areaID, "name": fmt.Sprintf("ZRace3 %d-%d", round, i), "publicName": "ZRace3"}
+				if pair[i] == "copy" {
+					b["fromAreaBoundary"] = true
+				} else {
+					b["boundaries"] = json.RawMessage(square(west+0.2, -39.8, 0.3))
+				}
+				body, _ := json.Marshal(b)
+				results[i] = f.call(iam.GlobalScope, actor, h.CreateZone, "POST", "", "", string(body))
+			}()
+		}
+		close(start)
+		wg.Wait()
+		codes := []string{fmt.Sprintf("%d %s", results[0].Status, results[0].Code), fmt.Sprintf("%d %s", results[1].Status, results[1].Code)}
+		sort.Strings(codes)
+		if codes[0] != "201 " || codes[1] != "409 ZONE_OVERLAP" {
+			t.Errorf("round %d %v: %v, want exactly one 201 and one 409 ZONE_OVERLAP", round, pair, codes)
+		}
+		var overlapping int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM "OperationalZone" x JOIN "OperationalZone" y
+			ON x."marketplaceAreaId" = y."marketplaceAreaId" AND x."id" < y."id"
+			WHERE x."marketplaceAreaId" = $1 AND x."retiredAt" IS NULL AND y."retiredAt" IS NULL
+			AND extensions.ST_Intersects(x."geom", y."geom") AND NOT extensions.ST_Touches(x."geom", y."geom")`, areaID).Scan(&overlapping); err != nil {
+			t.Fatal(err)
+		}
+		if overlapping != 0 {
+			t.Errorf("round %d %v: %d overlapping live sibling pairs", round, pair, overlapping)
+		}
+	}
+}
+
 // TestAreaShrinkRacingAZoneCreateNeverLeavesAZoneOutside: an area boundary
 // change and a zone create run at the same moment, the zone drawn on ground
 // the area is giving up. Either the zone commits first (and the shrink is

@@ -45,12 +45,16 @@ type capabilitiesBody struct {
 // zchange is one zone write: check and mutate run inside the transaction,
 // after the global boundary lock and the geometry checks when boundary is set.
 type zchange struct {
-	zone       store.Zone // as read (for create: AreaID and CountryID only)
-	action     string     // revision action; the audit action is "operational_zone."+action
-	event      bool       // enqueue TopicZoneChanged (§9 lists the action)
-	reason     string
-	boundary   []byte // checked GeoJSON to validate, cover-check and overlap-check; nil = none
-	changes    any    // AuditLog.changes
+	zone     store.Zone // as read (for create: AreaID and CountryID only)
+	action   string     // revision action; the audit action is "operational_zone."+action
+	event    bool       // enqueue TopicZoneChanged (§9 lists the action)
+	reason   string
+	boundary []byte // checked GeoJSON to validate, cover-check and overlap-check; nil = none
+	// resolve, when set, supplies the effective boundary inside the transaction
+	// (after the lock) so a boundary the caller does not send, such as a copy
+	// of the area's, goes through the very same checks as a drawn one.
+	resolve    func(ctx context.Context, tx *store.ZoneTx) ([]byte, error)
+	changes    any // AuditLog.changes
 	check      func(ctx context.Context, tx *store.ZoneTx) error
 	mutate     func(ctx context.Context, tx *store.ZoneTx) (string, error)
 	snapshotOf func() []byte
@@ -72,6 +76,13 @@ func (h *ZoneHandlers) commit(ctx context.Context, v viewer, c zchange) (string,
 			if err := c.check(ctx, tx); err != nil {
 				return err
 			}
+		}
+		if c.resolve != nil {
+			b, err := c.resolve(ctx, tx)
+			if err != nil {
+				return err
+			}
+			c.boundary = b
 		}
 		if c.boundary != nil {
 			valid, why, err := tx.CheckGeometry(ctx, c.boundary)
@@ -225,14 +236,20 @@ func (h *ZoneHandlers) CreateZone(w http.ResponseWriter, r *http.Request) error 
 			}
 			return nil
 		},
-		mutate: func(ctx context.Context, tx *store.ZoneTx) (string, error) {
-			if b.FromAreaBoundary {
-				id, err := tx.InsertFromAreaBoundary(ctx, n, h.now())
-				if errors.Is(err, database.ErrNotFound) {
-					return "", errAreaBoundaryRequired
-				}
-				return id, err
+		resolve: func(ctx context.Context, tx *store.ZoneTx) ([]byte, error) {
+			if !b.FromAreaBoundary {
+				return boundary, nil
 			}
+			// The area's boundary as it is now, under the lock: it is then
+			// validated, cover-checked and overlap-checked like a drawn one.
+			ab, err := tx.AreaBoundary(ctx, area.ID)
+			if errors.Is(err, database.ErrNotFound) || (err == nil && len(ab) == 0) {
+				return nil, errAreaBoundaryRequired
+			}
+			n.Boundaries = ab
+			return ab, err
+		},
+		mutate: func(ctx context.Context, tx *store.ZoneTx) (string, error) {
 			return tx.Insert(ctx, n, h.now())
 		}})
 	if err != nil {

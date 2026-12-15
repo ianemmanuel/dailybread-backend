@@ -235,15 +235,14 @@ func (t *ZoneTx) Insert(ctx context.Context, n NewZone, now time.Time) (string, 
 	return id, mapZoneErr(err)
 }
 
-// InsertFromAreaBoundary creates a draft zone whose boundary is a copy of its
-// area's. database.ErrNotFound: the area has no boundary.
-func (t *ZoneTx) InsertFromAreaBoundary(ctx context.Context, n NewZone, now time.Time) (string, error) {
-	id, err := t.q.InsertZoneFromAreaBoundary(ctx, sqlc.InsertZoneFromAreaBoundaryParams{AreaID: n.AreaID, Name: n.Name,
-		PublicName: n.PublicName, CreatedByID: pgtype.Text{String: n.CreatedByID, Valid: n.CreatedByID != ""}, Now: ts(now)})
+// AreaBoundary reads the area's current boundary (GeoJSON) inside the
+// transaction; nil when the area has none. database.ErrNotFound: no such area.
+func (t *ZoneTx) AreaBoundary(ctx context.Context, areaID string) ([]byte, error) {
+	b, err := t.q.GetAreaBoundary(ctx, areaID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", database.ErrNotFound
+		return nil, database.ErrNotFound
 	}
-	return id, mapZoneErr(err)
+	return b, mapZoneErr(err)
 }
 
 // ZoneDetails are the editable names.

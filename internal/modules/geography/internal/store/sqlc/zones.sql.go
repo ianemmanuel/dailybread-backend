@@ -105,6 +105,20 @@ func (q *Queries) DeleteDraftZone(ctx context.Context, arg DeleteDraftZoneParams
 	return result.RowsAffected(), nil
 }
 
+const getAreaBoundary = `-- name: GetAreaBoundary :one
+SELECT a."boundaries" FROM "MarketplaceArea" a WHERE a."id" = $1
+`
+
+// The area's boundary, read inside the write transaction after the global
+// boundary lock. "Create from area boundary" validates and inserts this exact
+// value through the same path as a drawn boundary.
+func (q *Queries) GetAreaBoundary(ctx context.Context, id string) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getAreaBoundary, id)
+	var boundaries []byte
+	err := row.Scan(&boundaries)
+	return boundaries, err
+}
+
 const getZone = `-- name: GetZone :one
 SELECT z."id", z."marketplaceAreaId", a."name" AS "areaName", a."countryId", c."name" AS "countryName", c."code" AS "countryCode",
        z."name", z."publicName", z."boundaries",
@@ -260,36 +274,6 @@ func (q *Queries) InsertZoneAudit(ctx context.Context, arg InsertZoneAuditParams
 		arg.CreatedAt,
 	)
 	return err
-}
-
-const insertZoneFromAreaBoundary = `-- name: InsertZoneFromAreaBoundary :one
-INSERT INTO "OperationalZone" ("marketplaceAreaId", "name", "publicName", "boundaries", "createdById", "createdAt", "updatedAt")
-SELECT a."id", $1, $2, a."boundaries", $3, $4, $4
-FROM "MarketplaceArea" a WHERE a."id" = $5 AND a."boundaries" IS NOT NULL
-RETURNING "id"
-`
-
-type InsertZoneFromAreaBoundaryParams struct {
-	Name        string
-	PublicName  string
-	CreatedByID pgtype.Text
-	Now         pgtype.Timestamp
-	AreaID      string
-}
-
-// "Create from area boundary": the zone starts as a copy of its area's
-// boundary (a market launched as a whole is one zone drawn from it).
-func (q *Queries) InsertZoneFromAreaBoundary(ctx context.Context, arg InsertZoneFromAreaBoundaryParams) (string, error) {
-	row := q.db.QueryRow(ctx, insertZoneFromAreaBoundary,
-		arg.Name,
-		arg.PublicName,
-		arg.CreatedByID,
-		arg.Now,
-		arg.AreaID,
-	)
-	var id string
-	err := row.Scan(&id)
-	return id, err
 }
 
 const listZones = `-- name: ListZones :many

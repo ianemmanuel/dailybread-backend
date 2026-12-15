@@ -183,6 +183,67 @@ func TestCreateFromAreaBoundary(t *testing.T) {
 	}
 }
 
+// TestCreateFromAreaBoundaryObeysTheSiblingRules is the regression for the
+// copy path that once skipped the overlap check: the area's boundary is
+// checked like any drawn one. Against the original implementation the first
+// case returned 201 and left two overlapping live zones.
+func TestCreateFromAreaBoundaryObeysTheSiblingRules(t *testing.T) {
+	f := newZoneFixture(t)
+	a := f.authorizedArea("Copy rules")
+	sibling := f.mustZone(a.ID, "Existing", square(-29.5, -39.5, 0.2))
+	whole := map[string]any{"fromAreaBoundary": true}
+
+	expectCode(t, "overlapping live sibling", f.createZone(f.global(), a.ID, "Whole", whole), http.StatusConflict, "ZONE_OVERLAP")
+	if n := f.count(`SELECT count(*) FROM "OperationalZone" WHERE "marketplaceAreaId" = $1 AND "name" = 'Whole'`, a.ID); n != 0 {
+		t.Fatalf("a refused copy left %d rows", n)
+	}
+	// A sibling that is only a draft with a boundary counts too, active or not.
+	if got := f.getZone(sibling); got.State != ZoneDraft {
+		t.Fatalf("sibling state %s", got.State)
+	}
+	// A sibling without a boundary occupies no ground.
+	f.mustZone(a.ID, "Undrawn", "")
+	// Once the sibling is retired its ground is free: the copy is accepted.
+	if r := f.ztransition(f.z.RetireZone, f.getZone(sibling), "replaced"); r.Status != http.StatusOK {
+		t.Fatalf("retire: %d %s", r.Status, r.Message)
+	}
+	r := f.createZone(f.global(), a.ID, "Whole", whole)
+	if r.Status != http.StatusCreated {
+		t.Fatalf("copy after the sibling retired: %d %s %s", r.Status, r.Code, r.Message)
+	}
+	// A second copy is refused: the first now holds the whole ground.
+	expectCode(t, "second whole-area copy", f.createZone(f.global(), a.ID, "Whole again", whole), http.StatusConflict, "ZONE_OVERLAP")
+	// A copy in another area is unaffected by this area's zones.
+	a2 := f.authorize(f.mustCreate(f.countryA, "Copy rules two", "geo-z-copy-rules-two", square(-25, -40, 1)))
+	if r := f.createZone(f.global(), a2.ID, "Whole", whole); r.Status != http.StatusCreated {
+		t.Errorf("another area: %d %s %s", r.Status, r.Code, r.Message)
+	}
+	// Nothing is left overlapping in either area.
+	if n := f.count(`SELECT count(*) FROM "OperationalZone" x JOIN "OperationalZone" y
+		ON x."marketplaceAreaId" = y."marketplaceAreaId" AND x."id" < y."id"
+		WHERE x."marketplaceAreaId" IN ($1, $2) AND x."retiredAt" IS NULL AND y."retiredAt" IS NULL
+		AND extensions.ST_Intersects(x."geom", y."geom") AND NOT extensions.ST_Touches(x."geom", y."geom")`, a.ID, a2.ID); n != 0 {
+		t.Errorf("%d overlapping live sibling pairs", n)
+	}
+}
+
+// A copy of the area boundary is judged on the boundary as it is when the
+// write holds the lock, not on a stale read: the copy still lands inside the
+// area, and ground a boundary change gave up is never part of it.
+func TestCreateFromAreaBoundaryUsesTheCurrentBoundary(t *testing.T) {
+	f := newZoneFixture(t)
+	a := f.authorizedArea("Copy current")
+	if r := f.zcall(f.global(), f.h.Boundary, "PUT", a.ID, "",
+		fmt.Sprintf(`{"expectedUpdatedAt":%q,"boundaries":%s}`, ver(a), square(-29.5, -39.5, 0.5))); r.Status != http.StatusOK {
+		t.Fatalf("shrink: %d %s", r.Status, r.Message)
+	}
+	z := f.createZone(f.global(), a.ID, "Shrunk", map[string]any{"fromAreaBoundary": true}).zone(t)
+	if n := f.count(`SELECT count(*) FROM "OperationalZone" z JOIN "MarketplaceArea" a ON a."id" = z."marketplaceAreaId"
+		WHERE z."id" = $1 AND extensions.ST_Equals(z."geom", a."geom")`, z.ID); n != 1 {
+		t.Error("the copy is not the area's current boundary")
+	}
+}
+
 func TestSiblingZonesMayTouchButNeverOverlap(t *testing.T) {
 	f := newZoneFixture(t)
 	a := f.authorizedArea("Siblings")
