@@ -377,7 +377,7 @@ func (h *RestrictionHandlers) ModifyRestriction(w http.ResponseWriter, r *http.R
 	state := restrictionState(cur, now)
 	var fields []httpx.FieldError
 	exp := expected(b.ExpectedUpdatedAt, &fields)
-	note := checkReason(b.ChangeReason, state == RestrictionActive, &fields)
+	note := checkReasonField("changeReason", b.ChangeReason, state == RestrictionActive, &fields)
 	next := store.RestrictionColumns{CountryID: cur.CountryID, Boundaries: cur.OwnBoundaries, AreaID: cur.AreaID, ZoneID: cur.ZoneID,
 		Category: cur.Category, Reason: cur.Reason, StartsAt: cur.StartsAt, EndsAt: cur.EndsAt}
 	if b.Category != nil {

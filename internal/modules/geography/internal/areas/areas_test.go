@@ -90,7 +90,20 @@ type result struct {
 	Status  int
 	Code    string `json:"code"`
 	Message string `json:"message"`
-	Data    json.RawMessage
+	Errors  []struct {
+		Field   string `json:"field"`
+		Message string `json:"message"`
+	} `json:"errors"`
+	Data json.RawMessage
+}
+
+// fieldNames are the fields a validation refusal names.
+func (r result) fieldNames() []string {
+	var n []string
+	for _, e := range r.Errors {
+		n = append(n, e.Field)
+	}
+	return n
 }
 
 func (r result) area(t *testing.T) Area {

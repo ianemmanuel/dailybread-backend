@@ -178,8 +178,10 @@ func TestRestrictionStateFilterAgreesWithTheDerivation(t *testing.T) {
 		if f.get(cancelled).State != RestrictionLifted || !idSet(f.list(f.global(), "state=lifted"))[cancelled.ID] {
 			t.Errorf("+%s: a cancelled restriction is lifted", c.d)
 		}
-		if n := len(f.list(f.global(), "")); n != 3 {
-			t.Errorf("+%s: unfiltered list has %d, want 3", c.d, n)
+		// The dev database may hold other rows: judge only the three this test made.
+		all := idSet(f.list(f.global(), ""))
+		if !all[g.ID] || !all[open.ID] || !all[cancelled.ID] {
+			t.Errorf("+%s: the unfiltered list is missing one of this test's restrictions", c.d)
 		}
 	}
 	if r := f.rcall(f.global(), f.r.ListRestrictions, "GET", "", "state=bogus", ""); r.Status != http.StatusBadRequest {
@@ -361,6 +363,28 @@ func TestRetiredTargetCannotBeRestricted(t *testing.T) {
 }
 
 // ---- modify and lift -------------------------------------------------------------
+
+// A refusal names the field the client sent: the modify note is changeReason,
+// and the restriction's own reason stays "reason" everywhere else.
+func TestRestrictionReasonFieldNames(t *testing.T) {
+	f := newRestrictionFixture(t)
+	a := f.authorizedArea("FieldNames")
+	act := f.must(map[string]any{"marketplaceAreaId": a.ID}, nil)
+
+	only := func(label string, r result, want string) {
+		t.Helper()
+		expectCode(t, label, r, http.StatusBadRequest, "VALIDATION_ERROR")
+		if got := r.fieldNames(); len(got) != 1 || got[0] != want {
+			t.Errorf("%s: names fields %v, want only %q", label, got, want)
+		}
+	}
+	only("active, no change note", f.modify(act, map[string]any{"category": "OTHER"}), "changeReason")
+	only("active, blank change note", f.modify(act, map[string]any{"changeReason": "  "}), "changeReason")
+	only("change note too long", f.modify(act, map[string]any{"changeReason": strings.Repeat("x", maxReason+1)}), "changeReason")
+	// Its own reason is still "reason", also in the same request as a valid note.
+	only("blank restriction reason", f.modify(act, map[string]any{"reason": " ", "changeReason": "note"}), "reason")
+	only("lift without a reason", f.lift(act, ""), "reason")
+}
 
 func TestModifyRules(t *testing.T) {
 	f := newRestrictionFixture(t)
@@ -634,13 +658,16 @@ func TestRestrictionListFilters(t *testing.T) {
 		"countryId=" + f.countryB:     {gOwn.ID, gA2.ID},
 		"countryId=" + f.countryA:     {gArea.ID, gZone.ID},
 	} {
+		// Judge only the four rows this test made (the dev database may hold others):
+		// each is listed exactly when the filter should list it.
 		got := idSet(f.list(f.global(), query))
-		if len(got) != len(want) {
-			t.Errorf("%s: %d items, want %d", query, len(got), len(want))
-		}
+		wantSet := map[string]bool{}
 		for _, id := range want {
-			if !got[id] {
-				t.Errorf("%s: missing %s", query, id)
+			wantSet[id] = true
+		}
+		for _, id := range []string{gArea.ID, gZone.ID, gOwn.ID, gA2.ID} {
+			if got[id] != wantSet[id] {
+				t.Errorf("%s: lists %s = %v, want %v", query, id, got[id], wantSet[id])
 			}
 		}
 	}
