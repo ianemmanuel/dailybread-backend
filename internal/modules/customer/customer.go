@@ -14,14 +14,14 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
 
-// Cities is what the module needs from Geography: the operating cities.
-type Cities = session.Cities
+// Geography is what the module needs from Geography (see session.Geography).
+type Geography = session.Geography
 
 // Module is the Customer module as the app sees it.
 type Module struct{ sessions *session.Contributor }
 
 // New returns the module over db (a pool, or a transaction in tests).
-func New(db session.DB, cities Cities) *Module { return &Module{sessions: session.New(db, cities)} }
+func New(db session.DB, geo Geography) *Module { return &Module{sessions: session.New(db, geo)} }
 
 // Name implements app.Module.
 func (*Module) Name() string { return "customer" }

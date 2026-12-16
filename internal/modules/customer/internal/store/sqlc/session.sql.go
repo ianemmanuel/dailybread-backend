@@ -100,17 +100,17 @@ func (q *Queries) CustomerProfile(ctx context.Context, id string) (CustomerProfi
 }
 
 const marketRows = `-- name: MarketRows :many
-SELECT "id", "cityId", "isDefault", "defaultAddressId", "lastSelectedAt"
+SELECT "id", "marketplaceAreaId", "isDefault", "defaultAddressId", "lastSelectedAt"
 FROM "ConsumerMarket"
 WHERE "consumerAccountId" = $1
 `
 
 type MarketRowsRow struct {
-	ID               string
-	CityId           string
-	IsDefault        bool
-	DefaultAddressId pgtype.Text
-	LastSelectedAt   pgtype.Timestamp
+	ID                string
+	MarketplaceAreaId string
+	IsDefault         bool
+	DefaultAddressId  pgtype.Text
+	LastSelectedAt    pgtype.Timestamp
 }
 
 func (q *Queries) MarketRows(ctx context.Context, consumeraccountid string) ([]MarketRowsRow, error) {
@@ -124,7 +124,7 @@ func (q *Queries) MarketRows(ctx context.Context, consumeraccountid string) ([]M
 		var i MarketRowsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.CityId,
+			&i.MarketplaceAreaId,
 			&i.IsDefault,
 			&i.DefaultAddressId,
 			&i.LastSelectedAt,

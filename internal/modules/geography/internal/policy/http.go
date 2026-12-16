@@ -156,9 +156,9 @@ func (b *deliveryBody) Validate() []httpx.FieldError {
 	return out
 }
 
-// decodeStrict is httpx.DecodeValid that also refuses unknown fields: an
+// DecodeStrict is httpx.DecodeValid that also refuses unknown fields: an
 // internal caller that sends a field Go does not read has the contract wrong.
-func decodeStrict(w http.ResponseWriter, r *http.Request, dst httpx.Validator) error {
+func DecodeStrict(w http.ResponseWriter, r *http.Request, dst httpx.Validator) error {
 	var raw json.RawMessage
 	if err := httpx.Decode(w, r, &raw); err != nil {
 		return err
@@ -192,6 +192,7 @@ type placementJSON struct {
 	CountryID         *string `json:"countryId"`
 	MarketplaceAreaID *string `json:"marketplaceAreaId"`
 	AreaPublicName    *string `json:"areaPublicName"`
+	AreaSlug          *string `json:"areaSlug"`
 	Timezone          *string `json:"timezone"`
 	OperationalZoneID *string `json:"operationalZoneId"`
 	ZonePublicName    *string `json:"zonePublicName"`
@@ -207,7 +208,7 @@ func orNull(s string) *string {
 
 func placementOut(p Placement) placementJSON {
 	return placementJSON{CountryID: orNull(p.CountryID), MarketplaceAreaID: orNull(p.MarketplaceAreaID),
-		AreaPublicName: orNull(p.AreaPublicName), Timezone: orNull(p.Timezone),
+		AreaPublicName: orNull(p.AreaPublicName), AreaSlug: orNull(p.AreaSlug), Timezone: orNull(p.Timezone),
 		OperationalZoneID: orNull(p.OperationalZoneID), ZonePublicName: orNull(p.ZonePublicName), ZoneState: orNull(p.ZoneState)}
 }
 
@@ -231,7 +232,7 @@ func capabilitiesOut(m map[Capability]CapabilityState) capabilitiesJSON {
 // error (400); the answer is never "allowed" for it.
 func (h *Handlers) RegistrationEligibility(w http.ResponseWriter, r *http.Request) error {
 	var b registrationBody
-	if err := decodeStrict(w, r, &b); err != nil {
+	if err := DecodeStrict(w, r, &b); err != nil {
 		return err
 	}
 	res, err := h.Eval.RegistrationEligibility(r.Context(), strings.TrimSpace(b.CountryID), b.Point.point(), h.at(b.parsed))
@@ -251,7 +252,7 @@ func (h *Handlers) RegistrationEligibility(w http.ResponseWriter, r *http.Reques
 // PointPolicy answers point policy for a batch, in input order.
 func (h *Handlers) PointPolicy(w http.ResponseWriter, r *http.Request) error {
 	var b pointPolicyBody
-	if err := decodeStrict(w, r, &b); err != nil {
+	if err := DecodeStrict(w, r, &b); err != nil {
 		return err
 	}
 	ps := make([]Point, len(b.Points))
@@ -279,7 +280,7 @@ func (h *Handlers) PointPolicy(w http.ResponseWriter, r *http.Request) error {
 // DeliveryPolicy answers one destination against a batch of outlets.
 func (h *Handlers) DeliveryPolicy(w http.ResponseWriter, r *http.Request) error {
 	var b deliveryBody
-	if err := decodeStrict(w, r, &b); err != nil {
+	if err := DecodeStrict(w, r, &b); err != nil {
 		return err
 	}
 	outlets := make([]OutletQuery, len(b.Outlets))

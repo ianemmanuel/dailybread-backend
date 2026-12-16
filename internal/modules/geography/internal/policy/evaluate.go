@@ -18,15 +18,15 @@ type Point struct {
 // holds it (the lowest id on a shared edge) and that area's non-retired zone
 // holding it. Empty strings when none; the JSON form uses nulls.
 type Placement struct {
-	CountryID, MarketplaceAreaID, AreaPublicName, Timezone string
-	OperationalZoneID, ZonePublicName, ZoneState           string // ZoneState: DRAFT | ACTIVE
+	CountryID, MarketplaceAreaID, AreaPublicName, AreaSlug, Timezone string
+	OperationalZoneID, ZonePublicName, ZoneState                     string // ZoneState: DRAFT | ACTIVE
 }
 
 // PlacementOf reads a point's placement from its facts.
 func PlacementOf(f store.Facts) Placement {
 	var p Placement
 	if f.Area != nil {
-		p.CountryID, p.MarketplaceAreaID, p.AreaPublicName, p.Timezone = f.Area.CountryID, f.Area.ID, f.Area.PublicName, f.Area.Timezone
+		p.CountryID, p.MarketplaceAreaID, p.AreaPublicName, p.AreaSlug, p.Timezone = f.Area.CountryID, f.Area.ID, f.Area.PublicName, f.Area.Slug, f.Area.Timezone
 	}
 	if f.Zone != nil {
 		p.OperationalZoneID, p.ZonePublicName, p.ZoneState = f.Zone.ID, f.Zone.PublicName, "DRAFT"

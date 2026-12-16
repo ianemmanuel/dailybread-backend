@@ -5,29 +5,41 @@ package session
 
 import (
 	"context"
+	"time"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 )
 
-// Cities is what the module needs from Geography.
-type Cities interface {
-	OperatingCities(ctx context.Context) ([]geography.City, error)
+// Geography is what the module needs from Geography, through its contract:
+//
+//   - PointPolicy, the geographic context of each saved pin (geography slice
+//     10). Customer Management composes it into each address's
+//     `serviceability`; the rules stay Geography's.
+//   - ListedMarkets, the markets customers browse (listed MarketplaceAreas).
+//     The customer's chosen markets (ConsumerMarket, Customer Management's
+//     table) are keyed by the area id; a row for an area that is no longer
+//     listed is not offered, and an address joins the market its pin is
+//     placed in only while that market is listed.
+type Geography interface {
+	PointPolicy(ctx context.Context, ps []geography.EvalPoint, at time.Time) ([]geography.PointResult, error)
+	ListedMarkets(ctx context.Context) ([]geography.ListedMarket, error)
 }
 
 // Contributor answers iam.CustomerSessions.
 type Contributor struct {
-	q      *sqlc.Queries
-	cities Cities
+	q   *sqlc.Queries
+	geo Geography
+	now func() time.Time
 }
 
 // DB is what the module reads through: a pool, a connection or a transaction.
 type DB = sqlc.DBTX
 
-// New reads through db and asks cities for the operating cities.
-func New(db DB, cities Cities) *Contributor {
-	return &Contributor{q: sqlc.New(db), cities: cities}
+// New reads through db and asks Geography for what lies at each pin.
+func New(db DB, geo Geography) *Contributor {
+	return &Contributor{q: sqlc.New(db), geo: geo, now: time.Now}
 }
 
 // account is @repo/types' CustomerAccount (loadCustomerContext's toDomain).
@@ -42,11 +54,11 @@ type account struct {
 
 // session is CustomerSessionData (getCustomerSession).
 type session struct {
-	Customer         account   `json:"customer"`
-	Addresses        []address `json:"addresses"`
-	Markets          []market  `json:"markets"`
-	DefaultCitySlug  *string   `json:"defaultCitySlug"`
-	DefaultAddressID *string   `json:"defaultAddressId"`
+	Customer          account   `json:"customer"`
+	Addresses         []address `json:"addresses"`
+	Markets           []market  `json:"markets"`
+	DefaultMarketSlug *string   `json:"defaultMarketSlug"`
+	DefaultAddressID  *string   `json:"defaultAddressId"`
 }
 
 // CustomerSession implements iam.CustomerSessions.
@@ -65,7 +77,7 @@ func (m *Contributor) CustomerSession(ctx context.Context, customerID string) (a
 			CountryID: text(p.CountryId), Status: p.Status,
 		},
 		Addresses: book.addresses, Markets: book.markets,
-		DefaultCitySlug: book.defaultCitySlug, DefaultAddressID: book.defaultAddressID,
+		DefaultMarketSlug: book.defaultMarketSlug, DefaultAddressID: book.defaultAddressID,
 	}, nil
 }
 

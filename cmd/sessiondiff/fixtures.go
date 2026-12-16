@@ -78,7 +78,9 @@ func loadManifest(path string) (*manifest, error) {
 
 // fixtureTables are the only tables a run may write. Anything else is a bug.
 var fixtureTables = map[string]bool{
-	"Country": true, "City": true, "Zone": true,
+	"Country": true, "City": true,
+	// Geography slice 10: the customer's market, its zones and a restriction.
+	"MarketplaceArea": true, "OperationalZone": true, "GeographicRestriction": true,
 	"AdminUser": true, "AdminUserScope": true, "AdminUserPermission": true,
 	"AdminPermissionSetup": true, "AdminPermission": true,
 	"MerchantUser": true, "MerchantApplication": true, "MerchantAccount": true, "MerchantProfile": true,

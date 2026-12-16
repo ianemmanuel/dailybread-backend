@@ -85,6 +85,18 @@
 		reverse_proxy {$GO_UPSTREAM}
 	}
 
+	# Geography slice 10: the customer's geography (markets, one market,
+	# locate), GET only, replacing Express GET /geo/markets and
+	# /geo/cities/:citySlug (deleted). Every other /api/customer/v1 route
+	# (discovery, storefront, addresses, markets selection) stays on Express.
+	@goCustomerGeography {
+		method GET
+		path /api/customer/v1/geo/markets /api/customer/v1/geo/markets/* /api/customer/v1/geo/locate
+	}
+	handle @goCustomerGeography {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+
 	handle {
 		reverse_proxy {$EXPRESS_UPSTREAM}
 	}

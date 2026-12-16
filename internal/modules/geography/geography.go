@@ -1,8 +1,6 @@
-// Package geography is Country → City → Zone (Go ADR-0003). It holds what
-// the customer session needs (8D, Go ADR-0002 §3.1): the operating cities
-// with their geometry, and the pure point/zone rules of @repo/geo; and, since
-// geography slice 3, the country reads (C1, C3, P7) and, since slice 4, the
-// country writes (C4-C10): Geography is the only writer of Country. Express
+// Package geography is Country → City → Zone (Go ADR-0003). Since slice 3 it
+// serves the country reads (C1, C3, P7)
+// and, since slice 4, the country writes (C4-C10): Geography is the only writer of Country. Express
 // still writes City and Zone. Since slice 5 it also manages marketplace areas
 // (MarketplaceArea, GeographyRevision; Go only) and, since slice 6, their
 // operational zones (OperationalZone; Go only) and, since slice 7, their
@@ -13,15 +11,21 @@
 // the merchant's geography (cities, coverage, placement; internal/merchantgeo)
 // and reports the outlets an area change leaves outside (decision 7: an event
 // and a derived admin list), reading outlet points from Merchant Management
-// through an interface it declares; it never reads or writes Outlet.
+// through an interface it declares; it never reads or writes Outlet. Since
+// slice 10 it serves the customer's markets and point resolution
+// (internal/customergeo: /geo/markets, /geo/markets/{slug}, /geo/locate, and
+// the internal market reads for Express's city-wide browsing and customer
+// markets), and the listed markets Customer Management keys a customer's
+// chosen markets (ConsumerMarket) by. The City boundary test is gone: a
+// customer's market is the MarketplaceArea Geography places a pin in.
 //
 // This root package is the module's contract and wiring only (Go ADR-0001
-// rule 1); the implementation is in internal/geo (model and rules),
-// internal/store (loading, with Express's 60 s cache and the area writes),
+// rule 1); the implementation is in internal/geo (localeCompare),
+// internal/store (the reads and the area writes),
 // internal/countries (the country routes), internal/areas (the marketplace
 // area routes), internal/osm (the boundary preview) and internal/policy (the
-// evaluation rules and their routes) and internal/merchantgeo (the merchant
-// routes).
+// evaluation rules and their routes), internal/merchantgeo (the merchant
+// routes) and internal/customergeo (the customer routes).
 package geography
 
 import (
@@ -30,6 +34,7 @@ import (
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/areas"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/countries"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/customergeo"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/geo"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/merchantgeo"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/osm"
@@ -40,33 +45,6 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
 )
-
-// The model, documented in internal/geo.
-type (
-	City         = geo.City
-	Zone         = geo.Zone
-	Point        = geo.Point
-	Boundary     = geo.Boundary
-	BoundingBox  = geo.BoundingBox
-	Capabilities = geo.Capabilities
-	Flags        = geo.Flags
-)
-
-// NewCity builds a city from its stored columns (geometry as GeoJSON).
-func NewCity(id, name, slug, countryID, status string, boundary, boundingBox []byte) City {
-	return geo.NewCity(id, name, slug, countryID, status, boundary, boundingBox)
-}
-
-// NewZone builds a zone from its stored columns.
-func NewZone(id, name, publicName, level, operationalStatus, status string, boundaries []byte) Zone {
-	return geo.NewZone(id, name, publicName, level, operationalStatus, status, boundaries)
-}
-
-// FindCityForPoint is the first city whose boundary holds p, or nil.
-func FindCityForPoint(cities []City, p Point) *City { return geo.FindCityForPoint(cities, p) }
-
-// ResolveAtPoint is what city holds at p: boundary, zone and capabilities.
-func ResolveAtPoint(p Point, city City) (Capabilities, error) { return geo.ResolveAtPoint(p, city) }
 
 // LocaleCompare is JavaScript's String.prototype.localeCompare (ICU, en-US)
 // for ASCII; other characters compare by code point.
@@ -180,7 +158,6 @@ func (m *Module) DeliveryPolicy(ctx context.Context, destination EvalPoint, outl
 
 // Module is Geography as the app sees it.
 type Module struct {
-	cities    *store.Cities
 	countries *countries.Handlers
 	areas     *areas.Handlers
 	zones     *areas.ZoneHandlers
@@ -188,6 +165,7 @@ type Module struct {
 	eval      *policy.Evaluator
 	checks    *policy.Handlers
 	merchants *merchantgeo.Handlers
+	customers *customergeo.Handlers
 	outside   *areas.OutsideHandlers
 }
 
@@ -208,8 +186,8 @@ func New(db store.DB, d Deps) *Module {
 		eval:      eval,
 		checks:    &policy.Handlers{Eval: eval},
 		merchants: &merchantgeo.Handlers{Store: geo, Eval: eval, Merchants: d.MerchantCountries},
+		customers: &customergeo.Handlers{Store: store.NewMarkets(db), Eval: eval},
 		outside:   &areas.OutsideHandlers{Store: geo, Outlets: d.OutletLocations},
-		cities:    store.NewCities(db),
 		countries: &countries.Handlers{Store: store.NewCountries(db),
 			Merchants: d.Merchants, DocumentTypes: d.DocumentTypes, Finance: d.Finance, Outbox: d.Outbox},
 		areas: &areas.Handlers{Store: store.NewAreas(db), OSM: osm.New(d.OSMUserAgent), Outbox: d.Outbox,
@@ -252,6 +230,7 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	m.registerRestrictionRoutes(r)
 	m.registerPolicyRoutes(r)
 	m.registerMerchantRoutes(r)
+	m.registerCustomerRoutes(r)
 	// Any signed-in merchant user, as Express's merchantAuthChain (no state gate).
 	r.Merchant.Handle("GET /api/meta/v1/countries", auth.Required, h.Onboarding)
 	r.Merchant.Handle("GET /api/meta/v1/countries/{$}", auth.Required, h.Onboarding)
@@ -349,8 +328,30 @@ func (m *Module) registerMerchantRoutes(r httpx.Routes) {
 	r.Merchant.Handle("GET "+p+"/placement", gate, m.merchants.Placement)
 }
 
-// OperatingCities is getOperatingCities: every ACTIVE city of a country open
-// to customers, with its ACTIVE zones, cached for 60 s as Express caches it.
-func (m *Module) OperatingCities(ctx context.Context) ([]City, error) {
-	return m.cities.OperatingCities(ctx)
+// registerCustomerRoutes adds the customer's geography (slice 10, replacing
+// Express GET /geo/markets and /geo/cities/:citySlug; /geo/locate replaces
+// the geographic half of Express's /discovery/serviceability). Public, as the
+// Express routes were: the answer is the same for every visitor. The internal
+// reads (INTERNAL_API_SECRET) are one market, for the Express city-wide
+// discovery, and every listed market, for Customer Management's markets.
+func (m *Module) registerCustomerRoutes(r httpx.Routes) {
+	h := m.customers
+	const p = "/api/customer/v1/geo"
+	r.Customer.Handle("GET "+p+"/markets", auth.Public, h.Markets)
+	r.Customer.Handle("GET "+p+"/markets/{slug}", auth.Public, h.Market)
+	r.Customer.Handle("GET "+p+"/locate", auth.Public, h.Locate)
+	r.Internal.Handle("POST /internal/v1/geography/market", auth.Required, h.InternalMarket)
+	r.Internal.Handle("POST /internal/v1/geography/markets", auth.Required, h.InternalMarkets)
+}
+
+// ListedMarket is one market customers browse (a listed MarketplaceArea:
+// authorized, not retired, with a boundary, in a country open to customers),
+// by its public name: the identity Customer Management keys a customer's
+// chosen markets by (ConsumerMarket).
+type ListedMarket = customergeo.ListedMarket
+
+// ListedMarkets is every listed market, read on every call (never cached: a
+// market switched off disappears when it is).
+func (m *Module) ListedMarkets(ctx context.Context) ([]ListedMarket, error) {
+	return m.customers.ListedMarkets(ctx)
 }
