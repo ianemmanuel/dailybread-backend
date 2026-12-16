@@ -49,6 +49,7 @@ type runner struct {
 
 	// shared fixture ids
 	country, cityA, cityB, cityC, kenya string
+	areaA, areaB, areaC                 string // the customer's markets (MarketplaceAreas)
 	merchantType, docType               string
 	payMethod                           string
 	countryAdmin                        string
@@ -85,16 +86,31 @@ func (r *runner) ins(table string, cols []string, vals ...any) (string, error) {
 
 // ---- geography ------------------------------------------------------------
 
+// The customer geography sits in the empty South Atlantic (around 20°W
+// 41°S), away from every area of the dev database: marketplace areas never
+// overlap (ADR-0003 decision 2), and geography() refuses to run if one
+// already covers this ground. Area A is the market whose point policy is
+// each address's serviceability (geography slice 10), and, with area B (a
+// second listed market, no addresses) and area C (a draft, never listed),
+// what the customer's chosen markets (ConsumerMarket) are keyed by. The
+// areas' slugs differ from every City slug on purpose: a market is never a
+// City. The cities remain for admin scopes and outlets.
 const (
-	cityABoundary = `{"type":"Polygon","coordinates":[[[36.7,-1.4],[36.9,-1.4],[36.9,-1.2],[36.7,-1.2],[36.7,-1.4]]]}`
-	cityABox      = `{"north":-1.2,"south":-1.4,"east":36.9,"west":36.7}`
-	zoneCentral   = `{"type":"Polygon","coordinates":[[[36.75,-1.35],[36.85,-1.35],[36.85,-1.25],[36.75,-1.25],[36.75,-1.35]]]}`
-	zoneAnnex     = `{"type":"MultiPolygon","coordinates":[[[[36.8,-1.3],[36.88,-1.3],[36.88,-1.22],[36.8,-1.22],[36.8,-1.3]]]]}`
-	cityCBoundary = `{"type":"Polygon","coordinates":[[[30.0,-2.0],[30.2,-2.0],[30.2,-1.8],[30.0,-1.8],[30.0,-2.0]]]}`
+	cityABoundary = `{"type":"Polygon","coordinates":[[[-20.4,-41.4],[-20.1,-41.4],[-20.1,-41.2],[-20.4,-41.2],[-20.4,-41.4]]]}`
+	cityABox      = `{"north":-41.2,"south":-41.4,"east":-20.1,"west":-20.4}`
+	areaA         = cityABoundary
+	areaB         = `{"type":"Polygon","coordinates":[[[-20.0,-41.4],[-19.8,-41.4],[-19.8,-41.2],[-20.0,-41.2],[-20.0,-41.4]]]}`
+	// Central: active, ordering on. Annex: a draft (§5.2 rule 4: not open).
+	zoneCentral = `{"type":"Polygon","coordinates":[[[-20.3,-41.38],[-20.22,-41.38],[-20.22,-41.22],[-20.3,-41.22],[-20.3,-41.38]]]}`
+	zoneAnnex   = `{"type":"MultiPolygon","coordinates":[[[[-20.2,-41.38],[-20.12,-41.38],[-20.12,-41.22],[-20.2,-41.22],[-20.2,-41.38]]]]}`
+	// A restriction blocking ordering, in the area outside every zone.
+	restrictionGate = `{"type":"Polygon","coordinates":[[[-20.2,-41.4],[-20.1,-41.4],[-20.1,-41.385],[-20.2,-41.385],[-20.2,-41.4]]]}`
+	cityCBoundary   = `{"type":"Polygon","coordinates":[[[30.0,-2.0],[30.2,-2.0],[30.2,-1.8],[30.0,-1.8],[30.0,-2.0]]]}`
 )
 
 func (r *runner) geography() error {
 	var err error
+	at := func(s string) time.Time { t, _ := time.Parse(time.RFC3339, s); return t.UTC() }
 	m := r.marker
 	if r.country, err = r.ins("Country",
 		[]string{"name", "code", "currency", "currencyCode", "phoneCode", "slug", "status", "readyForCustomerOperations"},
@@ -115,16 +131,43 @@ func (r *runner) geography() error {
 		r.country, "Closedham", "Africa/Nairobi", "closedham-"+m, "INACTIVE", cityCBoundary); err != nil {
 		return err
 	}
-	if _, err = r.ins("Zone", []string{"cityId", "name", "publicName", "boundaries", "level", "operationalStatus", "status"},
-		r.cityA, "Central", "Central Diffton", zoneCentral, "FULL_OPERATIONS", "ACTIVE", "ACTIVE"); err != nil {
+	var taken int
+	if err := r.fx.db.QueryRow(r.ctx, `SELECT count(*) FROM "MarketplaceArea"
+		WHERE "retiredAt" IS NULL AND (
+			extensions.ST_Intersects("geom", extensions.ST_SetSRID(extensions.ST_GeomFromGeoJSON($1::text), 4326)) OR
+			extensions.ST_Intersects("geom", extensions.ST_SetSRID(extensions.ST_GeomFromGeoJSON($2::text), 4326)))`,
+		areaA, areaB).Scan(&taken); err != nil {
+		return fmt.Errorf("area overlap check: %w", err)
+	}
+	if taken > 0 {
+		return fmt.Errorf("a marketplace area of the dev database already covers the fixture ground; move the fixtures")
+	}
+	area, err := r.ins("MarketplaceArea", []string{"countryId", "name", "publicName", "slug", "timezone", "boundaries", "authorizedAt"},
+		r.country, "Diffton Ops", "Diffton", "diffton-area-"+m, "Africa/Nairobi", areaA, at("2026-11-01T00:00:00Z"))
+	if err != nil {
 		return err
 	}
-	if _, err = r.ins("Zone", []string{"cityId", "name", "publicName", "boundaries", "level", "operationalStatus", "status"},
-		r.cityA, "Annex", "Diffton Annex", zoneAnnex, "MARKETPLACE", "ACTIVE", "ACTIVE"); err != nil {
+	r.areaA = area
+	if r.areaB, err = r.ins("MarketplaceArea", []string{"countryId", "name", "publicName", "slug", "timezone", "boundaries", "authorizedAt"},
+		r.country, "Ashby Ops", "Ashby", "ashby-area-"+m, "Africa/Nairobi", areaB, at("2026-11-01T00:00:00Z")); err != nil {
 		return err
 	}
-	if _, err = r.ins("Zone", []string{"cityId", "name", "publicName", "boundaries", "level", "operationalStatus", "status"},
-		r.cityA, "Old", "Old Diffton", zoneCentral, "FULL_OPERATIONS", "ACTIVE", "INACTIVE"); err != nil {
+	// A draft: not listed, so a customer's row for it is never offered.
+	if r.areaC, err = r.ins("MarketplaceArea", []string{"countryId", "name", "publicName", "slug", "timezone"},
+		r.country, "Closedham Ops", "Closedham", "closedham-area-"+m, "Africa/Nairobi"); err != nil {
+		return err
+	}
+	if _, err = r.ins("OperationalZone", []string{"marketplaceAreaId", "name", "publicName", "boundaries", "orderingEnabled",
+		"platformDeliveryEnabled", "activatedAt"},
+		area, "Central", "Central Diffton", zoneCentral, true, true, at("2026-11-01T00:00:00Z")); err != nil {
+		return err
+	}
+	if _, err = r.ins("OperationalZone", []string{"marketplaceAreaId", "name", "publicName", "boundaries", "orderingEnabled"},
+		area, "Annex", "Diffton Annex", zoneAnnex, true); err != nil {
+		return err
+	}
+	if _, err = r.ins("GeographicRestriction", []string{"countryId", "boundaries", "category", "reason", "blocksOrdering", "startsAt"},
+		r.country, restrictionGate, "SECURITY", "sessiondiff: never sent to a customer", true, at("2026-11-01T00:00:00Z")); err != nil {
 		return err
 	}
 	q := r.fx.db.QueryRow
@@ -458,28 +501,31 @@ func (r *runner) customers() error {
 					"countryId", "latitude", "longitude", "createdAt"},
 					id, label, "1 Diff Lane", l2, city, r.country, lat, lon, at(created))
 			}
-			home, err := addr("Home", "Flat 2", "Diffton", -1.33, 36.77, "2026-11-01T10:00:00Z") // Central only
+			home, err := addr("Home", "Flat 2", "Diffton", -41.33, -20.27, "2026-11-01T10:00:00Z") // Central: ELIGIBLE
 			if err != nil {
 				return err
 			}
-			if _, err = addr("Work", "", "Diffton", -1.28, 36.82, "2026-11-02T10:00:00.5Z"); err != nil { // Central ∩ Annex
+			if _, err = addr("Work", "", "Diffton", -41.28, -20.18, "2026-11-02T10:00:00.5Z"); err != nil { // Annex, a draft: DESTINATION_NOT_OPEN
 				return err
 			}
-			if _, err = addr("Edge", "", "Diffton", -1.38, 36.72, "2026-11-03T10:00:00Z"); err != nil { // city, no zone
+			if _, err = addr("Edge", "", "Diffton", -41.21, -20.25, "2026-11-03T10:00:00Z"); err != nil { // area, no zone: ELIGIBLE
 				return err
 			}
-			if _, err = addr("Away", "", "Elsewhere", 10.0, 10.0, "2026-11-04T10:00:00Z"); err != nil { // no city
+			if _, err = addr("Gate", "", "Diffton", -41.39, -20.16, "2026-11-03T12:00:00Z"); err != nil { // restricted: LOCATION_RESTRICTED
 				return err
 			}
-			if _, err = r.ins("ConsumerMarket", []string{"consumerAccountId", "cityId", "isDefault", "defaultAddressId", "lastSelectedAt"},
-				id, r.cityA, true, home, at("2026-11-05T09:00:00Z")); err != nil {
+			if _, err = addr("Away", "", "Elsewhere", 10.0, 10.0, "2026-11-04T10:00:00Z"); err != nil { // no area: no market
 				return err
 			}
-			if _, err = r.ins("ConsumerMarket", []string{"consumerAccountId", "cityId", "isDefault", "lastSelectedAt"},
-				id, r.cityB, false, at("2026-11-06T09:00:00Z")); err != nil {
+			if _, err = r.ins("ConsumerMarket", []string{"consumerAccountId", "marketplaceAreaId", "isDefault", "defaultAddressId", "lastSelectedAt"},
+				id, r.areaA, true, home, at("2026-11-05T09:00:00Z")); err != nil {
 				return err
 			}
-			if _, err = r.ins("ConsumerMarket", []string{"consumerAccountId", "cityId", "isDefault"}, id, r.cityC, false); err != nil {
+			if _, err = r.ins("ConsumerMarket", []string{"consumerAccountId", "marketplaceAreaId", "isDefault", "lastSelectedAt"},
+				id, r.areaB, false, at("2026-11-06T09:00:00Z")); err != nil {
+				return err
+			}
+			if _, err = r.ins("ConsumerMarket", []string{"consumerAccountId", "marketplaceAreaId", "isDefault"}, id, r.areaC, false); err != nil {
 				return err
 			}
 		}
@@ -604,10 +650,11 @@ func runFixtures(ctx context.Context, r *runner) (ok bool, err error) {
 	}
 	r.logf("  %d Clerk users, %d rows created", len(r.fx.m.Clerk), len(r.fx.m.Rows))
 
-	// Both backends cache the operating cities for 60 s, and webhooks for the
+	// Express caches some reads for 60 s (the customer markets no longer: they
+	// are read from Geography on every request), and webhooks for the
 	// new users must have landed before a row is removed or a status changed.
 	if wait := time.Until(geoReady.Add(65 * time.Second)); wait > 0 {
-		r.logf("  waiting %s for the city caches and webhooks", wait.Round(time.Second))
+		r.logf("  waiting %s for the caches and webhooks", wait.Round(time.Second))
 		select {
 		case <-time.After(wait):
 		case <-ctx.Done():

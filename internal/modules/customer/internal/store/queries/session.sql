@@ -18,6 +18,6 @@ WHERE "consumerAccountId" = $1
 ORDER BY "createdAt" DESC;
 
 -- name: MarketRows :many
-SELECT "id", "cityId", "isDefault", "defaultAddressId", "lastSelectedAt"
+SELECT "id", "marketplaceAreaId", "isDefault", "defaultAddressId", "lastSelectedAt"
 FROM "ConsumerMarket"
 WHERE "consumerAccountId" = $1;

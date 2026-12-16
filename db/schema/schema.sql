@@ -101,7 +101,7 @@ CREATE TYPE "DiscountType" AS ENUM ('PERCENTAGE_OFF_ITEMS', 'AMOUNT_OFF_ORDER');
 -- Create enum type "DiscountFunding"
 CREATE TYPE "DiscountFunding" AS ENUM ('MERCHANT', 'PLATFORM', 'SPLIT');
 -- Create enum type "HeroPromotionScope"
-CREATE TYPE "HeroPromotionScope" AS ENUM ('CITY', 'COUNTRY', 'GLOBAL');
+CREATE TYPE "HeroPromotionScope" AS ENUM ('MARKET', 'COUNTRY', 'GLOBAL');
 -- Create enum type "HeroPromotionStatus"
 CREATE TYPE "HeroPromotionStatus" AS ENUM ('DRAFT', 'PUBLISHED', 'ARCHIVED');
 -- Create enum type "MealEscalationStatus"
@@ -509,21 +509,20 @@ CREATE INDEX "ConsumerAddress_consumerAccountId_idx" ON "ConsumerAddress" ("cons
 CREATE TABLE "ConsumerMarket" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "consumerAccountId" text NOT NULL,
-  "cityId" text NOT NULL,
+  "marketplaceAreaId" text NOT NULL,
   "isDefault" boolean NOT NULL DEFAULT false,
   "defaultAddressId" text NULL,
   "lastSelectedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
-  CONSTRAINT "ConsumerMarket_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT "ConsumerMarket_consumerAccountId_fkey" FOREIGN KEY ("consumerAccountId") REFERENCES "ConsumerAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT "ConsumerMarket_defaultAddressId_fkey" FOREIGN KEY ("defaultAddressId") REFERENCES "ConsumerAddress" ("id") ON UPDATE CASCADE ON DELETE SET NULL
 );
--- Create index "ConsumerMarket_cityId_idx" to table: "ConsumerMarket"
-CREATE INDEX "ConsumerMarket_cityId_idx" ON "ConsumerMarket" ("cityId");
--- Create index "ConsumerMarket_consumerAccountId_cityId_key" to table: "ConsumerMarket"
-CREATE UNIQUE INDEX "ConsumerMarket_consumerAccountId_cityId_key" ON "ConsumerMarket" ("consumerAccountId", "cityId");
+-- Create index "ConsumerMarket_marketplaceAreaId_idx" to table: "ConsumerMarket"
+CREATE INDEX "ConsumerMarket_marketplaceAreaId_idx" ON "ConsumerMarket" ("marketplaceAreaId");
+-- Create index "ConsumerMarket_consumerAccountId_marketplaceAreaId_key" to table: "ConsumerMarket"
+CREATE UNIQUE INDEX "ConsumerMarket_consumerAccountId_marketplaceAreaId_key" ON "ConsumerMarket" ("consumerAccountId", "marketplaceAreaId");
 -- Create index "ConsumerMarket_defaultAddressId_idx" to table: "ConsumerMarket"
 CREATE INDEX "ConsumerMarket_defaultAddressId_idx" ON "ConsumerMarket" ("defaultAddressId");
 -- Create index "ConsumerMarket_one_default_per_customer" to table: "ConsumerMarket"
@@ -1263,7 +1262,7 @@ CREATE INDEX "DocumentTypeMerchantType_merchantTypeId_idx" ON "DocumentTypeMerch
 CREATE TABLE "HeroPromotion" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "scope" "HeroPromotionScope" NOT NULL,
-  "cityId" text NULL,
+  "marketplaceAreaId" text NULL,
   "countryId" text NULL,
   "eyebrow" text NULL,
   "headline" text NOT NULL,
@@ -1287,11 +1286,10 @@ CREATE TABLE "HeroPromotion" (
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "deletedAt" timestamp(3) NULL,
   PRIMARY KEY ("id"),
-  CONSTRAINT "HeroPromotion_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "HeroPromotion_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
--- Create index "HeroPromotion_cityId_status_idx" to table: "HeroPromotion"
-CREATE INDEX "HeroPromotion_cityId_status_idx" ON "HeroPromotion" ("cityId", "status");
+-- Create index "HeroPromotion_marketplaceAreaId_status_idx" to table: "HeroPromotion"
+CREATE INDEX "HeroPromotion_marketplaceAreaId_status_idx" ON "HeroPromotion" ("marketplaceAreaId", "status");
 -- Create index "HeroPromotion_countryId_status_idx" to table: "HeroPromotion"
 CREATE INDEX "HeroPromotion_countryId_status_idx" ON "HeroPromotion" ("countryId", "status");
 -- Create index "HeroPromotion_deletedAt_idx" to table: "HeroPromotion"
@@ -2172,6 +2170,19 @@ CREATE INDEX "MarketplaceArea_geom_idx" ON "MarketplaceArea" USING GIST ("geom")
 CREATE UNIQUE INDEX "MarketplaceArea_countryId_name_active_key" ON "MarketplaceArea" ("countryId", "name") WHERE ("retiredAt" IS NULL);
 -- Create index "MarketplaceArea_slug_active_key" to table: "MarketplaceArea"
 CREATE UNIQUE INDEX "MarketplaceArea_slug_active_key" ON "MarketplaceArea" ("slug") WHERE ("retiredAt" IS NULL);
+
+-- A customer's chosen market is a MarketplaceArea (Go ADR-0003 decision 1;
+-- Customer Management's migration, geography slice 10). RESTRICT: an area is
+-- retired, never deleted, and a retired area simply stops being listed, so
+-- the customer's row is dropped from "Your cities" on read, not by a cascade.
+-- Declared here, after the table it references.
+ALTER TABLE "ConsumerMarket" ADD CONSTRAINT "ConsumerMarket_marketplaceAreaId_fkey" FOREIGN KEY ("marketplaceAreaId") REFERENCES "MarketplaceArea" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
+
+-- A MARKET-scoped hero promotion (Marketing) names its market, a
+-- MarketplaceArea, by id (Go ADR-0003 §15). RESTRICT for the same reason as
+-- ConsumerMarket: areas are retired, never deleted. Declared here, after the
+-- table it references.
+ALTER TABLE "HeroPromotion" ADD CONSTRAINT "HeroPromotion_marketplaceAreaId_fkey" FOREIGN KEY ("marketplaceAreaId") REFERENCES "MarketplaceArea" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 
 -- Geography history (Go ADR-0003 §2.7): append-only, one row per change to
 -- a marketplace area, operational zone or restriction, written in the

@@ -159,6 +159,7 @@ The old `City`/`Zone` system stays authoritative for a consumer until that consu
 - **Caddy:** the three customer geo paths.
 - **Express deleted:** city resolution in `customer.geo.service.ts` and its routes; Go `internal/geo` and `OperatingCities`.
 - **Stop:** no customer path reads `Zone` or a city boundary. If discovery does not fit, stop after markets and location and report.
+- **Built (2026-12-16, uncommitted):** the three Go routes, the customer discovery, storefront, cart and address book on point and delivery policy in batches of 200, and generic restriction wording, as recorded in ADR-0003 §15. Internal additions: `areaSlug` in placement, `POST /internal/v1/geography/market` and `POST /internal/v1/geography/markets`. After the integration pass the `ConsumerMarket` migration was authorized and done (2026-12-17): keyed by `marketplaceAreaId`, the migration refusing to run over existing rows; the City boundary test is gone from both backends (`OperatingCities`, `FindCityForPoint`, `customer.marketCity.ts`), as are `internal/geo`'s zone rules and `ResolveAtPoint`. Then the `HeroPromotion` migration was authorized and done (2026-12-17): scope CITY → MARKET, `marketplaceAreaId`, the migration refusing CITY-scoped rows, the ERP picker listing markets, CITY-tier admins refused until slice 13 (ADR-0003 §15). Verification: `DailyBread/docs/architecture/PROGRESS.md`.
 
 ## Slice 11 — City as a locality, in Go
 **Model:** Sonnet. **CUSTOM PROMPT** (cutover, cross-module readers). Depends on 10.

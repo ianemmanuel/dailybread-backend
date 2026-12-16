@@ -31,7 +31,7 @@ WITH pts AS (
   FROM generate_series(1, cardinality(@lngs::float8[])) AS s(i)
 ), placed AS (
   SELECT p.ord, p.g, p.cid, p.cfrom,
-         a."id" AS area_id, a."countryId" AS area_country, a."name" AS area_name, a."publicName" AS area_public_name,
+         a."id" AS area_id, a."countryId" AS area_country, a."name" AS area_name, a."publicName" AS area_public_name, a."slug" AS area_slug,
          a."timezone" AS area_timezone, a."outletRegistrationEnabled" AS area_registration,
          a."externalPlatformDeliveryEnabled" AS area_ext_platform, a."externalMerchantDeliveryEnabled" AS area_ext_merchant,
          z."id" AS zone_id, z."name" AS zone_name, z."publicName" AS zone_public_name,
@@ -57,6 +57,7 @@ WITH pts AS (
 SELECT c.ord::int AS "ord",
        COALESCE(c.area_id, '')::text AS "areaId", COALESCE(c.area_country, '')::text AS "areaCountryId",
        COALESCE(c.area_name, '')::text AS "areaName", COALESCE(c.area_public_name, '')::text AS "areaPublicName",
+       COALESCE(c.area_slug, '')::text AS "areaSlug",
        COALESCE(c.area_timezone, '')::text AS "areaTimezone", COALESCE(c.area_registration, false)::boolean AS "areaRegistration",
        COALESCE(c.area_ext_platform, false)::boolean AS "areaExtPlatform", COALESCE(c.area_ext_merchant, false)::boolean AS "areaExtMerchant",
        COALESCE(c.zone_id, '')::text AS "zoneId", COALESCE(c.zone_name, '')::text AS "zoneName",

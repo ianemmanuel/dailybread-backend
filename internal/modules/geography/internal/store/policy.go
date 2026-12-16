@@ -25,10 +25,10 @@ type FactsQuery struct {
 // PlacedArea is the authorized, non-retired area that holds a point (the
 // lowest id on a shared edge).
 type PlacedArea struct {
-	ID, CountryID, Name, PublicName, Timezone string
-	OutletRegistrationEnabled                 bool
-	ExternalPlatformDeliveryEnabled           bool
-	ExternalMerchantDeliveryEnabled           bool
+	ID, CountryID, Name, PublicName, Slug, Timezone string
+	OutletRegistrationEnabled                       bool
+	ExternalPlatformDeliveryEnabled                 bool
+	ExternalMerchantDeliveryEnabled                 bool
 }
 
 // PlacedZone is the non-retired zone of the placed area that holds the
@@ -113,7 +113,7 @@ func factsFrom(r sqlc.EvaluationFactsRow) (Facts, error) {
 		PlatformDelivery: r.BlocksPlatformDelivery, MerchantDelivery: r.BlocksMerchantDelivery, Pickup: r.BlocksPickup}}
 	if r.AreaId != "" {
 		f.Area = &PlacedArea{ID: r.AreaId, CountryID: r.AreaCountryId, Name: r.AreaName, PublicName: r.AreaPublicName,
-			Timezone: r.AreaTimezone, OutletRegistrationEnabled: r.AreaRegistration,
+			Slug: r.AreaSlug, Timezone: r.AreaTimezone, OutletRegistrationEnabled: r.AreaRegistration,
 			ExternalPlatformDeliveryEnabled: r.AreaExtPlatform, ExternalMerchantDeliveryEnabled: r.AreaExtMerchant}
 	}
 	if r.ZoneId != "" {
