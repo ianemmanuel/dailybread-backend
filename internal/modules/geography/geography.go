@@ -9,14 +9,19 @@
 // geographic restrictions (GeographicRestriction; Go only). Since slice 8 it
 // is the only evaluator of the geography rules (ADR-0003 §3, §5,
 // internal/policy): the admin location check, and the internal routes the
-// Express backend calls through its thin client (§6; nothing calls them yet).
+// Express backend calls through its thin client (§6). Since slice 9 it serves
+// the merchant's geography (cities, coverage, placement; internal/merchantgeo)
+// and reports the outlets an area change leaves outside (decision 7: an event
+// and a derived admin list), reading outlet points from Merchant Management
+// through an interface it declares; it never reads or writes Outlet.
 //
 // This root package is the module's contract and wiring only (Go ADR-0001
 // rule 1); the implementation is in internal/geo (model and rules),
 // internal/store (loading, with Express's 60 s cache and the area writes),
 // internal/countries (the country routes), internal/areas (the marketplace
 // area routes), internal/osm (the boundary preview) and internal/policy (the
-// evaluation rules and their routes).
+// evaluation rules and their routes) and internal/merchantgeo (the merchant
+// routes).
 package geography
 
 import (
@@ -26,6 +31,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/areas"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/countries"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/geo"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/merchantgeo"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/osm"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/policy"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/store"
@@ -76,11 +82,24 @@ type (
 	Finance       = countries.Finance
 )
 
+// What slice 9 reads from Merchant Management, which owns merchants and
+// outlets: a merchant's registration country (the merchant geography routes)
+// and outlet points (the outlets left outside, decision 7). Geography
+// declares them; the Merchant module implements them; internal/app wires it.
+type (
+	MerchantCountries = merchantgeo.Merchants
+	OutletLocations   = areas.OutletLocations
+)
+
 // Deps are the other modules Geography reads through.
 type Deps struct {
 	Merchants     Merchants
 	DocumentTypes DocumentTypes
 	Finance       Finance
+	// MerchantCountries and OutletLocations are Merchant Management (slice 9).
+	// A nil OutletLocations turns the left-outside detection off (tests).
+	MerchantCountries MerchantCountries
+	OutletLocations   OutletLocations
 	// Outbox carries geography.country.changed and
 	// geography.marketplace_area.changed (ADR-0003 §9); Geography registers an
 	// acknowledging handler for each. nil: enqueued only (tests).
@@ -110,6 +129,15 @@ const TopicZoneChanged = areas.TopicZoneChanged
 
 // ZoneChanged is its payload.
 type ZoneChanged = areas.ZoneChanged
+
+// TopicOutletsLeftOutside is the left-outside event (ADR-0003 §9, decision
+// 7): the outlets an area's boundary change or retirement left outside every
+// authorized area, enqueued in that write's transaction only when there are
+// some.
+const TopicOutletsLeftOutside = areas.TopicOutletsLeftOutside
+
+// OutletsLeftOutside is its payload.
+type OutletsLeftOutside = areas.OutletsLeftOutside
 
 // TopicRestrictionChanged is the geographic restriction event (ADR-0003 §9):
 // created, modified, lifted.
@@ -159,6 +187,8 @@ type Module struct {
 	restrict  *areas.RestrictionHandlers
 	eval      *policy.Evaluator
 	checks    *policy.Handlers
+	merchants *merchantgeo.Handlers
+	outside   *areas.OutsideHandlers
 }
 
 // New returns the module over db (a pool, or a transaction in tests). The
@@ -170,15 +200,20 @@ func New(db store.DB, d Deps) *Module {
 		d.Outbox.Handle(areas.TopicAreaChanged, areas.AcknowledgeAreaChanged)
 		d.Outbox.Handle(areas.TopicZoneChanged, areas.AcknowledgeZoneChanged)
 		d.Outbox.Handle(areas.TopicRestrictionChanged, areas.AcknowledgeRestrictionChanged)
+		d.Outbox.Handle(areas.TopicOutletsLeftOutside, areas.AcknowledgeOutletsLeftOutside)
 	}
 	eval := &policy.Evaluator{Store: store.NewPolicy(db)}
+	geo := store.NewMerchantGeo(db)
 	return &Module{
-		eval:   eval,
-		checks: &policy.Handlers{Eval: eval},
-		cities: store.NewCities(db),
+		eval:      eval,
+		checks:    &policy.Handlers{Eval: eval},
+		merchants: &merchantgeo.Handlers{Store: geo, Eval: eval, Merchants: d.MerchantCountries},
+		outside:   &areas.OutsideHandlers{Store: geo, Outlets: d.OutletLocations},
+		cities:    store.NewCities(db),
 		countries: &countries.Handlers{Store: store.NewCountries(db),
 			Merchants: d.Merchants, DocumentTypes: d.DocumentTypes, Finance: d.Finance, Outbox: d.Outbox},
-		areas:    &areas.Handlers{Store: store.NewAreas(db), OSM: osm.New(d.OSMUserAgent), Outbox: d.Outbox},
+		areas: &areas.Handlers{Store: store.NewAreas(db), OSM: osm.New(d.OSMUserAgent), Outbox: d.Outbox,
+			Outlets: d.OutletLocations},
 		zones:    &areas.ZoneHandlers{Store: store.NewZones(db), Outbox: d.Outbox},
 		restrict: &areas.RestrictionHandlers{Store: store.NewRestrictions(db), Outbox: d.Outbox},
 	}
@@ -216,6 +251,7 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	m.registerZoneRoutes(r)
 	m.registerRestrictionRoutes(r)
 	m.registerPolicyRoutes(r)
+	m.registerMerchantRoutes(r)
 	// Any signed-in merchant user, as Express's merchantAuthChain (no state gate).
 	r.Merchant.Handle("GET /api/meta/v1/countries", auth.Required, h.Onboarding)
 	r.Merchant.Handle("GET /api/meta/v1/countries/{$}", auth.Required, h.Onboarding)
@@ -297,6 +333,20 @@ func (m *Module) registerPolicyRoutes(r httpx.Routes) {
 	r.Internal.Handle("POST "+p+"/registration-eligibility", auth.Required, h.RegistrationEligibility)
 	r.Internal.Handle("POST "+p+"/point-policy", auth.Required, h.PointPolicy)
 	r.Internal.Handle("POST "+p+"/delivery-policy", auth.Required, h.DeliveryPolicy)
+	// The outlets left outside every authorized area (decision 7), derived.
+	r.Admin.Handle("GET /api/admin/v1/geography/outlets-outside", iam.Permission(iam.PermSettingsGeographyRead),
+		m.outside.OutletsOutside)
+}
+
+// registerMerchantRoutes adds the merchant's geography (slice 9, replacing
+// Express P3-P5): any merchant principal whose login is not banned, as the
+// Express routes they replace; the merchant is the acting one.
+func (m *Module) registerMerchantRoutes(r httpx.Routes) {
+	gate := iam.MerchantNotBanned()
+	const p = "/api/merchant/v1/geography"
+	r.Merchant.Handle("GET "+p+"/cities", gate, m.merchants.Cities)
+	r.Merchant.Handle("GET "+p+"/coverage", gate, m.merchants.Coverage)
+	r.Merchant.Handle("GET "+p+"/placement", gate, m.merchants.Placement)
 }
 
 // OperatingCities is getOperatingCities: every ACTIVE city of a country open

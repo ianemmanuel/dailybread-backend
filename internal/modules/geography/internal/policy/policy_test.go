@@ -269,3 +269,93 @@ func TestDecideOrdersAndDeduplicates(t *testing.T) {
 		t.Fatalf("no reasons must be allowed with an empty list (JSON []), got %+v", d)
 	}
 }
+
+// Slice 9: every capability state carries its reasons, decided here, and is
+// effective exactly when it has none, over every combination of the facts
+// the rules read.
+func TestCapabilityReasonsAgreeWithEffective(t *testing.T) {
+	bools := []bool{false, true}
+	n := 0
+	for _, hasArea := range bools {
+		for _, regFlag := range bools {
+			for _, hasZone := range bools {
+				for _, zoneActive := range bools {
+					for _, ordering := range bools {
+						for _, other := range bools {
+							for _, countryOK := range bools {
+								for _, blockOrd := range bools {
+									for _, blockOther := range bools {
+										f := store.Facts{Country: openCountry()}
+										if !countryOK {
+											f.Country.Status = "INACTIVE"
+										}
+										if hasArea {
+											f.Area = area("a1")
+											f.Area.OutletRegistrationEnabled = regFlag
+										} else {
+											f.Country = nil
+										}
+										if hasArea && hasZone {
+											f.Zone = &store.PlacedZone{ID: "z1", Active: zoneActive, Ordering: ordering,
+												PlatformDelivery: other, MerchantDelivery: other, Pickup: other, MealPlans: other}
+										}
+										if hasArea {
+											f.Blocks = store.Blocks{Registration: blockOther, Ordering: blockOrd,
+												PlatformDelivery: blockOther, MerchantDelivery: blockOther, Pickup: blockOther}
+										}
+										for c, s := range States(f) {
+											n++
+											if s.Reasons == nil || s.Effective != (len(s.Reasons) == 0) {
+												t.Fatalf("%s at %+v: effective %v with reasons %v", c, f, s.Effective, s.Reasons)
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatal("no combination checked")
+	}
+}
+
+func TestCapabilityReasons(t *testing.T) {
+	codes := func(s CapabilityState) Decision { return Decision{Allowed: s.Effective, Reasons: s.Reasons} }
+
+	want(t, "open ordering", codes(State(open(), Ordering)))
+	want(t, "outside every area", codes(State(store.Facts{}, MealPlans)), OutsideMarketplaceArea)
+	want(t, "outside every area, registration", codes(State(store.Facts{}, Registration)), OutsideMarketplaceArea)
+
+	f := open()
+	f.Zone.Active = false
+	want(t, "draft zone", codes(State(f, Ordering)), ArrangementNotAvailable)
+
+	f = open()
+	f.Zone = nil
+	want(t, "no zone", codes(State(f, Pickup)), ArrangementNotAvailable)
+	want(t, "no zone, registration", codes(State(f, Registration)))
+
+	f = open()
+	f.Zone.Ordering = false
+	want(t, "meal plans need ordering", codes(State(f, MealPlans)), ArrangementNotAvailable)
+
+	f = open()
+	f.Blocks.Ordering = true
+	want(t, "ordering restricted removes pickup", codes(State(f, Pickup)), LocationRestricted)
+
+	f = open()
+	f.Country.ReadyForCustomerOperations = false
+	f.Blocks.Ordering = true
+	f.Zone.Active = false
+	want(t, "precedence", codes(State(f, Ordering)), CountryNotOpen, LocationRestricted, ArrangementNotAvailable)
+	want(t, "registration has its own gate", codes(State(f, Registration)))
+
+	f = open()
+	f.Area.OutletRegistrationEnabled = false
+	f.Blocks.Registration = true
+	want(t, "registration closed and restricted", codes(State(f, Registration)), LocationRestricted, RegistrationClosed)
+}

@@ -22,11 +22,12 @@ type Module struct {
 	tenants   *store.Tenants
 	sessions  *session.Contributor
 	countries *store.Countries
+	outlets   *store.Outlets
 }
 
 // New returns the module over db (a pool, or a transaction in tests).
 func New(db store.DB) *Module {
-	return &Module{tenants: store.NewTenants(db), sessions: session.New(db), countries: store.NewCountries(db)}
+	return &Module{tenants: store.NewTenants(db), sessions: session.New(db), countries: store.NewCountries(db), outlets: store.NewOutlets(db)}
 }
 
 // Name implements app.Module.
@@ -89,6 +90,24 @@ func (m *Module) MerchantTypeLinkCounts(ctx context.Context, countryIDs []string
 // under: at least one ACTIVE link to an ACTIVE, undeleted merchant type.
 func (m *Module) CountriesOfferingMerchantTypes(ctx context.Context) ([]string, error) {
 	return m.countries.OfferingMerchantTypes(ctx)
+}
+
+// OutletLocation is an outlet that is not deleted, with its point (geography
+// slice 9).
+type OutletLocation = store.OutletLocation
+
+// MerchantCountry is the merchant's registration country; database.ErrNotFound
+// when the merchant has no account. Geography reads it to answer a merchant
+// about its own country's geography.
+func (m *Module) MerchantCountry(ctx context.Context, merchantID string) (string, error) {
+	return m.outlets.MerchantCountry(ctx, merchantID)
+}
+
+// OutletLocations lists the outlets of merchants registered in the countries.
+// Geography reads them to find outlets a marketplace area change leaves
+// outside (Go ADR-0003 decision 7); it never reads Outlet itself.
+func (m *Module) OutletLocations(ctx context.Context, countryIDs []string) ([]OutletLocation, error) {
+	return m.outlets.Locations(ctx, countryIDs)
 }
 
 var (

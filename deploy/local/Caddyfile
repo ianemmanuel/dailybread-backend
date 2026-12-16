@@ -74,6 +74,17 @@
 		reverse_proxy {$GO_UPSTREAM}
 	}
 
+	# Geography slice 9: the merchant's geography (cities, coverage,
+	# placement), GET only, replacing Express P3-P5 (/api/merchant/v1/cities*,
+	# deleted). Every other /api/merchant/v1 route stays on Express.
+	@goMerchantGeography {
+		method GET
+		path /api/merchant/v1/geography/cities /api/merchant/v1/geography/coverage /api/merchant/v1/geography/placement
+	}
+	handle @goMerchantGeography {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+
 	handle {
 		reverse_proxy {$EXPRESS_UPSTREAM}
 	}

@@ -1,4 +1,4 @@
-h1:1Z81UORdOsvYCGYy0xqlkD+JCj1G82j0+LA+QpYXs7U=
+h1:3tELyry3W86hZK+3M8+phpnzZZd2RW2ChFgX+CXuD8E=
 20261203130018_baseline.sql h1:lGJkd+urkDnpMkU32ZOmMZQ0JQqjcN2y14nLn/GAa2s=
 20261203163000_id_and_updated_at_defaults.sql h1:etFGk2Shx/RcICh9/+DOOeUD7iuIK/fh3L8EHg5ZyQU=
 20261204183815_iam_webhooks.sql h1:TNePJytWVPMRkPW3cecGMgYsaHMkm9a9QHyLCnem85w=
@@ -7,3 +7,4 @@ h1:1Z81UORdOsvYCGYy0xqlkD+JCj1G82j0+LA+QpYXs7U=
 20261208201653_marketplace_area.sql h1:pdDFpUJpCkpjAKFj0i8TLQtKnAoX7nFJBOiz1usKiOs=
 20261215131439_operational_zone.sql h1:fNJ4ahLjZCWIXm0ogb8mfT7IPuU/qXWr8EmleIvB2+A=
 20261215144324_geographic_restriction.sql h1:hprxZdnINvhujwY7d64mGqIAHo1j78cWVOrdYVWO1YQ=
+20261216113801_outlet_city_fk.sql h1:pW/jGERmNefiJYz47pHsOuBCAFIUDaMXjO3MtaL50Hc=

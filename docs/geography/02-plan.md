@@ -145,6 +145,7 @@ The old `City`/`Zone` system stays authoritative for a consumer until that consu
 - **Caddy:** the three merchant geography paths.
 - **Express deleted:** `merchant.city.service.ts`, `merchant.placement.ts`, `merchant.geography.service.ts` (with the zone recompute, G-13); P3–P5.
 - **Stop:** no merchant path reads `Zone` or a city boundary. Discovery still reads `Outlet.zoneId`: note in the report that outlets created now have none until slice 10, so run 10 next (0 outlets today).
+- **Built (2026-12-16; Go and DailyBread PRs `geography-slice-9-merchant-cutover`):** as planned, with Emmanuel's decisions D1–D8 recorded in ADR-0003 §14. One contract correction: point-policy capabilities carry Go's `reasons` (D1), so go-live and meal-plan readiness copy Go's codes instead of `ZONE_*`. Merchant Management implements the two interfaces Geography declares (`MerchantCountries`, `OutletLocations`). Go-live uses `ordering` and readiness `mealPlans` at the outlet's point, never `destinationEligibility`. The ERP outlet page uses the admin check (D2) and lists outlets left outside at `/geography/outlets-outside`. Express deleted as planned plus the merchant `/cities` routes and the admin outlet coverage read; the market-signal placement moved to a private admin copy (D5). Migration `20261216113801_outlet_city_fk` is not yet applied to the dev database. Verification and what was not verified: `DailyBread/docs/architecture/PROGRESS.md`.
 
 ## Slice 10 — Customer cutover
 **Model:** Opus. **CUSTOM PROMPT** (cutover, cross-module, destructive). Depends on 9.
