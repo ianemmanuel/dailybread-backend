@@ -21,12 +21,13 @@ cutover.
 | `MerchantUser` | iam (principal; see the exception below) | Express | 8C (read) |
 | `ConsumerAccount` | iam (principal; `fullName`, `phone`, `countryId` are Customer's, see below) | Express | 8C (read) |
 | `ClerkWebhookEvent` | iam (the webhook inbox) | Go only | 8E |
-| `OutboxMessage` | platform/outbox (generic; each module owns its topics; iam: the admin Clerk revocations; geography: `geography.country.changed`, `geography.marketplace_area.changed`) | Go only | recon 05 PR B |
+| `OutboxMessage` | platform/outbox (generic; each module owns its topics; iam: the admin Clerk revocations; geography: `geography.country.changed`, `geography.marketplace_area.changed`, `geography.operational_zone.changed`, `geography.restriction.changed`, `geography.outlets.left_outside` (slice 9)) | Go only | recon 05 PR B |
 | `AuditLog` | (audit; Express) | Express; **Go appends only**: system entries (below), the admin identity writes (8F-2), the Country writes (geography slice 4), the MarketplaceArea writes (slice 5) | 8E |
 | `MerchantAccount`, `MerchantApplication`, `MerchantProfile`, `Outlet`, `MerchantPayoutAccount`, `MerchantComplianceCase`, `MerchantAppeal` | merchant | Express | 8C/8D (read) |
+| `MerchantAccount.countryId`, `Outlet` points (read) | merchant (`merchant/internal/store`, `queries/outlets.sql`), for geography through the interfaces Geography declares and Merchant implements: `geography.MerchantCountries` (`MerchantCountry`) and `geography.OutletLocations` (`OutletLocations`, non-deleted outlets by country). Geography stores no outlet data. `Outlet.cityId` has `Outlet_cityId_fkey` (RESTRICT) since migration `20261216113801`; Express checks the city's country | Express | geography slice 9 (read) |
 | `MenuItem` | meals | Express | 8D (read) |
 | `Country` | geography | **Go (geography), sole writer** (below); Express reads | geography slice 4 |
-| `City`, `Zone` | geography | Express | 8D (read) |
+| `City`, `Zone` | geography (Go reads `City` for the merchant's cities list, `queries/outlets.sql`, slice 9) | Express | 8D (read) |
 | `MarketplaceArea`, `GeographyRevision` | geography (`geography/internal/store`, `queries/areas.sql`) | **Go only**; no Express code reads or writes them (`marketplace-area-writes.guard.test.ts`). `GeographyRevision` is append-only (`TestGeographyRevisionIsAppendOnly`) | geography slice 5 |
 | `OperationalZone` | geography (`geography/internal/store`, `queries/zones.sql`) | **Go only**; no Express code reads or writes it (`operational-zone-writes.guard.test.ts`). The old `Zone` stays Express's until the merchant and customer cutovers (slices 9, 10, 12) | geography slice 6 |
 | `GeographicRestriction` | geography (`geography/internal/store`, `queries/restrictions.sql`) | **Go only**; no Express code reads or writes it (`geographic-restriction-writes.guard.test.ts`). Rows are never deleted (`TestGeographicRestrictionsAreNeverDeleted`); history is `GeographyRevision` (entityType `RESTRICTION`) | geography slice 7 |

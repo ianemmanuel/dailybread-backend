@@ -155,12 +155,16 @@ type change struct {
 	changes    any                                               // AuditLog.changes
 	mutate     func(ctx context.Context, tx *store.AreaTx) (id string, err error)
 	snapshotOf func() []byte // read after mutate; a delete has no row left, so it captures one before
+	// outside detects the outlets the change leaves outside every authorized
+	// area (decision 7): its candidates are the area country's outlet points,
+	// read before the transaction; nil = no detection.
+	outside *leftOutside
 }
 
 // commit runs c in one transaction and delivers its event after the commit.
 func (h *Handlers) commit(ctx context.Context, v viewer, c change) (string, error) {
 	now := h.now()
-	var id, msgID string
+	var id, msgID, outsideMsgID string
 	err := h.Store.Write(ctx, func(tx *store.AreaTx) error {
 		if c.boundary != nil || c.lock {
 			if err := tx.LockBoundaries(ctx); err != nil {
@@ -191,10 +195,21 @@ func (h *Handlers) commit(ctx context.Context, v viewer, c change) (string, erro
 				return err
 			}
 		}
+		if c.outside != nil {
+			if err := c.outside.before(ctx, tx, c.area.ID); err != nil {
+				return err
+			}
+		}
 		var err error
 		id, err = c.mutate(ctx, tx)
 		if err != nil {
 			return err
+		}
+		var leftOut []string
+		if c.outside != nil {
+			if leftOut, err = c.outside.after(ctx, tx); err != nil {
+				return err
+			}
 		}
 		var snap []byte
 		if c.snapshotOf != nil {
@@ -223,6 +238,12 @@ func (h *Handlers) commit(ctx context.Context, v viewer, c change) (string, erro
 		}
 		msgID, err = outbox.Enqueue(ctx, tx.Tx, outbox.Message{Topic: TopicAreaChanged, Key: id,
 			Payload: AreaChanged{AreaID: id, CountryID: c.area.CountryID, Action: c.action, ActorAdminID: v.id, RevisionID: revID}})
+		if err != nil || len(leftOut) == 0 {
+			return err
+		}
+		outsideMsgID, err = outbox.Enqueue(ctx, tx.Tx, outbox.Message{Topic: TopicOutletsLeftOutside, Key: id,
+			Payload: OutletsLeftOutside{AreaID: id, CountryID: c.area.CountryID, Action: c.action, ActorAdminID: v.id,
+				RevisionID: revID, OutletIDs: leftOut}})
 		return err
 	})
 	switch {
@@ -237,11 +258,14 @@ func (h *Handlers) commit(ctx context.Context, v viewer, c change) (string, erro
 	case err != nil:
 		return "", err
 	}
-	if msgID != "" && h.Outbox != nil {
+	for topic, mid := range map[string]string{TopicAreaChanged: msgID, TopicOutletsLeftOutside: outsideMsgID} {
+		if mid == "" || h.Outbox == nil {
+			continue
+		}
 		// A failed delivery stays pending for the worker; the write stands.
-		if _, derr := h.Outbox.Dispatch(context.WithoutCancel(ctx), msgID); derr != nil {
-			logger.FromContext(ctx).Warn(TopicAreaChanged+" not delivered yet; the outbox will retry",
-				"outboxId", msgID, "err", derr.Error())
+		if _, derr := h.Outbox.Dispatch(context.WithoutCancel(ctx), mid); derr != nil {
+			logger.FromContext(ctx).Warn(topic+" not delivered yet; the outbox will retry",
+				"outboxId", mid, "err", derr.Error())
 		}
 	}
 	return id, nil
@@ -409,8 +433,12 @@ func (h *Handlers) Boundary(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	cands, err := h.candidates(ctx, a)
+	if err != nil {
+		return err
+	}
 	if _, err := h.commit(ctx, v, change{area: a, action: "boundary_changed", event: true, reason: reason, boundary: boundary,
-		check: zonesStayInside(a.ID, boundary),
+		check: zonesStayInside(a.ID, boundary), outside: &leftOutside{candidates: cands},
 		changes: map[string]any{"before": map[string]any{"hasBoundary": len(a.Boundaries) > 0},
 			"after": map[string]any{"hasBoundary": boundary != nil}},
 		mutate: func(ctx context.Context, tx *store.AreaTx) (string, error) {
@@ -534,7 +562,12 @@ func (h *Handlers) Retire(w http.ResponseWriter, r *http.Request) error {
 	case StateDraft:
 		return errNotAuthorized
 	}
+	cands, err := h.candidates(ctx, a)
+	if err != nil {
+		return err
+	}
 	if _, err := h.commit(ctx, v, change{area: a, action: "retired", event: true, reason: reason, lock: true,
+		outside: &leftOutside{candidates: cands},
 		check: func(ctx context.Context, tx *store.AreaTx) error {
 			n, err := tx.ZoneCounts(ctx, a.ID)
 			if err != nil {

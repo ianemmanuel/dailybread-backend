@@ -49,6 +49,7 @@ func newModules(d Deps) modules {
 	}
 	m.geography = geography.New(d.DB, geography.Deps{
 		Merchants: m.merchant, DocumentTypes: m.compliance, Finance: m.finance, Outbox: m.outbox,
+		MerchantCountries: m.merchant, OutletLocations: m.merchant,
 		OSMUserAgent: d.Config.OSMUserAgent,
 	})
 	m.customer = customer.New(d.DB, m.geography)

@@ -80,12 +80,16 @@ const (
 var Capabilities = []Capability{Registration, Ordering, PlatformDelivery, MerchantDelivery, Pickup, MealPlans}
 
 // CapabilityState is configured, activated and restricted, and what they
-// give (§3). Effective is derived, never stored.
+// give (§3). Effective is derived, never stored. Reasons says why it is not
+// effective, by the same codes and precedence as a Decision (slice 9: a
+// caller such as the outlet go-live status shows the reason without
+// re-deriving it from the flags); empty exactly when Effective.
 type CapabilityState struct {
-	Configured bool `json:"configured"`
-	Activated  bool `json:"activated"`
-	Restricted bool `json:"restricted"`
-	Effective  bool `json:"effective"`
+	Configured bool         `json:"configured"`
+	Activated  bool         `json:"activated"`
+	Restricted bool         `json:"restricted"`
+	Effective  bool         `json:"effective"`
+	Reasons    []ReasonCode `json:"reasons"`
 }
 
 // countryOpen is §3's country gate: ACTIVE and ready for merchant onboarding
@@ -110,6 +114,53 @@ func countryOpen(c *store.EvalCountry, forRegistration bool) bool {
 // authorized area). Meal plans have no restriction flag: blocksOrdering
 // removes them, as ordering is their precondition.
 func State(f store.Facts, c Capability) CapabilityState {
+	s := state(f, c)
+	s.Reasons = stateReasons(f, c, s)
+	return s
+}
+
+// stateReasons is why s (capability c at f) is not effective. Outside every
+// authorized area there is no evaluation country and no capability (decision
+// 7): OUTSIDE_MARKETPLACE_AREA alone. Otherwise the country gate, then a
+// restriction, then configuration or activation; for the four after ordering,
+// ordering's own restriction and availability count too (its precondition).
+func stateReasons(f store.Facts, c Capability, s CapabilityState) []ReasonCode {
+	if f.Area == nil {
+		return decide(OutsideMarketplaceArea).Reasons
+	}
+	if c == Registration {
+		var r []ReasonCode
+		if !countryOpen(f.Country, true) {
+			r = append(r, CountryNotOpen)
+		}
+		if s.Restricted {
+			r = append(r, LocationRestricted)
+		}
+		if !s.Configured {
+			r = append(r, RegistrationClosed)
+		}
+		return decide(r...).Reasons
+	}
+	var r []ReasonCode
+	if !countryOpen(f.Country, false) {
+		r = append(r, CountryNotOpen)
+	}
+	restricted, avail := s.Restricted, available(s)
+	if c != Ordering {
+		ord := state(f, Ordering)
+		restricted, avail = restricted || ord.Restricted, avail && available(ord)
+	}
+	if restricted {
+		r = append(r, LocationRestricted)
+	}
+	if !avail {
+		r = append(r, ArrangementNotAvailable)
+	}
+	return decide(r...).Reasons
+}
+
+// state is State without its reasons.
+func state(f store.Facts, c Capability) CapabilityState {
 	if c == Registration {
 		s := CapabilityState{
 			Configured: f.Area != nil && f.Area.OutletRegistrationEnabled,
@@ -135,7 +186,7 @@ func State(f store.Facts, c Capability) CapabilityState {
 	}
 	s.Effective = s.Configured && s.Activated && !s.Restricted && countryOpen(f.Country, false)
 	if c != Ordering && s.Effective {
-		s.Effective = State(f, Ordering).Effective
+		s.Effective = state(f, Ordering).Effective
 	}
 	return s
 }
@@ -258,7 +309,7 @@ func DeliveryPolicy(o, d store.Facts) Delivery {
 // configuration (precedence), which ARRANGEMENT_NOT_AVAILABLE covers.
 func outletSide(o store.Facts, c Capability) []ReasonCode {
 	var r []ReasonCode
-	ord, arr := State(o, Ordering), State(o, c)
+	ord, arr := state(o, Ordering), state(o, c)
 	if !countryOpen(o.Country, false) {
 		r = append(r, CountryNotOpen)
 	}

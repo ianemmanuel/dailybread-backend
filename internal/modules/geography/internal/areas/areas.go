@@ -109,6 +109,9 @@ type Handlers struct {
 	// Outbox delivers the area event right after a write commits; nil
 	// (tests): enqueued only, the worker delivers.
 	Outbox *outbox.Outbox
+	// Outlets reads outlet points from Merchant Management, for the
+	// left-outside event (decision 7); nil: no detection (tests).
+	Outlets OutletLocations
 	// Now is the clock (tests); nil is time.Now.
 	Now func() time.Time
 	// afterOverlapCheck runs between the overlap check and the write (the

@@ -1173,6 +1173,7 @@ CREATE TABLE "Outlet" (
   "deliveryFeeMinor" integer NULL,
   "minimumOrderMinor" integer NULL,
   PRIMARY KEY ("id"),
+  CONSTRAINT "Outlet_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "Outlet_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT "Outlet_zoneId_fkey" FOREIGN KEY ("zoneId") REFERENCES "Zone" ("id") ON UPDATE CASCADE ON DELETE SET NULL
 );
