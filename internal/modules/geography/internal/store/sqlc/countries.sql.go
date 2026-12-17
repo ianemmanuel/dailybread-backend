@@ -130,8 +130,7 @@ func (q *Queries) CountryByRef(ctx context.Context, arg CountryByRefParams) (Cou
 }
 
 const countryCities = `-- name: CountryCities :many
-SELECT "id", "name", "slug", "code", "timezone", "status"::text AS "status", "latitude", "longitude",
-       "osmId", "boundarySource", "boundarySetAt", "boundingBox"
+SELECT "id", "name", "status"::text AS "status", "latitude", "longitude"
 FROM "City"
 WHERE "countryId" = $1
   AND (cardinality($2::text[]) = 0 OR "id" = ANY($2::text[]))
@@ -144,18 +143,11 @@ type CountryCitiesParams struct {
 }
 
 type CountryCitiesRow struct {
-	ID             string
-	Name           string
-	Slug           string
-	Code           pgtype.Text
-	Timezone       string
-	Status         string
-	Latitude       pgtype.Float8
-	Longitude      pgtype.Float8
-	OsmId          pgtype.Text
-	BoundarySource pgtype.Text
-	BoundarySetAt  pgtype.Timestamp
-	BoundingBox    []byte
+	ID        string
+	Name      string
+	Status    string
+	Latitude  pgtype.Float8
+	Longitude pgtype.Float8
 }
 
 // C3's cities: name ASC, narrowed to a CITY scope's city (empty = every city).
@@ -171,16 +163,9 @@ func (q *Queries) CountryCities(ctx context.Context, arg CountryCitiesParams) ([
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
-			&i.Slug,
-			&i.Code,
-			&i.Timezone,
 			&i.Status,
 			&i.Latitude,
 			&i.Longitude,
-			&i.OsmId,
-			&i.BoundarySource,
-			&i.BoundarySetAt,
-			&i.BoundingBox,
 		); err != nil {
 			return nil, err
 		}

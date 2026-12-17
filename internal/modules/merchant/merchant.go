@@ -110,6 +110,19 @@ func (m *Module) OutletLocations(ctx context.Context, countryIDs []string) ([]Ou
 	return m.outlets.Locations(ctx, countryIDs)
 }
 
+// OutletCountsByCity counts the non-deleted outlets of each city (geography
+// slice 11: Geography shows them beside a city and ranks cities by them; the
+// outlets stay Merchant Management's).
+func (m *Module) OutletCountsByCity(ctx context.Context, cityIDs []string) (map[string]int, error) {
+	return m.outlets.OutletCountsByCity(ctx, cityIDs)
+}
+
+// OutletStatusCountsForCity counts a city's non-deleted outlets by admin
+// status (geography slice 11: the city snapshot).
+func (m *Module) OutletStatusCountsForCity(ctx context.Context, cityID string) (map[string]int, error) {
+	return m.outlets.OutletStatusCountsForCity(ctx, cityID)
+}
+
 var (
 	_ iam.ReviewerCaseload = (*Module)(nil)
 	_ iam.TenantResolver   = (*Module)(nil)

@@ -226,30 +226,29 @@ func (h *Handlers) List(w http.ResponseWriter, r *http.Request) error {
 
 // ---- C3 ---------------------------------------------------------------------
 
+// city is a City as a locality (Go ADR-0003 §2.3): the name, the map centre
+// and whether it is offered. Slug, code, timezone and boundary are legacy
+// columns Go no longer serves (geography slice 11; slice 12 drops them).
 type city struct {
-	ID             string      `json:"id"`
-	Name           string      `json:"name"`
-	Slug           string      `json:"slug"`
-	Code           *string     `json:"code"`
-	Timezone       string      `json:"timezone"`
-	Status         string      `json:"status"`
-	Latitude       *float64    `json:"latitude"`
-	Longitude      *float64    `json:"longitude"`
-	OsmID          *string     `json:"osmId"`
-	BoundarySource *string     `json:"boundarySource"`
-	BoundarySetAt  *httpx.Time `json:"boundarySetAt"`
-	BoundingBox    jsJSON      `json:"boundingBox"`
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Status    string   `json:"status"`
+	Latitude  *float64 `json:"latitude"`
+	Longitude *float64 `json:"longitude"`
 }
 
 type checklist struct {
-	MerchantTypeCount          int      `json:"merchantTypeCount"`
-	DocumentTypeCount          int      `json:"documentTypeCount"`
-	OutboundPaymentMethodCount int      `json:"outboundPaymentMethodCount"`
-	InboundPaymentMethodCount  int      `json:"inboundPaymentMethodCount"`
-	CityCount                  int      `json:"cityCount"`
-	FinanciallyReady           bool     `json:"financiallyReady"`
-	FinancialReadinessReasons  []string `json:"financialReadinessReasons"`
-	ReadyToActivate            bool     `json:"readyToActivate"`
+	MerchantTypeCount          int `json:"merchantTypeCount"`
+	DocumentTypeCount          int `json:"documentTypeCount"`
+	OutboundPaymentMethodCount int `json:"outboundPaymentMethodCount"`
+	InboundPaymentMethodCount  int `json:"inboundPaymentMethodCount"`
+	// AuthorizedAreaCount is the country's authorized, non-retired marketplace
+	// areas: the launch checklist's market gate (decision 11; it replaced the
+	// city count, a city being a locality and not a market).
+	AuthorizedAreaCount       int      `json:"authorizedAreaCount"`
+	FinanciallyReady          bool     `json:"financiallyReady"`
+	FinancialReadinessReasons []string `json:"financialReadinessReasons"`
+	ReadyToActivate           bool     `json:"readyToActivate"`
 }
 
 // countryDetail is every Country column in schema order (Prisma's findUnique
@@ -311,9 +310,7 @@ func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 	}
 	for _, ci := range cityRows {
 		out.Cities = append(out.Cities, city{
-			ID: ci.ID, Name: ci.Name, Slug: ci.Slug, Code: textPtr(ci.Code), Timezone: ci.Timezone, Status: ci.Status,
-			Latitude: floatPtr(ci.Latitude), Longitude: floatPtr(ci.Longitude), OsmID: textPtr(ci.OsmId),
-			BoundarySource: textPtr(ci.BoundarySource), BoundarySetAt: timePtr(ci.BoundarySetAt), BoundingBox: jsJSON(ci.BoundingBox),
+			ID: ci.ID, Name: ci.Name, Status: ci.Status, Latitude: floatPtr(ci.Latitude), Longitude: floatPtr(ci.Longitude),
 		})
 	}
 	if countriesWide(scope) {
@@ -339,7 +336,7 @@ func (h *Handlers) checklist(ctx context.Context, countryID string) (*checklist,
 	if err != nil {
 		return nil, err
 	}
-	cities, err := h.Store.CityCounts(ctx, ids)
+	areas, err := h.Store.AuthorizedAreaCounts(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -352,12 +349,12 @@ func (h *Handlers) checklist(ctx context.Context, countryID string) (*checklist,
 		DocumentTypeCount:          docs[countryID].Active,
 		OutboundPaymentMethodCount: methods.Outbound,
 		InboundPaymentMethodCount:  methods.Inbound,
-		CityCount:                  cities[countryID].Active,
+		AuthorizedAreaCount:        areas[countryID],
 		FinanciallyReady:           readiness.FinanciallyReady,
 		FinancialReadinessReasons:  readiness.Reasons,
 	}
 	c.ReadyToActivate = c.MerchantTypeCount > 0 && c.DocumentTypeCount > 0 && c.OutboundPaymentMethodCount > 0 &&
-		c.CityCount > 0 && c.FinanciallyReady
+		c.AuthorizedAreaCount > 0 && c.FinanciallyReady
 	return c, nil
 }
 

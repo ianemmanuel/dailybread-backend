@@ -105,6 +105,24 @@ func (c *Countries) CityCounts(ctx context.Context, countryIDs []string) (map[st
 	return out, nil
 }
 
+// AuthorizedAreaCounts counts each country's authorized, non-retired
+// marketplace areas (the launch checklist, decision 11); a country with none
+// is absent.
+func (c *Countries) AuthorizedAreaCounts(ctx context.Context, countryIDs []string) (map[string]int, error) {
+	out := map[string]int{}
+	if len(countryIDs) == 0 {
+		return out, nil
+	}
+	rows, err := c.q.AuthorizedAreaCounts(ctx, countryIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out[r.CountryId] = int(r.Total)
+	}
+	return out, nil
+}
+
 // ByRef is one country by id (byID) or slug, inside the scope;
 // database.ErrNotFound for unknown and out of scope alike.
 func (c *Countries) ByRef(ctx context.Context, ref string, byID bool, s Scope) (CountryDetailRow, error) {

@@ -70,8 +70,7 @@ LIMIT 1;
 
 -- name: CountryCities :many
 -- C3's cities: name ASC, narrowed to a CITY scope's city (empty = every city).
-SELECT "id", "name", "slug", "code", "timezone", "status"::text AS "status", "latitude", "longitude",
-       "osmId", "boundarySource", "boundarySetAt", "boundingBox"
+SELECT "id", "name", "status"::text AS "status", "latitude", "longitude"
 FROM "City"
 WHERE "countryId" = @country_id
   AND (cardinality(@only_city_ids::text[]) = 0 OR "id" = ANY(@only_city_ids::text[]))
