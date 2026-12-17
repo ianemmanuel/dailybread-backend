@@ -73,7 +73,7 @@ The old `City`/`Zone` system stays authoritative for a consumer until that consu
 **Model:** Opus. **CUSTOM PROMPT** (parity harness, cutover). Depends on 3.
 - **Goal:** Go is the only writer of `Country`: C4–C10 (activate, deactivate, four readiness routes, inspection policy), all in one cutover.
 - **Scope:** the seven writes; optimistic lock; audit in the same transaction (G-26); `geography.country.changed`; decide and document how seeds that write `Country` are treated.
-- **Out of scope:** changing the launch gates (the checklist still counts cities until slice 11).
+- **Out of scope:** changing the launch gates (the checklist counted cities until slice 11, which counts authorized areas).
 - **Files:** `internal/modules/geography/`, `cmd/dualrun/scenarios.go`, `Caddyfile`; `admin.country.*`, ERP country actions, `packages/database/src/seed/geography/countries.seed.ts`, `seed/finance/backfill-country-currency.seed.ts`.
 - **Tables:** `Country`, `AuditLog` (append), `OutboxMessage`.
 - **Tests:** every gate refusal and success; stale version → 409; writer guards.
@@ -159,7 +159,7 @@ The old `City`/`Zone` system stays authoritative for a consumer until that consu
 - **Caddy:** the three customer geo paths.
 - **Express deleted:** city resolution in `customer.geo.service.ts` and its routes; Go `internal/geo` and `OperatingCities`.
 - **Stop:** no customer path reads `Zone` or a city boundary. If discovery does not fit, stop after markets and location and report.
-- **Built (2026-12-16, uncommitted):** the three Go routes, the customer discovery, storefront, cart and address book on point and delivery policy in batches of 200, and generic restriction wording, as recorded in ADR-0003 §15. Internal additions: `areaSlug` in placement, `POST /internal/v1/geography/market` and `POST /internal/v1/geography/markets`. After the integration pass the `ConsumerMarket` migration was authorized and done (2026-12-17): keyed by `marketplaceAreaId`, the migration refusing to run over existing rows; the City boundary test is gone from both backends (`OperatingCities`, `FindCityForPoint`, `customer.marketCity.ts`), as are `internal/geo`'s zone rules and `ResolveAtPoint`. Then the `HeroPromotion` migration was authorized and done (2026-12-17): scope CITY → MARKET, `marketplaceAreaId`, the migration refusing CITY-scoped rows, the ERP picker listing markets, CITY-tier admins refused until slice 13 (ADR-0003 §15). Verification: `DailyBread/docs/architecture/PROGRESS.md`.
+- **Built (2026-12-16, merged: Go #54, DailyBread #87):** the three Go routes, the customer discovery, storefront, cart and address book on point and delivery policy in batches of 200, and generic restriction wording, as recorded in ADR-0003 §15. Internal additions: `areaSlug` in placement, `POST /internal/v1/geography/market` and `POST /internal/v1/geography/markets`. After the integration pass the `ConsumerMarket` migration was authorized and done (2026-12-17): keyed by `marketplaceAreaId`, the migration refusing to run over existing rows; the City boundary test is gone from both backends (`OperatingCities`, `FindCityForPoint`, `customer.marketCity.ts`), as are `internal/geo`'s zone rules and `ResolveAtPoint`. Then the `HeroPromotion` migration was authorized and done (2026-12-17): scope CITY → MARKET, `marketplaceAreaId`, the migration refusing CITY-scoped rows, the ERP picker listing markets, CITY-tier admins refused until slice 13 (ADR-0003 §15). Verification: `DailyBread/docs/architecture/PROGRESS.md`.
 
 ## Slice 11 — City as a locality, in Go
 **Model:** Sonnet. **CUSTOM PROMPT** (cutover, cross-module readers). Depends on 10.
@@ -173,6 +173,7 @@ The old `City`/`Zone` system stays authoritative for a consumer until that consu
 - **Caddy:** covered by `/geography/*`; the `cities` shape in `GET /countries/{ref}` changes together with the ERP.
 - **Express deleted:** Y1–Y9, C11, C13, C12.
 - **Stop:** Express writes neither `Country` nor `City`.
+- **Built (2026-12-17, on branch `geography/slice-11-city-locality`, not merged):** the City API, its migration, the reduced C3 and the authorized-area checklist, the module-owned Merchant and Compliance counts, Express Y1–Y9 and C11–C13 removed, outlet clocks on the MarketplaceArea timezone through point policy, and the ERP City screens and pickers on Go, as recorded in ADR-0003 §16. Verification and what was not verified: `DailyBread/docs/architecture/PROGRESS.md`.
 
 ## Slice 12 — Remove the old model
 **Model:** Sonnet. **CUSTOM PROMPT** (destructive, cross-module). Depends on 11.
