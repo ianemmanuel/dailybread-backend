@@ -91,13 +91,16 @@ func newFx(t *testing.T) *fx {
 		}
 	}
 	must(tx.QueryRow(ctx, `INSERT INTO "AdminUser" ("email", "firstName", "lastName") VALUES ('cities@geo.test', 'Cy', 'Ty') RETURNING "id"`).Scan(&f.actor))
+	// Codes QM-QZ are ISO 3166 user-assigned: never a real country, so they cannot
+	// collide with seeded data. Other test packages use QX, QY and QZ; the unique
+	// index would make parallel packages wait on each other, so these stay distinct.
 	country := func(name, code, slug, status string, dst *string) {
 		must(tx.QueryRow(ctx, `INSERT INTO "Country" ("name", "code", "currency", "phoneCode", "slug", "status", "updatedAt")
 			VALUES ($1, $2, 'KES', '+999', $3, $4::"GeoStatus", '2026-01-01T00:00:00Z') RETURNING "id"`, name, code, slug, status).Scan(dst))
 	}
-	country("Cities A", "QA", "cities-a", "ACTIVE", &f.countryA)
-	country("Cities B", "QB", "cities-b", "ACTIVE", &f.countryB)
-	country("Cities Off", "QC", "cities-off", "INACTIVE", &f.countryOff)
+	country("Cities A", "QM", "cities-a", "ACTIVE", &f.countryA)
+	country("Cities B", "QN", "cities-b", "ACTIVE", &f.countryB)
+	country("Cities Off", "QP", "cities-off", "INACTIVE", &f.countryOff)
 	// A city as Express made it: with the legacy slug, code and timezone, which
 	// Go must leave alone. Its updatedAt is fixed so a stale write is testable.
 	city := func(country, name, slug string, dst *string, at *time.Time) {
