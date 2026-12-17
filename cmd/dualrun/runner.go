@@ -187,12 +187,12 @@ func (r *runner) fixtures() error {
 		"Dualrun "+m, "Y"+strings.ToUpper(m), "KES", "KES", "+998", "dualrun-"+m, "ACTIVE", true); err != nil {
 		return err
 	}
-	if r.cityA, err = r.ins("City", []string{"countryId", "name", "timezone", "slug", "status"},
-		r.country, "Dualton", "Africa/Nairobi", "dualton-"+m, "ACTIVE"); err != nil {
+	if r.cityA, err = r.ins("City", []string{"countryId", "name", "status"},
+		r.country, "Dualton", "ACTIVE"); err != nil {
 		return err
 	}
-	if r.cityOff, err = r.ins("City", []string{"countryId", "name", "timezone", "slug", "status"},
-		r.country, "Shutton", "Africa/Nairobi", "shutton-"+m, "INACTIVE"); err != nil {
+	if r.cityOff, err = r.ins("City", []string{"countryId", "name", "status"},
+		r.country, "Shutton", "INACTIVE"); err != nil {
 		return err
 	}
 	if err := r.dev.pool.QueryRow(r.ctx, `SELECT "id" FROM "Country" WHERE "code" = 'KE'`).Scan(&r.kenya); err != nil {

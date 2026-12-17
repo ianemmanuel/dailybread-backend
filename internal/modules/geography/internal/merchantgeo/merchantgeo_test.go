@@ -88,7 +88,7 @@ func newFix(t *testing.T) *fix {
 			VALUES ($1, $2, $3, 'KES', '+999', $4, 'ACTIVE', true, true)`, c[0], "Geo Merchant "+c[1], c[1], "geo-merchant-"+c[1])
 	}
 	city := func(id, name, country, status string) {
-		exec(`INSERT INTO "City" ("id", "name", "slug", "countryId", "timezone", "status") VALUES ($1, $2, $1, $3, 'Indian/Kerguelen', $4::"GeoStatus")`,
+		exec(`INSERT INTO "City" ("id", "name", "countryId", "status") VALUES ($1, $2, $3, $4::"GeoStatus")`,
 			id, name, country, status)
 	}
 	city("s9-city-x2", "Zeta X", f.x, "ACTIVE")
@@ -146,6 +146,15 @@ func TestCities(t *testing.T) {
 	}
 	if r.Status != 200 || !slices.Equal(names, []string{"Alpha X", "Zeta X"}) {
 		t.Errorf("cities: %d %v", r.Status, names)
+	}
+	// Each item is exactly {id, name}: the legacy City code went with its
+	// column in slice 12.
+	var raw []map[string]any
+	_ = json.Unmarshal(r.Data, &raw)
+	for _, c := range raw {
+		if len(c) != 2 || c["id"] == nil || c["name"] == nil {
+			t.Errorf("city item %v: want exactly id and name", c)
+		}
 	}
 	if r := f.get(f.h.Cities, "m-unknown", ""); r.Status != 404 || r.Code != "NOT_FOUND" {
 		t.Errorf("no account: %d %s", r.Status, r.Code)

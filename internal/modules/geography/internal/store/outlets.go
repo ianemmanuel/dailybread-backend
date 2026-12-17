@@ -22,10 +22,7 @@ func located(ps []Located) (ids []string, lats, lngs []float64) {
 }
 
 // MerchantCity is an ACTIVE city a merchant may give as an outlet's locality.
-type MerchantCity struct {
-	ID, Name string
-	Code     *string
-}
+type MerchantCity struct{ ID, Name string }
 
 // CoverageArea is an authorized, non-retired area as a merchant sees it.
 type CoverageArea struct {
@@ -50,10 +47,6 @@ func (m *MerchantGeo) Cities(ctx context.Context, countryID string) ([]MerchantC
 	out := make([]MerchantCity, len(rows))
 	for i, r := range rows {
 		out[i] = MerchantCity{ID: r.ID, Name: r.Name}
-		if r.Code.Valid {
-			c := r.Code.String
-			out[i].Code = &c
-		}
 	}
 	return out, nil
 }

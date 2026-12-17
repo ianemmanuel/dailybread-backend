@@ -49,6 +49,29 @@ func TestCatalogIsWellFormed(t *testing.T) {
 	}
 }
 
+// TestRetiredKeys: geography slice 12 retired settings:zones:set_level with
+// Express's legacy zone routes (Go ADR-0003 §7). It is in no definition and no
+// pool, so a sync deactivates it and deletes its pool rows (with
+// ConfirmRemovals), and EffectivePermissions ignores any grant left on it. The
+// keys the new model and the future alert consumer use stay.
+func TestRetiredKeys(t *testing.T) {
+	for _, p := range Permissions {
+		if p.Key == "settings:zones:set_level" {
+			t.Errorf("settings:zones:set_level is still defined")
+		}
+	}
+	for role, keys := range Pools() {
+		if slices.Contains(keys, "settings:zones:set_level") {
+			t.Errorf("pool %s still holds settings:zones:set_level", role)
+		}
+	}
+	for _, kept := range []string{"settings:zones:read", "settings:zones:write", "settings:zones:set_capabilities", "settings:zones:receive_alert"} {
+		if !slices.ContainsFunc(Permissions, func(p Permission) bool { return p.Key == kept }) {
+			t.Errorf("%s must stay in the catalog", kept)
+		}
+	}
+}
+
 func testTx(t *testing.T) pgx.Tx {
 	t.Helper()
 	url := os.Getenv("DATABASE_URL")

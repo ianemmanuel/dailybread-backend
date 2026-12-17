@@ -173,7 +173,7 @@ The old `City`/`Zone` system stays authoritative for a consumer until that consu
 - **Caddy:** covered by `/geography/*`; the `cities` shape in `GET /countries/{ref}` changes together with the ERP.
 - **Express deleted:** Y1–Y9, C11, C13, C12.
 - **Stop:** Express writes neither `Country` nor `City`.
-- **Built (2026-12-17, on branch `geography/slice-11-city-locality`, not merged):** the City API, its migration, the reduced C3 and the authorized-area checklist, the module-owned Merchant and Compliance counts, Express Y1–Y9 and C11–C13 removed, outlet clocks on the MarketplaceArea timezone through point policy, and the ERP City screens and pickers on Go, as recorded in ADR-0003 §16. Verification and what was not verified: `DailyBread/docs/architecture/PROGRESS.md`.
+- **Built (2026-12-17, merged: Go #55 as `a26f3b7`, DailyBread #88 as `f910c75`; migration `20261217120000` applied to the dev database):** the City API, its migration, the reduced C3 and the authorized-area checklist, the module-owned Merchant and Compliance counts, Express Y1–Y9 and C11–C13 removed, outlet clocks on the MarketplaceArea timezone through point policy, and the ERP City screens and pickers on Go, as recorded in ADR-0003 §16. Verification and what was not verified: `DailyBread/docs/architecture/PROGRESS.md`.
 
 ## Slice 12 — Remove the old model
 **Model:** Sonnet. **CUSTOM PROMPT** (destructive, cross-module). Depends on 11.
@@ -185,6 +185,7 @@ The old `City`/`Zone` system stays authoritative for a consumer until that consu
 - **Tests:** whole suites.
 - **Proof:** `grep` for removed names is empty outside migrations and docs; both CIs; `db:check`.
 - **Stop:** old model gone.
+- **Built (2026-12-17, on branch `geography/slice-12-legacy-model-removal` in both repositories, paired PRs, not merged; the migration is not applied to the dev database):** as planned, with decisions D0–D3 recorded in ADR-0003 §17. Migration `20261217191021_legacy_geography_model_removal` drops `Zone`, `MarketSignal`, `Outlet.zoneId`, twelve legacy `City` columns and the four enums, behind guards that refuse it over any legacy data. City deactivation details are derived from the `city.deactivated` audit row (D1); the listing detail loses `areaName` (D2); the zone notification types stay dormant (D3); `settings:zones:set_level` is retired. Express's 13 legacy routes, `@repo/geo` and the ERP zone and signal panels and proxies are deleted. Applying the migration to dev (after a `pg_dump`) and `admincatalog sync -apply -confirm-removals` on dev each wait for approval. Verification: `DailyBread/docs/architecture/PROGRESS.md`.
 
 ## Slice 13 — Admin MARKET scope
 **Model:** Opus. **CUSTOM PROMPT** (cross-module: IAM; cutover). Depends on 12.

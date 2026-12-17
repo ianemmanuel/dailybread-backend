@@ -79,7 +79,7 @@ func newFixture(t *testing.T) *fixture {
 			t.Fatal(err)
 		}
 	}
-	if err := tx.QueryRow(ctx, `INSERT INTO "City" ("name", "slug", "countryId", "timezone", "status") VALUES ('Geo Area City', 'geo-area-city', $1, 'Africa/Nairobi', 'ACTIVE') RETURNING "id"`, f.countryA).Scan(&f.cityA); err != nil {
+	if err := tx.QueryRow(ctx, `INSERT INTO "City" ("name", "countryId", "status") VALUES ('Geo Area City', $1, 'ACTIVE') RETURNING "id"`, f.countryA).Scan(&f.cityA); err != nil {
 		t.Fatal(err)
 	}
 	f.h = &Handlers{Store: store.NewAreas(tx), Now: func() time.Time { f.clock = f.clock.Add(time.Second); return f.clock }}

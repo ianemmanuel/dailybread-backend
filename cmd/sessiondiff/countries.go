@@ -180,16 +180,14 @@ func (r *runner) countryFixtures() error {
 			return e
 		}
 	}
-	// Its cities: one ACTIVE with every optional column set (numbers in the
-	// bounding box written as Postgres keeps them, 1.50 and 1e1), one INACTIVE.
-	if _, err := r.ins("City", []string{"countryId", "name", "code", "timezone", "slug", "status", "latitude", "longitude",
-		"osmId", "boundarySource", "boundarySetAt", "boundingBox"},
-		f1.id, "Readyville", "READYVILLE_"+M, "Africa/Nairobi", "readyville-"+m, "ACTIVE", -1.25, 36.8125,
-		"1234567", "OSM", time.Date(2026, 11, 30, 8, 0, 0, 120_000_000, time.UTC), `{"north":-1.20,"south":-1.5,"east":36.90,"west":1e1}`); err != nil {
+	// Its cities (localities, slice 12): one ACTIVE with its map centre set,
+	// one INACTIVE.
+	if _, err := r.ins("City", []string{"countryId", "name", "status", "latitude", "longitude"},
+		f1.id, "Readyville", "ACTIVE", -1.25, 36.8125); err != nil {
 		return err
 	}
-	if _, err := r.ins("City", []string{"countryId", "name", "timezone", "slug", "status"},
-		f1.id, "Asleep", "Africa/Nairobi", "asleep-"+m, "INACTIVE"); err != nil {
+	if _, err := r.ins("City", []string{"countryId", "name", "status"},
+		f1.id, "Asleep", "INACTIVE"); err != nil {
 		return err
 	}
 

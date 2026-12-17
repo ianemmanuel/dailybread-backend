@@ -96,7 +96,7 @@ func (c *Cities) List(ctx context.Context, s Scope, f CityFilter) ([]City, int, 
 		out[i] = City{ID: r.ID, CountryID: r.CountryId, CountryName: r.CountryName, CountryCode: r.CountryCode,
 			CountrySlug: r.CountrySlug, Name: r.Name, Status: r.Status, Latitude: float(r.Latitude), Longitude: float(r.Longitude),
 			CreatedByAdminID: r.CreatedByAdminId.String, DeactivatedAt: timePtr(r.DeactivatedAt),
-			DeactivatedByAdminID: r.DeactivatedByAdminId.String, DeactivationReason: r.DeactivationReason.String,
+			DeactivatedByAdminID: r.DeactivatedByAdminId.String, DeactivationReason: r.DeactivationReason,
 			DeactivatedByName: r.DeactivatedByName, CreatedAt: r.CreatedAt.Time.UTC(), UpdatedAt: r.UpdatedAt}
 	}
 	return out, int(total), nil
@@ -126,7 +126,7 @@ func (c *Cities) Get(ctx context.Context, id string) (City, error) {
 	return City{ID: r.ID, CountryID: r.CountryId, CountryName: r.CountryName, CountryCode: r.CountryCode,
 		CountrySlug: r.CountrySlug, Name: r.Name, Status: r.Status, Latitude: float(r.Latitude), Longitude: float(r.Longitude),
 		CreatedByAdminID: r.CreatedByAdminId.String, DeactivatedAt: timePtr(r.DeactivatedAt),
-		DeactivatedByAdminID: r.DeactivatedByAdminId.String, DeactivationReason: r.DeactivationReason.String,
+		DeactivatedByAdminID: r.DeactivatedByAdminId.String, DeactivationReason: r.DeactivationReason,
 		DeactivatedByName: r.DeactivatedByName, CreatedAt: r.CreatedAt.Time.UTC(), UpdatedAt: r.UpdatedAt}, nil
 }
 
@@ -214,15 +214,16 @@ func (t *CityTx) Update(ctx context.Context, id string, expected Version, now ti
 		Name: text(name), Latitude: float8(lat), Longitude: float8(lng)}))
 }
 
-// Activate sets status ACTIVE and clears the deactivation columns.
+// Activate sets status ACTIVE. The deactivation facts live in the AuditLog
+// (slice 12, D1): a reactivated city's are kept there as history.
 func (t *CityTx) Activate(ctx context.Context, id string, expected Version, now time.Time) error {
 	return stale(t.q.ActivateCity(ctx, sqlc.ActivateCityParams{ID: id, Expected: expected, Now: ts(now)}))
 }
 
-// Deactivate sets status INACTIVE and the temporary deactivation columns.
-func (t *CityTx) Deactivate(ctx context.Context, id string, expected Version, now time.Time, actorID, reason string) error {
-	return stale(t.q.DeactivateCity(ctx, sqlc.DeactivateCityParams{ID: id, Expected: expected, Now: ts(now),
-		ActorID: pgtype.Text{String: actorID, Valid: true}, Reason: pgtype.Text{String: reason, Valid: true}}))
+// Deactivate sets status INACTIVE. Who, when and why are the caller's
+// "city.deactivated" AuditLog row in the same transaction (slice 12, D1).
+func (t *CityTx) Deactivate(ctx context.Context, id string, expected Version, now time.Time) error {
+	return stale(t.q.DeactivateCity(ctx, sqlc.DeactivateCityParams{ID: id, Expected: expected, Now: ts(now)}))
 }
 
 // Audit is the write's AuditLog row (entityType City).

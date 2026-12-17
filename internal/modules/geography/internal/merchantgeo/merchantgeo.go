@@ -69,10 +69,11 @@ func (h *Handlers) country(r *http.Request) (string, error) {
 	return id, err
 }
 
+// cityJSON is one ACTIVE city of the merchant's country (the outlet address
+// locality): id and name. The legacy city code was dropped in slice 12.
 type cityJSON struct {
-	ID   string  `json:"id"`
-	Name string  `json:"name"`
-	Code *string `json:"code"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // Cities serves GET …/geography/cities.
@@ -87,7 +88,7 @@ func (h *Handlers) Cities(w http.ResponseWriter, r *http.Request) error {
 	}
 	out := make([]cityJSON, len(cs))
 	for i, c := range cs {
-		out[i] = cityJSON{ID: c.ID, Name: c.Name, Code: c.Code}
+		out[i] = cityJSON{ID: c.ID, Name: c.Name}
 	}
 	return httpx.Success(w, http.StatusOK, "Cities fetched", out)
 }

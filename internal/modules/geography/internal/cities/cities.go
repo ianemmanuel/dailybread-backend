@@ -192,9 +192,10 @@ type Actions struct {
 	Deactivate bool `json:"deactivate"`
 }
 
-// City is the API shape: a locality. The deactivation fields are temporary
-// compatibility fields for the ERP's deactivated-cities list; slice 12 drops
-// the columns (the reason is also in the AuditLog).
+// City is the API shape: a locality. The deactivation fields describe an
+// INACTIVE city's latest "city.deactivated" AuditLog row (slice 12, D1: the
+// columns are gone); they are null for an ACTIVE city and when the audit does
+// not explain the current state. Never invented.
 type City struct {
 	ID                   string      `json:"id"`
 	CountryID            string      `json:"countryId"`
@@ -708,7 +709,7 @@ func (h *Handlers) Deactivate(w http.ResponseWriter, r *http.Request) error {
 	}
 	now := h.now()
 	err = h.commit(ctx, func(tx *store.CityTx) error {
-		if err := tx.Deactivate(ctx, c.ID, exp, now, v.id, reason); err != nil {
+		if err := tx.Deactivate(ctx, c.ID, exp, now); err != nil {
 			return err
 		}
 		return tx.Audit(ctx, v.id, "city.deactivated", c.ID,
