@@ -56,6 +56,13 @@ WHERE c."id" = @id;
 -- The country a city is created in.
 SELECT "id", "name", "code", "slug" FROM "Country" WHERE "id" = @id;
 
+-- name: CityCountryStatusShared :one
+-- The status of the country a city is created in, read in the creating
+-- transaction with a share lock: a concurrent deactivation of the country
+-- (an UPDATE of this row) waits until the city insert commits, so a city is
+-- never added to a country that was deactivated in between.
+SELECT "status"::text AS "status" FROM "Country" WHERE "id" = @id FOR SHARE;
+
 -- name: CityNameLock :exec
 -- Serialises writers of one country's city names, so the case-insensitive
 -- duplicate check below cannot be passed by two writers at once.

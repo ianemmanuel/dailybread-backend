@@ -72,7 +72,7 @@ type fx struct {
 	h                                  *Handlers
 	stubs                              *stubs
 	actor                              string
-	countryA, countryB                 string
+	countryA, countryB, countryOff     string // A and B are ACTIVE; Off is INACTIVE
 	alpha, beta, gamma                 string // alpha, beta in A; gamma in B
 	alphaUpdatedAt, betaUpdatedAt      time.Time
 	legacySlug, legacyTimezone, legacy string
@@ -91,12 +91,13 @@ func newFx(t *testing.T) *fx {
 		}
 	}
 	must(tx.QueryRow(ctx, `INSERT INTO "AdminUser" ("email", "firstName", "lastName") VALUES ('cities@geo.test', 'Cy', 'Ty') RETURNING "id"`).Scan(&f.actor))
-	country := func(name, code, slug string, dst *string) {
+	country := func(name, code, slug, status string, dst *string) {
 		must(tx.QueryRow(ctx, `INSERT INTO "Country" ("name", "code", "currency", "phoneCode", "slug", "status", "updatedAt")
-			VALUES ($1, $2, 'KES', '+999', $3, 'INACTIVE', '2026-01-01T00:00:00Z') RETURNING "id"`, name, code, slug).Scan(dst))
+			VALUES ($1, $2, 'KES', '+999', $3, $4::"GeoStatus", '2026-01-01T00:00:00Z') RETURNING "id"`, name, code, slug, status).Scan(dst))
 	}
-	country("Cities A", "QA", "cities-a", &f.countryA)
-	country("Cities B", "QB", "cities-b", &f.countryB)
+	country("Cities A", "QA", "cities-a", "ACTIVE", &f.countryA)
+	country("Cities B", "QB", "cities-b", "ACTIVE", &f.countryB)
+	country("Cities Off", "QC", "cities-off", "INACTIVE", &f.countryOff)
 	// A city as Express made it: with the legacy slug, code and timezone, which
 	// Go must leave alone. Its updatedAt is fixed so a stale write is testable.
 	city := func(country, name, slug string, dst *string, at *time.Time) {
@@ -394,6 +395,51 @@ func TestCreate(t *testing.T) {
 		f.want(f.call(global, "create", "", "", body), 400, "VALIDATION_ERROR")
 	}
 	f.want(f.call(global, "create", "", "", `{"countryId":"no-such-country","name":"Ghost"}`), 404, "NOT_FOUND")
+}
+
+// A city is never added to a country that is not ACTIVE (Express refused it with
+// 400 COUNTRY_INACTIVE; the check moved with the write). Authorization and
+// validation answer first, and a refused create leaves no row and no audit.
+func TestCreateRefusesAnInactiveCountry(t *testing.T) {
+	f := newFx(t)
+	ctx := context.Background()
+	global := iam.GlobalScope
+	body := `{"countryId":"` + f.countryOff + `","name":"Nowhere"}`
+	count := func() (cities, audits int) {
+		must := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		must(f.tx.QueryRow(ctx, `SELECT count(*) FROM "City" WHERE "countryId" = $1`, f.countryOff).Scan(&cities))
+		must(f.tx.QueryRow(ctx, `SELECT count(*) FROM "AuditLog" WHERE "action" = 'city.created' AND "changes"->'after'->>'countryId' = $1`, f.countryOff).Scan(&audits))
+		return
+	}
+
+	// GLOBAL and COUNTRY admins are refused the same way.
+	f.want(f.call(global, "create", "", "", body), 400, "COUNTRY_INACTIVE")
+	f.want(f.call(iam.CountryScope(f.countryOff), "create", "", "", body), 400, "COUNTRY_INACTIVE")
+	if c, a := count(); c != 0 || a != 0 {
+		t.Fatalf("a refused create left %d cities and %d audit rows", c, a)
+	}
+
+	// What still answers first: scope (a CITY tier is forbidden, a foreign
+	// country is the same 404 as an unknown one) and validation.
+	f.want(f.call(iam.CityScope(f.alpha, f.countryA), "create", "", "", body), 403, "SCOPE_FORBIDDEN")
+	f.want(f.call(iam.CountryScope(f.countryA), "create", "", "", body), 404, "NOT_FOUND")
+	f.want(f.call(global, "create", "", "", `{"countryId":"`+f.countryOff+`","name":""}`), 400, "VALIDATION_ERROR")
+	f.want(f.call(global, "create", "", "", `{"countryId":"no-such-country","name":"Ghost"}`), 404, "NOT_FOUND")
+
+	// The same request succeeds once the country is ACTIVE (and an ACTIVE country
+	// already accepts it: TestCreate).
+	if _, err := f.tx.Exec(ctx, `UPDATE "Country" SET "status" = 'ACTIVE', "updatedAt" = now() WHERE "id" = $1`, f.countryOff); err != nil {
+		t.Fatal(err)
+	}
+	f.want(f.call(global, "create", "", "", body), 201, "")
+	if c, a := count(); c != 1 || a != 1 {
+		t.Fatalf("after activation: %d cities, %d audit rows", c, a)
+	}
 }
 
 func TestDuplicateNamesAreRefusedIgnoringCase(t *testing.T) {

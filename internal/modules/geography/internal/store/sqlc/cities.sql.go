@@ -181,6 +181,21 @@ func (q *Queries) CityCountry(ctx context.Context, id string) (CityCountryRow, e
 	return i, err
 }
 
+const cityCountryStatusShared = `-- name: CityCountryStatusShared :one
+SELECT "status"::text AS "status" FROM "Country" WHERE "id" = $1 FOR SHARE
+`
+
+// The status of the country a city is created in, read in the creating
+// transaction with a share lock: a concurrent deactivation of the country
+// (an UPDATE of this row) waits until the city insert commits, so a city is
+// never added to a country that was deactivated in between.
+func (q *Queries) CityCountryStatusShared(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, cityCountryStatusShared, id)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
 const cityList = `-- name: CityList :many
 
 SELECT c."id", c."countryId", co."name" AS "countryName", co."code" AS "countryCode", co."slug" AS "countrySlug",

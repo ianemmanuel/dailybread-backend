@@ -83,6 +83,7 @@ var (
 		"This city was changed by someone else just now. Reload and try again")
 	errDuplicate = httpx.NewError(http.StatusConflict, "DUPLICATE_CITY",
 		"A city with this name already exists in this country")
+	errCountryInactive = httpx.NewError(http.StatusBadRequest, "COUNTRY_INACTIVE", "Cannot add a city to an inactive country")
 	errAlreadyActive   = httpx.NewError(http.StatusBadRequest, "ALREADY_ACTIVE", "City is already active")
 	errAlreadyInactive = httpx.NewError(http.StatusBadRequest, "ALREADY_INACTIVE", "City is already inactive")
 )
@@ -513,6 +514,8 @@ func (h *Handlers) commit(ctx context.Context, fn func(tx *store.CityTx) error) 
 		return errStale
 	case errors.Is(err, store.ErrNameTaken):
 		return errDuplicate
+	case errors.Is(err, store.ErrCountryInactive):
+		return errCountryInactive
 	}
 	return err
 }
@@ -563,6 +566,11 @@ func (h *Handlers) Create(w http.ResponseWriter, r *http.Request) error {
 	now := h.now()
 	var id string
 	err = h.commit(ctx, func(tx *store.CityTx) error {
+		// Inside the transaction and under a share lock on the country row, so
+		// the country cannot be deactivated between this check and the insert.
+		if err := tx.RequireActiveCountry(ctx, country.ID); err != nil {
+			return err
+		}
 		if err := tx.CheckName(ctx, country.ID, name, ""); err != nil {
 			return err
 		}

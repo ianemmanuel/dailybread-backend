@@ -148,6 +148,9 @@ type CityTx struct {
 	q *sqlc.Queries
 }
 
+// ErrCountryInactive: the country a city is created in is not ACTIVE.
+var ErrCountryInactive = errors.New("the country is not active")
+
 // ErrNameTaken: another city of the country has the name, ignoring case.
 var ErrNameTaken = errors.New("another city of this country has this name")
 
@@ -158,6 +161,22 @@ func (c *Cities) Write(ctx context.Context, fn func(tx *CityTx) error) error {
 		return errors.New("geography: the city store was built without a transaction-capable DB")
 	}
 	return database.WithTx(ctx, c.tx, func(tx pgx.Tx) error { return fn(&CityTx{q: sqlc.New(tx)}) })
+}
+
+// RequireActiveCountry share-locks the country row and refuses (ErrCountryInactive)
+// unless it is ACTIVE, so the check holds until this transaction commits.
+func (t *CityTx) RequireActiveCountry(ctx context.Context, countryID string) error {
+	status, err := t.q.CityCountryStatusShared(ctx, countryID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return database.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if status != "ACTIVE" {
+		return ErrCountryInactive
+	}
+	return nil
 }
 
 // CheckName takes the country's name lock and refuses a name another city
