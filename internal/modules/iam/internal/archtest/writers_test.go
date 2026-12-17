@@ -13,14 +13,14 @@ import (
 // Go allowed to write it (relative to the repository's internal/;
 // docs/table-ownership.md, "Go only"): the admin identity tables and the
 // permission catalog since the 8F-2 cutover, Country since geography slice 4,
-// MarketplaceArea and GeographyRevision since slice 5, OperationalZone since slice 6, GeographicRestriction since slice 7.
+// MarketplaceArea and GeographyRevision since slice 5, OperationalZone since slice 6, GeographicRestriction since slice 7, City since slice 11.
 var soleWriters = []struct {
 	tables []string
 	root   string
 }{
 	{[]string{"AdminUser", "AdminUserScope", "AdminUserPermission", "AdminPermissionSetup",
 		"AdminPermission", "AdminRole", "AdminRolePermission"}, "modules/iam/internal/realms/admin/"},
-	{[]string{"Country", "MarketplaceArea", "GeographyRevision", "OperationalZone", "GeographicRestriction"}, "modules/geography/internal/store/"},
+	{[]string{"Country", "City", "MarketplaceArea", "GeographyRevision", "OperationalZone", "GeographicRestriction"}, "modules/geography/internal/store/"},
 }
 
 // writeRe matches a SQL write to one of tables, quoted as in Go source
@@ -155,5 +155,33 @@ func TestGeographicRestrictionsAreNeverDeleted(t *testing.T) {
 	}
 	if inserts == 0 {
 		t.Error("found no INSERT INTO GeographicRestriction: the test would pass vacuously")
+	}
+}
+
+// TestCitiesAreNeverDeleted: a City is referenced by outlets, document types,
+// admin scopes and the legacy zone tables (several ON DELETE CASCADE), so Go
+// offers no delete (geography slice 11, decision D5). No DELETE of the table
+// exists anywhere in Go.
+func TestCitiesAreNeverDeleted(t *testing.T) {
+	root := filepath.Dir(filepath.Dir(filepath.Dir(internalDir(t))))
+	re := regexp.MustCompile(`(?i)DELETE\s+FROM\s+\\?"City\\?"`)
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || (!strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, ".sql")) {
+			return err
+		}
+		if strings.HasSuffix(path, "writers_test.go") {
+			return nil // this file names the pattern
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, m := range re.FindAllString(string(b), -1) {
+			t.Errorf("%s: %s: City rows are never deleted by Go", path, m)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

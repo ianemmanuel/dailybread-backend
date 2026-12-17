@@ -1,7 +1,8 @@
 // Package geography is Country → City → Zone (Go ADR-0003). Since slice 3 it
 // serves the country reads (C1, C3, P7)
-// and, since slice 4, the country writes (C4-C10): Geography is the only writer of Country. Express
-// still writes City and Zone. Since slice 5 it also manages marketplace areas
+// and, since slice 4, the country writes (C4-C10): Geography is the only writer of Country. Since
+// slice 11 it is the only writer of City too, a locality (internal/cities); Express
+// still writes Zone. Since slice 5 it also manages marketplace areas
 // (MarketplaceArea, GeographyRevision; Go only) and, since slice 6, their
 // operational zones (OperationalZone; Go only) and, since slice 7, their
 // geographic restrictions (GeographicRestriction; Go only). Since slice 8 it
@@ -33,6 +34,7 @@ import (
 	"time"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/areas"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/cities"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/countries"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/customergeo"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/geo"
@@ -69,6 +71,14 @@ type (
 	OutletLocations   = areas.OutletLocations
 )
 
+// What slice 11 reads for a city: Merchant Management's outlet counts and
+// Compliance's document type count. Geography shows them beside a city and
+// never reads "Outlet" or "DocumentTypeConfig".
+type (
+	CityOutlets       = cities.Outlets
+	CityDocumentTypes = cities.DocumentTypes
+)
+
 // Deps are the other modules Geography reads through.
 type Deps struct {
 	Merchants     Merchants
@@ -78,6 +88,10 @@ type Deps struct {
 	// A nil OutletLocations turns the left-outside detection off (tests).
 	MerchantCountries MerchantCountries
 	OutletLocations   OutletLocations
+	// CityOutlets (Merchant Management) and CityDocumentTypes (Compliance)
+	// are the counts the city routes show (slice 11).
+	CityOutlets       CityOutlets
+	CityDocumentTypes CityDocumentTypes
 	// Outbox carries geography.country.changed and
 	// geography.marketplace_area.changed (ADR-0003 §9); Geography registers an
 	// acknowledging handler for each. nil: enqueued only (tests).
@@ -159,6 +173,7 @@ func (m *Module) DeliveryPolicy(ctx context.Context, destination EvalPoint, outl
 // Module is Geography as the app sees it.
 type Module struct {
 	countries *countries.Handlers
+	cities    *cities.Handlers
 	areas     *areas.Handlers
 	zones     *areas.ZoneHandlers
 	restrict  *areas.RestrictionHandlers
@@ -188,6 +203,7 @@ func New(db store.DB, d Deps) *Module {
 		merchants: &merchantgeo.Handlers{Store: geo, Eval: eval, Merchants: d.MerchantCountries},
 		customers: &customergeo.Handlers{Store: store.NewMarkets(db), Eval: eval},
 		outside:   &areas.OutsideHandlers{Store: geo, Outlets: d.OutletLocations},
+		cities:    &cities.Handlers{Store: store.NewCities(db), Outlets: d.CityOutlets, DocumentTypes: d.CityDocumentTypes},
 		countries: &countries.Handlers{Store: store.NewCountries(db),
 			Merchants: d.Merchants, DocumentTypes: d.DocumentTypes, Finance: d.Finance, Outbox: d.Outbox},
 		areas: &areas.Handlers{Store: store.NewAreas(db), OSM: osm.New(d.OSMUserAgent), Outbox: d.Outbox,
@@ -225,6 +241,7 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 		r.Admin.Handle(p, write, hf)
 		r.Admin.Handle(p+"/{$}", write, hf)
 	}
+	m.registerCityRoutes(r)
 	m.registerAreaRoutes(r)
 	m.registerZoneRoutes(r)
 	m.registerRestrictionRoutes(r)
@@ -234,6 +251,25 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	// Any signed-in merchant user, as Express's merchantAuthChain (no state gate).
 	r.Merchant.Handle("GET /api/meta/v1/countries", auth.Required, h.Onboarding)
 	r.Merchant.Handle("GET /api/meta/v1/countries/{$}", auth.Required, h.Onboarding)
+}
+
+// registerCityRoutes adds the city routes (slice 11; inside the gateway's
+// /api/admin/v1/geography prefix, so no Caddy change). Reads need
+// settings:geography:read; every write settings:geography:write, and the
+// handlers refuse a CITY admin's write (decision D1).
+func (m *Module) registerCityRoutes(r httpx.Routes) {
+	read := iam.Permission(iam.PermSettingsGeographyRead)
+	write := iam.Permission(iam.PermSettingsGeographyWrite)
+	h := m.cities
+	const p = "/api/admin/v1/geography/cities"
+	r.Admin.Handle("GET "+p, read, h.List)
+	r.Admin.Handle("POST "+p, write, h.Create)
+	r.Admin.Handle("GET "+p+"/leaderboard", read, h.Leaderboard)
+	r.Admin.Handle("GET "+p+"/{id}", read, h.Get)
+	r.Admin.Handle("PATCH "+p+"/{id}", write, h.Update)
+	r.Admin.Handle("GET "+p+"/{id}/snapshot", read, h.Snapshot)
+	r.Admin.Handle("POST "+p+"/{id}/activate", write, h.Activate)
+	r.Admin.Handle("POST "+p+"/{id}/deactivate", write, h.Deactivate)
 }
 
 // registerAreaRoutes adds the marketplace area routes (slice 5; the gateway

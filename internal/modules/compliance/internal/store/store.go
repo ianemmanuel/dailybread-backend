@@ -4,6 +4,8 @@ package store
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/store/sqlc"
 )
 
@@ -33,4 +35,11 @@ func (s *Store) DocumentTypeCounts(ctx context.Context, countryIDs []string) (ma
 		out[r.CountryId] = Counts{Total: int(r.Total), Active: int(r.Active)}
 	}
 	return out, nil
+}
+
+// DocumentTypeCountForCity counts the DocumentTypeConfig rows scoped to one
+// city (geography slice 11: the ERP's city snapshot).
+func (s *Store) DocumentTypeCountForCity(ctx context.Context, cityID string) (int, error) {
+	n, err := s.q.DocumentTypeConfigCountForCity(ctx, pgtype.Text{String: cityID, Valid: true})
+	return int(n), err
 }

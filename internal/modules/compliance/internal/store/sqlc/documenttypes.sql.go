@@ -7,7 +7,21 @@ package sqlc
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const documentTypeConfigCountForCity = `-- name: DocumentTypeConfigCountForCity :one
+SELECT count(*)::int AS "total" FROM "DocumentTypeConfig" WHERE "cityId" = $1
+`
+
+// The DocumentTypeConfig rows scoped to one city (the ERP's city snapshot).
+func (q *Queries) DocumentTypeConfigCountForCity(ctx context.Context, cityID pgtype.Text) (int32, error) {
+	row := q.db.QueryRow(ctx, documentTypeConfigCountForCity, cityID)
+	var total int32
+	err := row.Scan(&total)
+	return total, err
+}
 
 const documentTypeConfigCounts = `-- name: DocumentTypeConfigCounts :many
 SELECT "countryId", count(*)::int AS "total",

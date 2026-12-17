@@ -233,3 +233,46 @@ func TestRestrictionRoutesPermissions(t *testing.T) {
 		}
 	}
 }
+
+// TestCityRoutesPermissions pins the permission of every city route (Go
+// ADR-0003 §7, geography slice 11): reads settings:geography:read; create,
+// update, activate and deactivate settings:geography:write. There is no DELETE
+// route (a city is referenced by outlets, document types and admin scopes),
+// and the test fails if one appears. A CITY admin's refusal is the handler's
+// (D1), tested with the handlers.
+func TestCityRoutesPermissions(t *testing.T) {
+	const p = "/api/admin/v1/geography/cities"
+	read, write := string(iam.PermSettingsGeographyRead), string(iam.PermSettingsGeographyWrite)
+	want := map[string]string{
+		"GET " + p:                       read,
+		"POST " + p:                      write,
+		"GET " + p + "/leaderboard":      read,
+		"GET " + p + "/{id}":             read,
+		"PATCH " + p + "/{id}":           write,
+		"GET " + p + "/{id}/snapshot":    read,
+		"POST " + p + "/{id}/activate":   write,
+		"POST " + p + "/{id}/deactivate": write,
+	}
+	mods := newModules(Deps{})
+	seen := map[string]bool{}
+	for _, r := range buildRouter(health.New(nil), mods.authenticators(), mods.enabled()).Routes() {
+		if !strings.HasPrefix(r.Path, p) {
+			continue
+		}
+		key := r.Method + " " + r.Path
+		seen[key] = true
+		perm, ok := want[key]
+		if !ok {
+			t.Errorf("%s is a city route with no expected permission", key)
+			continue
+		}
+		if r.Audience != auth.Admin || !strings.Contains(r.Policy.String(), perm) || strings.Count(r.Policy.String(), "settings:") != 1 {
+			t.Errorf("%s: policy %q, want exactly %s", key, r.Policy.String(), perm)
+		}
+	}
+	for k := range want {
+		if !seen[k] {
+			t.Errorf("%s is not registered", k)
+		}
+	}
+}

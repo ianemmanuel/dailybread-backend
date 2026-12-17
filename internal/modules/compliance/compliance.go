@@ -36,3 +36,10 @@ func (*Module) RegisterRoutes(httpx.Routes) {}
 func (m *Module) DocumentTypeCounts(ctx context.Context, countryIDs []string) (map[string]DocumentTypeCounts, error) {
 	return m.store.DocumentTypeCounts(ctx, countryIDs)
 }
+
+// DocumentTypeCountForCity counts the document types scoped to one city
+// (geography slice 11: Geography shows it in a city's snapshot; the document
+// types stay Compliance's).
+func (m *Module) DocumentTypeCountForCity(ctx context.Context, cityID string) (int, error) {
+	return m.store.DocumentTypeCountForCity(ctx, cityID)
+}

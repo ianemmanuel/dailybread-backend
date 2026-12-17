@@ -104,9 +104,31 @@ func newFixture(t *testing.T) *fixture {
 	if _, err := tx.Exec(ctx, `INSERT INTO "City" ("name", "slug", "countryId", "timezone", "status") VALUES ('Geo City', 'geo-writes-city', $1, 'Africa/Nairobi', 'ACTIVE')`, f.country); err != nil {
 		t.Fatal(err)
 	}
+	f.addArea("geo-writes-area", true, false)
 	f.h = &Handlers{Store: store.NewCountries(tx), Merchants: f.deps, DocumentTypes: f.deps, Finance: f.deps,
 		Now: func() time.Time { return time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC) }}
 	return f
+}
+
+// addArea inserts a marketplace area of the fixture's country: a draft, an
+// authorized one, or a retired one (the launch checklist counts only the
+// authorized, non-retired kind, decision 11).
+func (f *fixture) addArea(slug string, authorized, retired bool) {
+	f.t.Helper()
+	var authorizedAt, retiredAt any
+	if authorized {
+		authorizedAt = "2026-01-01T00:00:00Z"
+	}
+	if retired {
+		retiredAt = "2026-02-01T00:00:00Z"
+	}
+	_, err := f.tx.Exec(context.Background(), `INSERT INTO "MarketplaceArea" ("countryId", "name", "publicName", "slug", "timezone",
+		"boundaries", "authorizedAt", "retiredAt", "updatedAt")
+		VALUES ($1, $2, $2, $2, 'Africa/Nairobi', '{"type":"Polygon","coordinates":[[[0,0],[0,1],[1,1],[1,0],[0,0]]]}'::jsonb,
+		$3::timestamp, $4::timestamp, '2026-01-01T00:00:00Z')`, f.country, slug, authorizedAt, retiredAt)
+	if err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 type result struct {
@@ -432,4 +454,39 @@ func httptestRef(ref string) *http.Request {
 	req := httptest.NewRequest("PATCH", "/x", nil)
 	req.SetPathValue("countryRef", ref)
 	return req
+}
+
+// Decision 11: the launch checklist and activation need an authorized,
+// non-retired marketplace area. A city (a locality), a draft area and a
+// retired area do not count.
+func TestChecklistCountsOnlyAuthorizedAreas(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	g := iam.GlobalScope
+	if _, err := f.tx.Exec(ctx, `DELETE FROM "MarketplaceArea" WHERE "countryId" = $1`, f.country); err != nil {
+		t.Fatal(err)
+	}
+	f.addArea("geo-writes-draft", false, false)
+	f.addArea("geo-writes-retired", true, true)
+
+	r := f.call(g, "activate", f.slug, "", "")
+	f.want(r, 400, "COUNTRY_NOT_READY")
+	if want := "Resolve before activating this country: an authorized marketplace area"; r.Message != want {
+		t.Fatalf("message %q, want %q (the fixture's City must not count)", r.Message, want)
+	}
+	cl, err := f.h.checklist(ctx, f.country)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cl.AuthorizedAreaCount != 0 || cl.ReadyToActivate {
+		t.Fatalf("draft and retired areas counted: %+v", cl)
+	}
+
+	f.addArea("geo-writes-live", true, false)
+	if cl, err = f.h.checklist(ctx, f.country); err != nil {
+		t.Fatal(err)
+	}
+	if cl.AuthorizedAreaCount != 1 || !cl.ReadyToActivate {
+		t.Fatalf("an authorized area did not count: %+v", cl)
+	}
 }

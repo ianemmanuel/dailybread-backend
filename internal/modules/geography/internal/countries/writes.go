@@ -188,7 +188,7 @@ func (h *Handlers) Activate(w http.ResponseWriter, r *http.Request) error {
 			{cl.MerchantTypeCount == 0, "a merchant category"},
 			{cl.DocumentTypeCount == 0, "a document"},
 			{cl.OutboundPaymentMethodCount == 0, "a merchant payout method"},
-			{cl.CityCount == 0, "a city"},
+			{cl.AuthorizedAreaCount == 0, "an authorized marketplace area"},
 		} {
 			if m.zero {
 				missing = append(missing, m.what)

@@ -23,6 +23,40 @@ func (q *Queries) MerchantCountry(ctx context.Context, id string) (string, error
 	return countryId, err
 }
 
+const outletCountsByCity = `-- name: OutletCountsByCity :many
+SELECT "cityId", count(*)::int AS "total"
+FROM "Outlet"
+WHERE "cityId" = ANY($1::text[]) AND "deletedAt" IS NULL
+GROUP BY "cityId"
+`
+
+type OutletCountsByCityRow struct {
+	CityId string
+	Total  int32
+}
+
+// Non-deleted outlets per city (geography slice 11: the ERP's city list and
+// leaderboard). Geography passes the city ids it lists and never reads "Outlet".
+func (q *Queries) OutletCountsByCity(ctx context.Context, cityIds []string) ([]OutletCountsByCityRow, error) {
+	rows, err := q.db.Query(ctx, outletCountsByCity, cityIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OutletCountsByCityRow
+	for rows.Next() {
+		var i OutletCountsByCityRow
+		if err := rows.Scan(&i.CityId, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const outletLocations = `-- name: OutletLocations :many
 SELECT o."id", o."name", o."merchantId", m."legalBusinessName" AS "merchantName",
        m."countryId", o."cityId", o."latitude", o."longitude"
@@ -64,6 +98,39 @@ func (q *Queries) OutletLocations(ctx context.Context, countryIds []string) ([]O
 			&i.Latitude,
 			&i.Longitude,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const outletStatusCountsForCity = `-- name: OutletStatusCountsForCity :many
+SELECT "adminStatus"::text AS "adminStatus", count(*)::int AS "total"
+FROM "Outlet"
+WHERE "cityId" = $1 AND "deletedAt" IS NULL
+GROUP BY "adminStatus"
+`
+
+type OutletStatusCountsForCityRow struct {
+	AdminStatus string
+	Total       int32
+}
+
+// A city's non-deleted outlets by admin status (the ERP's city snapshot).
+func (q *Queries) OutletStatusCountsForCity(ctx context.Context, cityID string) ([]OutletStatusCountsForCityRow, error) {
+	rows, err := q.db.Query(ctx, outletStatusCountsForCity, cityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OutletStatusCountsForCityRow
+	for rows.Next() {
+		var i OutletStatusCountsForCityRow
+		if err := rows.Scan(&i.AdminStatus, &i.Total); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
