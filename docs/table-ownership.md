@@ -27,10 +27,9 @@ cutover.
 | `MerchantAccount.countryId`, `Outlet` points (read) | merchant (`merchant/internal/store`, `queries/outlets.sql`), for geography through the interfaces Geography declares and Merchant implements: `geography.MerchantCountries` (`MerchantCountry`) and `geography.OutletLocations` (`OutletLocations`, non-deleted outlets by country). Geography stores no outlet data. `Outlet.cityId` has `Outlet_cityId_fkey` (RESTRICT) since migration `20261216113801`; Express checks the city's country | Express | geography slice 9 (read) |
 | `MenuItem` | meals | Express | 8D (read) |
 | `Country` | geography | **Go (geography), sole writer** (below); Express reads | geography slice 4 |
-| `City` | geography (`geography/internal/store`, `queries/cities.sql`); Merchant Management counts its outlets and Compliance its document types per city through interfaces Geography declares (`CityOutlets`, `CityDocumentTypes`) | **Go (geography), sole writer** (`TestGoIsTheSoleWriterOf`, `city-writes.guard.test.ts`); Express reads (scope, outlet and document-type validation, the legacy zone code). No delete (`TestCitiesAreNeverDeleted`). `timezone`, `slug`, `code` and the boundary columns are legacy: nullable, never written by Go, dropped in slice 12; `deactivated*` are temporary compatibility fields | geography slice 11 |
-| `Zone` | geography (legacy) | Express | 8D (read) |
+| `City` | geography (`geography/internal/store`, `queries/cities.sql`); Merchant Management counts its outlets and Compliance its document types per city through interfaces Geography declares (`CityOutlets`, `CityDocumentTypes`) | **Go (geography), sole writer** (`TestGoIsTheSoleWriterOf`, `city-writes.guard.test.ts`); Express reads (scope, outlet and document-type validation). No delete (`TestCitiesAreNeverDeleted`). Since slice 12 a locality only: the legacy columns are dropped and deactivation details come from its `city.deactivated` `AuditLog` row | geography slices 11, 12 |
 | `MarketplaceArea`, `GeographyRevision` | geography (`geography/internal/store`, `queries/areas.sql`) | **Go only**; no Express code reads or writes them (`marketplace-area-writes.guard.test.ts`). `GeographyRevision` is append-only (`TestGeographyRevisionIsAppendOnly`) | geography slice 5 |
-| `OperationalZone` | geography (`geography/internal/store`, `queries/zones.sql`) | **Go only**; no Express code reads or writes it (`operational-zone-writes.guard.test.ts`). The old `Zone` stays Express's until the merchant and customer cutovers (slices 9, 10, 12) | geography slice 6 |
+| `OperationalZone` | geography (`geography/internal/store`, `queries/zones.sql`) | **Go only**; no Express code reads or writes it (`operational-zone-writes.guard.test.ts`). It replaced the legacy `Zone`, dropped in slice 12 | geography slice 6 |
 | `GeographicRestriction` | geography (`geography/internal/store`, `queries/restrictions.sql`) | **Go only**; no Express code reads or writes it (`geographic-restriction-writes.guard.test.ts`). Rows are never deleted (`TestGeographicRestrictionsAreNeverDeleted`); history is `GeographyRevision` (entityType `RESTRICTION`) | geography slice 7 |
 | `ConsumerAddress`, `ConsumerMarket` | customer | Express | 8D (read) |
 | `MerchantType`, `MerchantTypeCountry` | merchant (read through `CountriesOfferingMerchantTypes`, `MerchantTypeLinkCounts`; `MerchantAccount` through `MerchantAccountCounts`, `ActiveMerchantAccountCount`) | Express | geography slice 3 (read) |
@@ -42,6 +41,10 @@ Removed in geography slice 2 (Go ADR-0003 D4, D5; migration
 `DeliveryZone`, `Country.regionId` and `MealPlanBatchZone.deliveryZoneId`.
 `Country` gained `updatedAt`; since slice 4 Go sets it on every write (and
 conditions each write on it, ADR-0003 §2).
+
+Removed in geography slice 12 (Go ADR-0003 §17; migration
+`legacy_geography_model_removal`): `Zone`, `MarketSignal`, `Outlet.zoneId`,
+the legacy `City` columns and the four zone and signal enums.
 
 ## TEMPORARY: Finance's read-only readiness copy (geography slice 3)
 

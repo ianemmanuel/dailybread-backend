@@ -107,7 +107,6 @@ var Permissions = []Permission{
 	{Key: "settings:action_reasons:write", Module: "settings", Description: "Create and update standardized reason codes used for application review and account actions"},
 	{Key: "settings:zones:read", Module: "settings", Description: "View operational zones within a city (boundaries, capability level, operational status)"},
 	{Key: "settings:zones:write", Module: "settings", Description: "Draw, adjust, retire, and pause/resume operational zones within cities in your scope"},
-	{Key: "settings:zones:set_level", Module: "settings", Description: "Promote or demote a zone's capability level (e.g. enable meal plans in a zone) — the strategic launch decision, separate from routine zone editing"},
 	{Key: "settings:zones:receive_alert", Module: "settings", Description: "Receive an in-app notification (and email, for country/city-scoped admins) when a zone in your scope is suspended, retired, reactivated, or has its capability level changed"},
 	// Geography slice 5 (Go ADR-0003 §7, decision 14): added before the routes that use them.
 	{Key: "settings:zones:set_capabilities", Module: "settings", Description: "Activate or deactivate an operational zone and switch its capabilities (ordering, platform and merchant delivery, pickup, meal plans); replaces settings:zones:set_level"},
@@ -150,7 +149,6 @@ var pools = map[string][]string{
 		"settings:geography:write",
 		"settings:zones:read",
 		"settings:zones:write",
-		"settings:zones:set_level",
 		"settings:zones:set_capabilities",
 		"settings:zones:receive_alert",
 		"settings:merchant_types:read",
@@ -245,7 +243,6 @@ var pools = map[string][]string{
 		"settings:geography:read",
 		"settings:zones:read",
 		"settings:zones:write",
-		"settings:zones:set_level",
 		"settings:zones:set_capabilities",
 		"settings:zones:receive_alert",
 		"settings:documents:read",

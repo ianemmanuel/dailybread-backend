@@ -40,7 +40,7 @@ func TestMerchantCountryAndOutletLocations(t *testing.T) {
 		VALUES ('ZZ Outlets','ZZOL','KES','+99993','zz-outlets-country') RETURNING "id"`)
 	other := one(`INSERT INTO "Country" ("name","code","currency","phoneCode","slug")
 		VALUES ('ZZ Outlets 2','ZZO2','KES','+99994','zz-outlets-country-2') RETURNING "id"`)
-	city := one(`INSERT INTO "City" ("name","slug","countryId","timezone") VALUES ('ZZ City','zz-outlets-city',$1,'Africa/Nairobi') RETURNING "id"`, country)
+	city := one(`INSERT INTO "City" ("name","countryId") VALUES ('ZZ City',$1) RETURNING "id"`, country)
 	mtype := one(`INSERT INTO "MerchantType" ("name","slug") VALUES ('ZZ Outlets Type','zz-outlets-type') RETURNING "id"`)
 	owner := one(`INSERT INTO "MerchantUser" ("externalAuthId","email") VALUES ('user_zz_outlets','zz-outlets@example.test') RETURNING "id"`)
 	app := one(`INSERT INTO "MerchantApplication" ("countryId","merchantTypeId","userId") VALUES ($1,$2,$3) RETURNING "id"`, country, mtype, owner)

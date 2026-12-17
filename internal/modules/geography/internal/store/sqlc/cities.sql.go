@@ -13,8 +13,7 @@ import (
 
 const activateCity = `-- name: ActivateCity :execrows
 UPDATE "City"
-SET "status" = 'ACTIVE', "deactivatedAt" = NULL, "deactivatedByAdminId" = NULL, "deactivationReason" = NULL,
-    "updatedAt" = $1
+SET "status" = 'ACTIVE', "updatedAt" = $1
 WHERE "id" = $2 AND "updatedAt" = $3
 `
 
@@ -24,7 +23,8 @@ type ActivateCityParams struct {
 	Expected pgtype.Timestamp
 }
 
-// The deactivation columns are temporary compatibility fields (slice 12 drops them).
+// Who deactivated a city, when and why is its "city.deactivated" AuditLog row,
+// written in the same transaction (slice 12, D1); the row only changes status.
 func (q *Queries) ActivateCity(ctx context.Context, arg ActivateCityParams) (int64, error) {
 	result, err := q.db.Exec(ctx, activateCity, arg.Now, arg.ID, arg.Expected)
 	if err != nil {
@@ -70,12 +70,29 @@ func (q *Queries) AuthorizedAreaCounts(ctx context.Context, countryIds []string)
 const cityByID = `-- name: CityByID :one
 SELECT c."id", c."countryId", co."name" AS "countryName", co."code" AS "countryCode", co."slug" AS "countrySlug",
        c."name", c."status"::text AS "status", c."latitude", c."longitude", c."createdByAdminId",
-       c."deactivatedAt", c."deactivatedByAdminId", c."deactivationReason",
+       d."createdAt" AS "deactivatedAt", d."adminUserId" AS "deactivatedByAdminId", COALESCE(d."reason", '')::text AS "deactivationReason",
        trim(concat(u."firstName", ' ', u."lastName"))::text AS "deactivatedByName",
        c."createdAt", c."updatedAt"
 FROM "City" c
 JOIN "Country" co ON co."id" = c."countryId"
-LEFT JOIN "AdminUser" u ON u."id" = c."deactivatedByAdminId"
+LEFT JOIN LATERAL (
+  -- The deactivation facts of an INACTIVE city come from its AuditLog (slice
+  -- 12, D1; the columns are gone): the latest "city.deactivated" row, unless a
+  -- later "city.activated" row exists (then the audit does not explain the
+  -- current state, and nothing is shown rather than a stale reason). Express
+  -- and Go both wrote this action with the reason in metadata.reason.
+  SELECT a."createdAt", a."adminUserId", (a."metadata" ->> 'reason')::text AS "reason"
+  FROM "AuditLog" a
+  WHERE c."status" = 'INACTIVE'
+    AND a."entityType" = 'City' AND a."entityId" = c."id" AND a."action" = 'city.deactivated'
+    AND NOT EXISTS (
+      SELECT 1 FROM "AuditLog" b
+      WHERE b."entityType" = 'City' AND b."entityId" = c."id" AND b."action" = 'city.activated'
+        AND b."createdAt" > a."createdAt")
+  ORDER BY a."createdAt" DESC, a."id" DESC
+  LIMIT 1
+) d ON true
+LEFT JOIN "AdminUser" u ON u."id" = d."adminUserId"
 WHERE c."id" = $1
 `
 
@@ -92,7 +109,7 @@ type CityByIDRow struct {
 	CreatedByAdminId     pgtype.Text
 	DeactivatedAt        pgtype.Timestamp
 	DeactivatedByAdminId pgtype.Text
-	DeactivationReason   pgtype.Text
+	DeactivationReason   string
 	DeactivatedByName    string
 	CreatedAt            pgtype.Timestamp
 	UpdatedAt            pgtype.Timestamp
@@ -200,12 +217,29 @@ const cityList = `-- name: CityList :many
 
 SELECT c."id", c."countryId", co."name" AS "countryName", co."code" AS "countryCode", co."slug" AS "countrySlug",
        c."name", c."status"::text AS "status", c."latitude", c."longitude", c."createdByAdminId",
-       c."deactivatedAt", c."deactivatedByAdminId", c."deactivationReason",
+       d."createdAt" AS "deactivatedAt", d."adminUserId" AS "deactivatedByAdminId", COALESCE(d."reason", '')::text AS "deactivationReason",
        trim(concat(u."firstName", ' ', u."lastName"))::text AS "deactivatedByName",
        c."createdAt", c."updatedAt"
 FROM "City" c
 JOIN "Country" co ON co."id" = c."countryId"
-LEFT JOIN "AdminUser" u ON u."id" = c."deactivatedByAdminId"
+LEFT JOIN LATERAL (
+  -- The deactivation facts of an INACTIVE city come from its AuditLog (slice
+  -- 12, D1; the columns are gone): the latest "city.deactivated" row, unless a
+  -- later "city.activated" row exists (then the audit does not explain the
+  -- current state, and nothing is shown rather than a stale reason). Express
+  -- and Go both wrote this action with the reason in metadata.reason.
+  SELECT a."createdAt", a."adminUserId", (a."metadata" ->> 'reason')::text AS "reason"
+  FROM "AuditLog" a
+  WHERE c."status" = 'INACTIVE'
+    AND a."entityType" = 'City' AND a."entityId" = c."id" AND a."action" = 'city.deactivated'
+    AND NOT EXISTS (
+      SELECT 1 FROM "AuditLog" b
+      WHERE b."entityType" = 'City' AND b."entityId" = c."id" AND b."action" = 'city.activated'
+        AND b."createdAt" > a."createdAt")
+  ORDER BY a."createdAt" DESC, a."id" DESC
+  LIMIT 1
+) d ON true
+LEFT JOIN "AdminUser" u ON u."id" = d."adminUserId"
 WHERE ($1::text = '' OR c."countryId" = $1::text)
   AND ($2::text = '' OR c."status"::text = $2::text)
   AND ($3::text = '' OR position(lower($3::text) in lower(c."name")) > 0)
@@ -246,16 +280,16 @@ type CityListRow struct {
 	CreatedByAdminId     pgtype.Text
 	DeactivatedAt        pgtype.Timestamp
 	DeactivatedByAdminId pgtype.Text
-	DeactivationReason   pgtype.Text
+	DeactivationReason   string
 	DeactivatedByName    string
 	CreatedAt            pgtype.Timestamp
 	UpdatedAt            pgtype.Timestamp
 }
 
-// City as a locality (Go ADR-0003 §2.3, §16; geography slice 11). Geography is
-// the only writer of "City" (docs/table-ownership.md). A City has a name, an
-// optional map centre and a status; Go never writes its legacy slug, code,
-// timezone or boundary columns (slice 12 drops them). Every UPDATE is
+// City as a locality (Go ADR-0003 §2.3, §16, §17; geography slices 11 and 12).
+// Geography is the only writer of "City" (docs/table-ownership.md). A City has
+// a name, an optional map centre and a status; its legacy slug, code, timezone,
+// boundary and deactivation columns were dropped in slice 12. Every UPDATE is
 // conditional on the "updatedAt" the request read (0 rows = 409) and sets
 // "updatedAt" itself.
 // A page of cities in the caller's scope, ordered by name or status (asc or
@@ -343,27 +377,18 @@ func (q *Queries) CityNameTaken(ctx context.Context, arg CityNameTakenParams) (b
 
 const deactivateCity = `-- name: DeactivateCity :execrows
 UPDATE "City"
-SET "status" = 'INACTIVE', "deactivatedAt" = $1, "deactivatedByAdminId" = $2, "deactivationReason" = $3,
-    "updatedAt" = $1
-WHERE "id" = $4 AND "updatedAt" = $5
+SET "status" = 'INACTIVE', "updatedAt" = $1
+WHERE "id" = $2 AND "updatedAt" = $3
 `
 
 type DeactivateCityParams struct {
 	Now      pgtype.Timestamp
-	ActorID  pgtype.Text
-	Reason   pgtype.Text
 	ID       string
 	Expected pgtype.Timestamp
 }
 
 func (q *Queries) DeactivateCity(ctx context.Context, arg DeactivateCityParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deactivateCity,
-		arg.Now,
-		arg.ActorID,
-		arg.Reason,
-		arg.ID,
-		arg.Expected,
-	)
+	result, err := q.db.Exec(ctx, deactivateCity, arg.Now, arg.ID, arg.Expected)
 	if err != nil {
 		return 0, err
 	}

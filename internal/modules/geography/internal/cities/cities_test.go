@@ -19,7 +19,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
 
-// Database tests of the city routes (geography slice 11) against a migrated
+// Database tests of the city routes (geography slices 11 and 12) against a migrated
 // database: skip without DATABASE_URL; every row is written inside one
 // transaction that is always rolled back. Merchant Management's and
 // Compliance's counts are stubs.
@@ -67,15 +67,14 @@ func (s *stubs) DocumentTypeCountForCity(_ context.Context, id string) (int, err
 }
 
 type fx struct {
-	t                                  *testing.T
-	tx                                 pgx.Tx
-	h                                  *Handlers
-	stubs                              *stubs
-	actor                              string
-	countryA, countryB, countryOff     string // A and B are ACTIVE; Off is INACTIVE
-	alpha, beta, gamma                 string // alpha, beta in A; gamma in B
-	alphaUpdatedAt, betaUpdatedAt      time.Time
-	legacySlug, legacyTimezone, legacy string
+	t                              *testing.T
+	tx                             pgx.Tx
+	h                              *Handlers
+	stubs                          *stubs
+	actor                          string
+	countryA, countryB, countryOff string // A and B are ACTIVE; Off is INACTIVE
+	alpha, beta, gamma             string // alpha, beta in A; gamma in B
+	alphaUpdatedAt, betaUpdatedAt  time.Time
 }
 
 var now0 = time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
@@ -101,18 +100,16 @@ func newFx(t *testing.T) *fx {
 	country("Cities A", "QM", "cities-a", "ACTIVE", &f.countryA)
 	country("Cities B", "QN", "cities-b", "ACTIVE", &f.countryB)
 	country("Cities Off", "QP", "cities-off", "INACTIVE", &f.countryOff)
-	// A city as Express made it: with the legacy slug, code and timezone, which
-	// Go must leave alone. Its updatedAt is fixed so a stale write is testable.
-	city := func(country, name, slug string, dst *string, at *time.Time) {
-		must(tx.QueryRow(ctx, `INSERT INTO "City" ("name", "slug", "code", "countryId", "timezone", "status", "createdAt", "updatedAt")
-			VALUES ($1, $2, upper($2), $3, 'Africa/Nairobi', 'ACTIVE', '2026-01-01T00:00:00Z', '2026-06-01T00:00:00Z') RETURNING "id", "updatedAt"`,
-			name, slug, country).Scan(dst, at))
+	// A city with a fixed updatedAt, so a stale write is testable.
+	city := func(country, name string, dst *string, at *time.Time) {
+		must(tx.QueryRow(ctx, `INSERT INTO "City" ("name", "countryId", "status", "createdAt", "updatedAt")
+			VALUES ($1, $2, 'ACTIVE', '2026-01-01T00:00:00Z', '2026-06-01T00:00:00Z') RETURNING "id", "updatedAt"`,
+			name, country).Scan(dst, at))
 	}
-	city(f.countryA, "Alpha", "cities-alpha", &f.alpha, &f.alphaUpdatedAt)
-	city(f.countryA, "Beta", "cities-beta", &f.beta, &f.betaUpdatedAt)
+	city(f.countryA, "Alpha", &f.alpha, &f.alphaUpdatedAt)
+	city(f.countryA, "Beta", &f.beta, &f.betaUpdatedAt)
 	var unused time.Time
-	city(f.countryB, "Gamma", "cities-gamma", &f.gamma, &unused)
-	f.legacy, f.legacySlug, f.legacyTimezone = f.alpha, "cities-alpha", "Africa/Nairobi"
+	city(f.countryB, "Gamma", &f.gamma, &unused)
 	f.h = &Handlers{Store: store.NewCities(tx), Outlets: f.stubs, DocumentTypes: f.stubs,
 		Now: func() time.Time { return now0 }}
 	return f
@@ -190,11 +187,8 @@ func (f *fx) want(r result, status int, code string) {
 
 type cityRow struct {
 	Name, Status                         string
-	Slug, Code, Timezone                 *string
 	Latitude, Longitude                  *float64
 	UpdatedAt                            time.Time
-	DeactivatedAt                        *time.Time
-	DeactivatedBy, DeactivationReason    *string
 	CreatedBy                            *string
 	Audits                               int
 	LastAction, LastMetadata, LastChange string
@@ -203,14 +197,13 @@ type cityRow struct {
 func (f *fx) row(id string) cityRow {
 	f.t.Helper()
 	var c cityRow
-	err := f.tx.QueryRow(context.Background(), `SELECT "name", "status"::text, "slug", "code", "timezone", "latitude", "longitude", "updatedAt",
-		"deactivatedAt", "deactivatedByAdminId", "deactivationReason", "createdByAdminId",
+	err := f.tx.QueryRow(context.Background(), `SELECT "name", "status"::text, "latitude", "longitude", "updatedAt", "createdByAdminId",
 		(SELECT count(*) FROM "AuditLog" WHERE "entityType" = 'City' AND "entityId" = c."id"),
 		coalesce((SELECT "action" FROM "AuditLog" WHERE "entityType" = 'City' AND "entityId" = c."id" ORDER BY "createdAt" DESC, "id" DESC LIMIT 1), ''),
 		coalesce((SELECT "metadata"::text FROM "AuditLog" WHERE "entityType" = 'City' AND "entityId" = c."id" ORDER BY "createdAt" DESC, "id" DESC LIMIT 1), ''),
 		coalesce((SELECT "changes"::text FROM "AuditLog" WHERE "entityType" = 'City' AND "entityId" = c."id" ORDER BY "createdAt" DESC, "id" DESC LIMIT 1), '')
-		FROM "City" c WHERE "id" = $1`, id).Scan(&c.Name, &c.Status, &c.Slug, &c.Code, &c.Timezone, &c.Latitude, &c.Longitude, &c.UpdatedAt,
-		&c.DeactivatedAt, &c.DeactivatedBy, &c.DeactivationReason, &c.CreatedBy, &c.Audits, &c.LastAction, &c.LastMetadata, &c.LastChange)
+		FROM "City" c WHERE "id" = $1`, id).Scan(&c.Name, &c.Status, &c.Latitude, &c.Longitude, &c.UpdatedAt,
+		&c.CreatedBy, &c.Audits, &c.LastAction, &c.LastMetadata, &c.LastChange)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -247,7 +240,10 @@ type cityOut struct {
 	OutletCount *int    `json:"outletCount"`
 	UpdatedAt   string  `json:"updatedAt"`
 	Actions     Actions `json:"actions"`
+	DeactAt     *string `json:"deactivatedAt"`
+	DeactByID   *string `json:"deactivatedByAdminId"`
 	DeactBy     *string `json:"deactivatedByName"`
+	Reason      *string `json:"deactivationReason"`
 }
 
 type listOut struct {
@@ -371,9 +367,6 @@ func TestCreate(t *testing.T) {
 		t.Fatalf("%v %s", err, r.Raw)
 	}
 	row := f.row(c.ID)
-	if row.Slug != nil || row.Code != nil || row.Timezone != nil {
-		t.Fatalf("Go wrote a legacy slug, code or timezone: %+v", row)
-	}
 	if row.Latitude == nil || *row.Latitude != -1.28 || row.CreatedBy == nil || *row.CreatedBy != f.actor {
 		t.Fatalf("row %+v", row)
 	}
@@ -494,16 +487,13 @@ func TestUpdate(t *testing.T) {
 		t.Fatalf("a stale write changed the city: %+v", row)
 	}
 
-	// The write: name and centre, the legacy columns untouched, updatedAt moved,
-	// one audit row; the old version is now stale.
+	// The write: name and centre, updatedAt moved, one audit row; the old
+	// version is now stale.
 	r := f.call(g, "update", f.alpha, "", `{"expectedUpdatedAt":"`+exp+`","name":"Alpha Prime","latitude":1.5,"longitude":2.5}`)
 	f.want(r, 200, "")
 	row := f.row(f.alpha)
 	if row.Name != "Alpha Prime" || row.Latitude == nil || *row.Latitude != 1.5 || !row.UpdatedAt.Equal(now0) {
 		t.Fatalf("row %+v", row)
-	}
-	if row.Slug == nil || *row.Slug != f.legacySlug || row.Timezone == nil || *row.Timezone != f.legacyTimezone || row.Code == nil {
-		t.Fatalf("Go changed a legacy slug, code or timezone: %+v", row)
 	}
 	if row.Audits != 1 || row.LastAction != "city.updated" {
 		t.Fatalf("audit %+v", row)
@@ -529,20 +519,21 @@ func TestDeactivateAndActivate(t *testing.T) {
 	r := f.call(g, "deactivate", f.beta, "", `{"expectedUpdatedAt":"`+exp+`","reason":"  Market closed  "}`)
 	f.want(r, 200, "")
 	row := f.row(f.beta)
-	if row.Status != "INACTIVE" || row.DeactivatedAt == nil || !row.DeactivatedAt.Equal(now0) ||
-		row.DeactivatedBy == nil || *row.DeactivatedBy != f.actor || row.DeactivationReason == nil || *row.DeactivationReason != "Market closed" {
-		t.Fatalf("temporary deactivation columns: %+v", row)
+	if row.Status != "INACTIVE" || !row.UpdatedAt.Equal(now0) {
+		t.Fatalf("row %+v", row)
 	}
-	// The reason is also in the AuditLog row of the same transaction.
+	// Who, when and why are the AuditLog row of the same transaction (slice 12,
+	// D1), and the response reads them from there.
 	if row.Audits != 1 || row.LastAction != "city.deactivated" ||
 		!strings.Contains(row.LastMetadata, `"reason": "Market closed"`) || !strings.Contains(row.LastMetadata, `"activeOutletCount": 3`) {
 		t.Fatalf("audit %+v", row)
 	}
 	var out cityOut
 	_ = json.Unmarshal(r.Data, &out)
-	if out.Status != "INACTIVE" || out.DeactBy == nil || *out.DeactBy != "Cy Ty" {
-		t.Fatalf("response %s", r.Raw)
-	}
+	wantDeactivation(t, "response", out, ts(now0), f.actor, "Cy Ty", "Market closed")
+	var got cityOut
+	_ = json.Unmarshal(f.call(g, "get", f.beta, "", "").Data, &got)
+	wantDeactivation(t, "get", got, ts(now0), f.actor, "Cy Ty", "Market closed")
 	f.want(f.call(g, "deactivate", f.beta, "", `{"expectedUpdatedAt":"`+out.UpdatedAt+`","reason":"again"}`), 400, "ALREADY_INACTIVE")
 
 	// Inactive cities are listed as such and filterable.
@@ -550,13 +541,17 @@ func TestDeactivateAndActivate(t *testing.T) {
 	if strings.Join(names(l), ",") != "Beta" {
 		t.Fatalf("inactive list %v", names(l))
 	}
+	wantDeactivation(t, "list", l.Items[0], ts(now0), f.actor, "Cy Ty", "Market closed")
 
 	r = f.call(g, "activate", f.beta, "", `{"expectedUpdatedAt":"`+out.UpdatedAt+`"}`)
 	f.want(r, 200, "")
 	row = f.row(f.beta)
-	if row.Status != "ACTIVE" || row.DeactivatedAt != nil || row.DeactivatedBy != nil || row.DeactivationReason != nil || row.Audits != 2 {
+	if row.Status != "ACTIVE" || row.Audits != 2 {
 		t.Fatalf("after activate: %+v", row)
 	}
+	// An ACTIVE city shows no deactivation; the history stays in the AuditLog.
+	_ = json.Unmarshal(r.Data, &out)
+	wantNoDeactivation(t, "after activate", out)
 	if a := f.actions(f.beta); a["city.deactivated"] != 1 || a["city.activated"] != 1 {
 		t.Fatalf("audit actions %v", a)
 	}
@@ -658,32 +653,157 @@ func TestLeaderboardAndSnapshot(t *testing.T) {
 	}
 }
 
-// The slice's stop condition: no statement that writes "City" names a legacy
-// column Go does not own (slug, code, timezone, the boundary columns, osmId).
-func TestGoNeverWritesLegacyColumns(t *testing.T) {
-	b, err := os.ReadFile("../store/queries/cities.sql")
+func wantDeactivation(t *testing.T, what string, c cityOut, at, byID, byName, reason string) {
+	t.Helper()
+	if c.Status != "INACTIVE" || c.DeactAt == nil || *c.DeactAt != at || c.DeactByID == nil || *c.DeactByID != byID ||
+		c.DeactBy == nil || *c.DeactBy != byName || c.Reason == nil || *c.Reason != reason {
+		t.Fatalf("%s: deactivation %+v, want %s by %s (%s) because %q", what, c, at, byID, byName, reason)
+	}
+}
+
+func wantNoDeactivation(t *testing.T, what string, c cityOut) {
+	t.Helper()
+	if c.DeactAt != nil || c.DeactByID != nil || c.DeactBy != nil || c.Reason != nil {
+		t.Fatalf("%s: invented deactivation %+v", what, c)
+	}
+}
+
+// ---- deactivation history from the AuditLog (slice 12, D1) -----------------------
+
+// TestDeactivationComesFromTheAuditLog: the deactivation columns are gone, so
+// an INACTIVE city's who/when/why is its latest "city.deactivated" AuditLog row
+// (Express wrote the same action and metadata), and nothing is invented: an
+// ACTIVE city, an INACTIVE city with no such row, or one whose latest
+// deactivation was followed by an activation shows none, and a row without a
+// reason or whose admin is gone shows only what it holds.
+func TestDeactivationComesFromTheAuditLog(t *testing.T) {
+	f := newFx(t)
+	ctx := context.Background()
+	g := iam.GlobalScope
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var other string
+	must(f.tx.QueryRow(ctx, `INSERT INTO "AdminUser" ("email", "firstName", "lastName") VALUES ('cities-other@geo.test', 'Oth', 'Er') RETURNING "id"`).Scan(&other))
+	inactive := func(id string) {
+		_, err := f.tx.Exec(ctx, `UPDATE "City" SET "status" = 'INACTIVE', "updatedAt" = "updatedAt" WHERE "id" = $1`, id)
+		must(err)
+	}
+	audit := func(id, action string, admin *string, metadata string, at time.Time) {
+		_, err := f.tx.Exec(ctx, `INSERT INTO "AuditLog" ("adminUserId", "action", "entityType", "entityId", "metadata", "createdAt")
+			VALUES ($1, $2, 'City', $3, $4::jsonb, $5)`, admin, action, id, metadata, at)
+		must(err)
+	}
+	get := func(id string) cityOut {
+		t.Helper()
+		r := f.call(g, "get", id, "", "")
+		f.want(r, 200, "")
+		var c cityOut
+		must(json.Unmarshal(r.Data, &c))
+		return c
+	}
+	t1, t2, t3 := now0.Add(-3*time.Hour), now0.Add(-2*time.Hour), now0.Add(-time.Hour)
+
+	// Repeated cycles: deactivated, reactivated, deactivated again; the latest wins.
+	audit(f.alpha, "city.deactivated", &other, `{"reason": "first"}`, t1)
+	audit(f.alpha, "city.activated", &f.actor, `null`, t2)
+	audit(f.alpha, "city.deactivated", &f.actor, `{"reason": "second", "activeOutletCount": 0}`, t3)
+	audit(f.alpha, "city.updated", &other, `null`, now0) // other actions never count
+	inactive(f.alpha)
+	wantDeactivation(t, "latest cycle", get(f.alpha), ts(t3), f.actor, "Cy Ty", "second")
+
+	// The same history on an ACTIVE city shows nothing.
+	audit(f.beta, "city.deactivated", &other, `{"reason": "old"}`, t1)
+	audit(f.beta, "city.activated", &other, `null`, t2)
+	wantNoDeactivation(t, "active city", get(f.beta))
+
+	// INACTIVE with no deactivation row at all: nothing is invented.
+	inactive(f.gamma)
+	wantNoDeactivation(t, "no audit row", get(f.gamma))
+
+	// INACTIVE, but the latest deactivation was followed by an activation (the
+	// audit does not explain the state): nothing, rather than a stale reason.
+	inactive(f.beta)
+	wantNoDeactivation(t, "stale audit", get(f.beta))
+
+	// A row with no reason and no admin (the admin was deleted: SET NULL) shows
+	// only its time.
+	var delta string
+	must(f.tx.QueryRow(ctx, `INSERT INTO "City" ("name", "countryId", "status") VALUES ('Delta', $1, 'INACTIVE') RETURNING "id"`, f.countryA).Scan(&delta))
+	audit(delta, "city.deactivated", nil, `{"activeOutletCount": 0}`, t2)
+	c := get(delta)
+	if c.DeactAt == nil || *c.DeactAt != ts(t2) || c.DeactByID != nil || c.DeactBy != nil || c.Reason != nil {
+		t.Fatalf("incomplete audit row: %+v", c)
+	}
+
+	// The list derives the same facts as the detail.
+	l := decodeList(t, f.call(g, "list", "", "countryId="+f.countryA+"&status=inactive&sort=name", ""))
+	byName := map[string]cityOut{}
+	for _, it := range l.Items {
+		byName[it.Name] = it
+	}
+	wantDeactivation(t, "list alpha", byName["Alpha"], ts(t3), f.actor, "Cy Ty", "second")
+	wantNoDeactivation(t, "list beta", byName["Beta"])
+}
+
+// ---- the old model is gone (slice 12) --------------------------------------------
+
+// TestLegacyGeographyModelIsGone: after migration
+// 20261217191021_legacy_geography_model_removal, City has exactly its locality
+// columns, and the legacy Zone and MarketSignal tables, Outlet.zoneId and their
+// enum types do not exist. The new model's tables do.
+func TestLegacyGeographyModelIsGone(t *testing.T) {
+	tx := testTx(t)
+	ctx := context.Background()
+	rows, err := tx.Query(ctx, `SELECT column_name FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'City' ORDER BY column_name`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var code []string
-	for l := range strings.SplitSeq(string(b), "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(l), "--") {
-			code = append(code, l)
+	var cols []string
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		cols = append(cols, c)
+	}
+	rows.Close()
+	want := "countryId,createdAt,createdByAdminId,id,latitude,longitude,name,status,updatedAt"
+	if strings.Join(cols, ",") != want {
+		t.Errorf("City columns %v, want %s", cols, want)
+	}
+	exists := func(q string, args ...any) bool {
+		t.Helper()
+		var ok bool
+		if err := tx.QueryRow(ctx, q, args...).Scan(&ok); err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	table := `SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1)`
+	for _, gone := range []string{"Zone", "MarketSignal"} {
+		if exists(table, gone) {
+			t.Errorf("table %s still exists", gone)
 		}
 	}
-	writes := 0
-	for stmt := range strings.SplitSeq(strings.Join(code, "\n"), ";") {
-		if !strings.Contains(stmt, `INSERT INTO "City"`) && !strings.Contains(stmt, `UPDATE "City"`) {
-			continue
-		}
-		writes++
-		for _, col := range []string{`"slug"`, `"code"`, `"timezone"`, `"boundary`, `"osmId"`} {
-			if strings.Contains(stmt, col) {
-				t.Errorf("a City write names legacy column %s:\n%s", col, stmt)
-			}
+	for _, kept := range []string{"City", "MarketplaceArea", "OperationalZone", "GeographicRestriction", "GeographyRevision"} {
+		if !exists(table, kept) {
+			t.Errorf("table %s is missing", kept)
 		}
 	}
-	if writes != 4 {
-		t.Fatalf("found %d City write statements, expected 4 (insert, update, activate, deactivate): update this test with the file", writes)
+	if exists(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Outlet' AND column_name = 'zoneId')`) {
+		t.Error("Outlet.zoneId still exists")
+	}
+	for _, typ := range []string{"ZoneLevel", "ZoneOperationalStatus", "MarketSignalType", "MarketSignalStatus"} {
+		if exists(`SELECT EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'public' AND t.typname = $1)`, typ) {
+			t.Errorf("enum type %s still exists", typ)
+		}
+	}
+	if !exists(`SELECT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'GeoStatus')`) {
+		t.Error("GeoStatus must stay (Country, City, tax rates)")
 	}
 }

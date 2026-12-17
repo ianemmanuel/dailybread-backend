@@ -64,10 +64,10 @@ func TestPostgresDirectoryAdmins(t *testing.T) {
 
 	countryID := one[string](t, tx, `INSERT INTO "Country" ("name","code","currency","phoneCode","slug")
 		VALUES ('ZZ IAM','ZZIA','KES','+99991','zz-iam-country') RETURNING "id"`)
-	activeCity := one[string](t, tx, `INSERT INTO "City" ("countryId","name","timezone","slug","status")
-		VALUES ($1,'ZZ IAM Active','Africa/Nairobi','zz-iam-active','ACTIVE') RETURNING "id"`, countryID)
-	closedCity := one[string](t, tx, `INSERT INTO "City" ("countryId","name","timezone","slug","status")
-		VALUES ($1,'ZZ IAM Closed','Africa/Nairobi','zz-iam-closed','INACTIVE') RETURNING "id"`, countryID)
+	activeCity := one[string](t, tx, `INSERT INTO "City" ("countryId","name","status")
+		VALUES ($1,'ZZ IAM Active','ACTIVE') RETURNING "id"`, countryID)
+	closedCity := one[string](t, tx, `INSERT INTO "City" ("countryId","name","status")
+		VALUES ($1,'ZZ IAM Closed','INACTIVE') RETURNING "id"`, countryID)
 	// The role's NAME decides its allowed scopes, so it is merchant_ops: the
 	// seeded row if there is one, else created (rolled back either way).
 	roleID := one[string](t, tx, `INSERT INTO "AdminRole" ("name","displayName") VALUES ('merchant_ops','Merchant Ops')

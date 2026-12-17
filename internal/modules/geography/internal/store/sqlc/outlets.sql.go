@@ -7,8 +7,6 @@ package sqlc
 
 import (
 	"context"
-
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const allCountryIDs = `-- name: AllCountryIDs :many
@@ -78,7 +76,7 @@ func (q *Queries) CoverageAreas(ctx context.Context, countryID string) ([]Covera
 
 const merchantCities = `-- name: MerchantCities :many
 
-SELECT "id", "name", "code" FROM "City"
+SELECT "id", "name" FROM "City"
 WHERE "countryId" = $1 AND "status" = 'ACTIVE'
 ORDER BY "name", "id"
 `
@@ -86,7 +84,6 @@ ORDER BY "name", "id"
 type MerchantCitiesRow struct {
 	ID   string
 	Name string
-	Code pgtype.Text
 }
 
 // Merchant-facing geography and the outlets left outside (Go ADR-0003 §5.1,
@@ -104,7 +101,7 @@ func (q *Queries) MerchantCities(ctx context.Context, countryID string) ([]Merch
 	var items []MerchantCitiesRow
 	for rows.Next() {
 		var i MerchantCitiesRow
-		if err := rows.Scan(&i.ID, &i.Name, &i.Code); err != nil {
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -115,8 +115,8 @@ func (r *runner) countryFixtures() error {
 			"Dualrun permit", "DR_PERMIT", "MERCHANT", countryID, "ACTIVE"); err != nil {
 			return err
 		}
-		_, err := r.ins("City", []string{"countryId", "name", "timezone", "slug", "status"},
-			countryID, "Dualrun "+citySuffix, "Africa/Nairobi", "dualrun-"+m+"-"+citySuffix, "ACTIVE")
+		_, err := r.ins("City", []string{"countryId", "name", "status"},
+			countryID, "Dualrun "+m+" "+citySuffix, "ACTIVE")
 		return err
 	}
 

@@ -1,7 +1,7 @@
--- City as a locality (Go ADR-0003 §2.3, §16; geography slice 11). Geography is
--- the only writer of "City" (docs/table-ownership.md). A City has a name, an
--- optional map centre and a status; Go never writes its legacy slug, code,
--- timezone or boundary columns (slice 12 drops them). Every UPDATE is
+-- City as a locality (Go ADR-0003 §2.3, §16, §17; geography slices 11 and 12).
+-- Geography is the only writer of "City" (docs/table-ownership.md). A City has
+-- a name, an optional map centre and a status; its legacy slug, code, timezone,
+-- boundary and deactivation columns were dropped in slice 12. Every UPDATE is
 -- conditional on the "updatedAt" the request read (0 rows = 409) and sets
 -- "updatedAt" itself.
 
@@ -11,12 +11,29 @@
 -- name ('' = none), @country_id '' = every country in scope.
 SELECT c."id", c."countryId", co."name" AS "countryName", co."code" AS "countryCode", co."slug" AS "countrySlug",
        c."name", c."status"::text AS "status", c."latitude", c."longitude", c."createdByAdminId",
-       c."deactivatedAt", c."deactivatedByAdminId", c."deactivationReason",
+       d."createdAt" AS "deactivatedAt", d."adminUserId" AS "deactivatedByAdminId", COALESCE(d."reason", '')::text AS "deactivationReason",
        trim(concat(u."firstName", ' ', u."lastName"))::text AS "deactivatedByName",
        c."createdAt", c."updatedAt"
 FROM "City" c
 JOIN "Country" co ON co."id" = c."countryId"
-LEFT JOIN "AdminUser" u ON u."id" = c."deactivatedByAdminId"
+LEFT JOIN LATERAL (
+  -- The deactivation facts of an INACTIVE city come from its AuditLog (slice
+  -- 12, D1; the columns are gone): the latest "city.deactivated" row, unless a
+  -- later "city.activated" row exists (then the audit does not explain the
+  -- current state, and nothing is shown rather than a stale reason). Express
+  -- and Go both wrote this action with the reason in metadata.reason.
+  SELECT a."createdAt", a."adminUserId", (a."metadata" ->> 'reason')::text AS "reason"
+  FROM "AuditLog" a
+  WHERE c."status" = 'INACTIVE'
+    AND a."entityType" = 'City' AND a."entityId" = c."id" AND a."action" = 'city.deactivated'
+    AND NOT EXISTS (
+      SELECT 1 FROM "AuditLog" b
+      WHERE b."entityType" = 'City' AND b."entityId" = c."id" AND b."action" = 'city.activated'
+        AND b."createdAt" > a."createdAt")
+  ORDER BY a."createdAt" DESC, a."id" DESC
+  LIMIT 1
+) d ON true
+LEFT JOIN "AdminUser" u ON u."id" = d."adminUserId"
 WHERE (@country_id::text = '' OR c."countryId" = @country_id::text)
   AND (@status::text = '' OR c."status"::text = @status::text)
   AND (@search::text = '' OR position(lower(@search::text) in lower(c."name")) > 0)
@@ -44,12 +61,29 @@ WHERE (@country_id::text = '' OR c."countryId" = @country_id::text)
 -- name: CityByID :one
 SELECT c."id", c."countryId", co."name" AS "countryName", co."code" AS "countryCode", co."slug" AS "countrySlug",
        c."name", c."status"::text AS "status", c."latitude", c."longitude", c."createdByAdminId",
-       c."deactivatedAt", c."deactivatedByAdminId", c."deactivationReason",
+       d."createdAt" AS "deactivatedAt", d."adminUserId" AS "deactivatedByAdminId", COALESCE(d."reason", '')::text AS "deactivationReason",
        trim(concat(u."firstName", ' ', u."lastName"))::text AS "deactivatedByName",
        c."createdAt", c."updatedAt"
 FROM "City" c
 JOIN "Country" co ON co."id" = c."countryId"
-LEFT JOIN "AdminUser" u ON u."id" = c."deactivatedByAdminId"
+LEFT JOIN LATERAL (
+  -- The deactivation facts of an INACTIVE city come from its AuditLog (slice
+  -- 12, D1; the columns are gone): the latest "city.deactivated" row, unless a
+  -- later "city.activated" row exists (then the audit does not explain the
+  -- current state, and nothing is shown rather than a stale reason). Express
+  -- and Go both wrote this action with the reason in metadata.reason.
+  SELECT a."createdAt", a."adminUserId", (a."metadata" ->> 'reason')::text AS "reason"
+  FROM "AuditLog" a
+  WHERE c."status" = 'INACTIVE'
+    AND a."entityType" = 'City' AND a."entityId" = c."id" AND a."action" = 'city.deactivated'
+    AND NOT EXISTS (
+      SELECT 1 FROM "AuditLog" b
+      WHERE b."entityType" = 'City' AND b."entityId" = c."id" AND b."action" = 'city.activated'
+        AND b."createdAt" > a."createdAt")
+  ORDER BY a."createdAt" DESC, a."id" DESC
+  LIMIT 1
+) d ON true
+LEFT JOIN "AdminUser" u ON u."id" = d."adminUserId"
 WHERE c."id" = @id;
 
 -- name: CityCountry :one
@@ -91,16 +125,15 @@ SET "name" = coalesce(sqlc.narg(name)::text, "name"),
 WHERE "id" = @id AND "updatedAt" = @expected;
 
 -- name: ActivateCity :execrows
--- The deactivation columns are temporary compatibility fields (slice 12 drops them).
+-- Who deactivated a city, when and why is its "city.deactivated" AuditLog row,
+-- written in the same transaction (slice 12, D1); the row only changes status.
 UPDATE "City"
-SET "status" = 'ACTIVE', "deactivatedAt" = NULL, "deactivatedByAdminId" = NULL, "deactivationReason" = NULL,
-    "updatedAt" = @now
+SET "status" = 'ACTIVE', "updatedAt" = @now
 WHERE "id" = @id AND "updatedAt" = @expected;
 
 -- name: DeactivateCity :execrows
 UPDATE "City"
-SET "status" = 'INACTIVE', "deactivatedAt" = @now, "deactivatedByAdminId" = @actor_id, "deactivationReason" = @reason,
-    "updatedAt" = @now
+SET "status" = 'INACTIVE', "updatedAt" = @now
 WHERE "id" = @id AND "updatedAt" = @expected;
 
 -- name: InsertCityAudit :exec

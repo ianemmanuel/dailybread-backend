@@ -45,6 +45,10 @@ func TestEffectivePermissions(t *testing.T) {
 		{"an inactive pool entry is ignored", admin(func(a *Record) {
 			a.RolePool = []PermissionRow{perm(mealsRead, true), perm(mealsMod, false)}
 		}), []PermissionKey{mealsRead}},
+		{"a grant left on a retired key (slice 12: settings:zones:set_level) is no authority", admin(func(a *Record) {
+			a.Grants = []PermissionRow{perm(mealsRead, true), perm("settings:zones:set_level", false)}
+			a.RolePool = []PermissionRow{perm(mealsRead, true)}
+		}), []PermissionKey{mealsRead}},
 		{"pool membership is never a grant", admin(func(a *Record) { a.Grants = nil }), nil},
 		{"a role-less admin gets nothing", admin(func(a *Record) { a.RoleName, a.HasRole = "", false }), nil},
 		{"suspended gets nothing", admin(func(a *Record) { a.Status = "suspended" }), nil},

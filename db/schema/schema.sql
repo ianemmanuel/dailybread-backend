@@ -62,14 +62,6 @@ CREATE TYPE "AppealStatus" AS ENUM ('OPEN', 'UNDER_REVIEW', 'UPHELD', 'OVERTURNE
 CREATE TYPE "AdminNotificationType" AS ENUM ('COMPLIANCE_CASE_STALE', 'APPEAL_STALE_UNCLAIMED', 'APPEAL_ESCALATED', 'APPEAL_RESOLVED', 'PROFILE_STALE_FLAGGED', 'ZONE_STATUS_CHANGED', 'ZONE_CAPABILITY_CHANGED', 'OUTLET_AUTO_SUSPENDED', 'PROFILE_FLAGGED', 'PAYOUT_ACCOUNT_NEEDS_REVIEW', 'PAYOUT_ACCOUNT_ESCALATED', 'PAYOUT_ACCOUNT_ASSIGNED');
 -- Create enum type "ProfileReviewStatus"
 CREATE TYPE "ProfileReviewStatus" AS ENUM ('AUTO_APPROVED', 'FLAGGED', 'MANUALLY_APPROVED', 'MANUALLY_REJECTED');
--- Create enum type "ZoneLevel"
-CREATE TYPE "ZoneLevel" AS ENUM ('REGISTRATION_ONLY', 'MARKETPLACE', 'PLATFORM_DELIVERY', 'FULL_OPERATIONS');
--- Create enum type "ZoneOperationalStatus"
-CREATE TYPE "ZoneOperationalStatus" AS ENUM ('ACTIVE', 'SUSPENDED', 'MAINTENANCE', 'EMERGENCY');
--- Create enum type "MarketSignalType"
-CREATE TYPE "MarketSignalType" AS ENUM ('MERCHANT_INTEREST', 'CUSTOMER_INTEREST');
--- Create enum type "MarketSignalStatus"
-CREATE TYPE "MarketSignalStatus" AS ENUM ('OPEN', 'ACTIONED', 'DISMISSED');
 -- Create enum type "OutletClearanceStatus"
 CREATE TYPE "OutletClearanceStatus" AS ENUM ('PENDING_DOCUMENTS', 'CLEARED');
 -- Create enum type "OutletInspectionPolicy"
@@ -380,36 +372,19 @@ CREATE TABLE "City" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "countryId" text NOT NULL,
   "name" text NOT NULL,
-  "code" text NULL,
-  "timezone" text NULL,
   "latitude" double precision NULL,
   "longitude" double precision NULL,
   "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
   "createdByAdminId" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "boundary" jsonb NULL,
-  "boundarySetAt" timestamp(3) NULL,
-  "boundarySetById" text NULL,
-  "boundarySource" text NULL,
-  "boundingBox" jsonb NULL,
-  "osmId" text NULL,
-  "slug" text NULL,
-  "deactivatedAt" timestamp(3) NULL,
-  "deactivatedByAdminId" text NULL,
-  "deactivationReason" text NULL,
   PRIMARY KEY ("id"),
-  CONSTRAINT "City_code_key" UNIQUE ("code"),
   CONSTRAINT "City_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "City_countryId_idx" to table: "City"
 CREATE INDEX "City_countryId_idx" ON "City" ("countryId");
 -- Create index "City_countryId_name_key" to table: "City"
 CREATE UNIQUE INDEX "City_countryId_name_key" ON "City" ("countryId", "name");
--- Create index "City_slug_idx" to table: "City"
-CREATE INDEX "City_slug_idx" ON "City" ("slug");
--- Create index "City_slug_key" to table: "City"
-CREATE UNIQUE INDEX "City_slug_key" ON "City" ("slug");
 -- Create index "City_status_idx" to table: "City"
 CREATE INDEX "City_status_idx" ON "City" ("status");
 -- Create "AdminUserScope" table
@@ -1091,39 +1066,6 @@ CREATE TABLE "DiscountMenuItem" (
 );
 -- Create index "DiscountMenuItem_menuItemId_idx" to table: "DiscountMenuItem"
 CREATE INDEX "DiscountMenuItem_menuItemId_idx" ON "DiscountMenuItem" ("menuItemId");
--- Create "Zone" table
-CREATE TABLE "Zone" (
-  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
-  "cityId" text NOT NULL,
-  "name" text NOT NULL,
-  "boundaries" jsonb NOT NULL,
-  "level" "ZoneLevel" NOT NULL DEFAULT 'REGISTRATION_ONLY',
-  "levelChangedAt" timestamp(3) NULL,
-  "levelChangedByAdminId" text NULL,
-  "levelChangeReason" text NULL,
-  "operationalStatus" "ZoneOperationalStatus" NOT NULL DEFAULT 'ACTIVE',
-  "operationalStatusReason" text NULL,
-  "operationalStatusChangedAt" timestamp(3) NULL,
-  "operationalStatusChangedById" text NULL,
-  "pausedUntil" timestamp(3) NULL,
-  "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
-  "createdByAdminId" text NULL,
-  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "publicName" text NOT NULL,
-  PRIMARY KEY ("id"),
-  CONSTRAINT "Zone_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE CASCADE
-);
--- Create index "Zone_cityId_idx" to table: "Zone"
-CREATE INDEX "Zone_cityId_idx" ON "Zone" ("cityId");
--- Create index "Zone_cityId_name_key" to table: "Zone"
-CREATE UNIQUE INDEX "Zone_cityId_name_key" ON "Zone" ("cityId", "name");
--- Create index "Zone_level_idx" to table: "Zone"
-CREATE INDEX "Zone_level_idx" ON "Zone" ("level");
--- Create index "Zone_operationalStatus_idx" to table: "Zone"
-CREATE INDEX "Zone_operationalStatus_idx" ON "Zone" ("operationalStatus");
--- Create index "Zone_status_idx" to table: "Zone"
-CREATE INDEX "Zone_status_idx" ON "Zone" ("status");
 -- Create "Outlet" table
 CREATE TABLE "Outlet" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -1166,15 +1108,13 @@ CREATE TABLE "Outlet" (
   "rejectionReason" text NULL,
   "adminSuspensionReason" text NULL,
   "adminBanReason" text NULL,
-  "zoneId" text NULL,
   "clearanceStatus" "OutletClearanceStatus" NOT NULL DEFAULT 'CLEARED',
   "clearanceUpdatedAt" timestamp(3) NULL,
   "deliveryFeeMinor" integer NULL,
   "minimumOrderMinor" integer NULL,
   PRIMARY KEY ("id"),
   CONSTRAINT "Outlet_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT "Outlet_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "Outlet_zoneId_fkey" FOREIGN KEY ("zoneId") REFERENCES "Zone" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+  CONSTRAINT "Outlet_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
 );
 -- Create index "Outlet_adminStatus_idx" to table: "Outlet"
 CREATE INDEX "Outlet_adminStatus_idx" ON "Outlet" ("adminStatus");
@@ -1192,8 +1132,6 @@ CREATE UNIQUE INDEX "Outlet_merchantId_name_key" ON "Outlet" ("merchantId", "nam
 CREATE INDEX "Outlet_slug_idx" ON "Outlet" ("slug");
 -- Create index "Outlet_slug_key" to table: "Outlet"
 CREATE UNIQUE INDEX "Outlet_slug_key" ON "Outlet" ("slug");
--- Create index "Outlet_zoneId_idx" to table: "Outlet"
-CREATE INDEX "Outlet_zoneId_idx" ON "Outlet" ("zoneId");
 -- Create "DiscountOutlet" table
 CREATE TABLE "DiscountOutlet" (
   "discountId" text NOT NULL,
@@ -1296,37 +1234,6 @@ CREATE INDEX "HeroPromotion_countryId_status_idx" ON "HeroPromotion" ("countryId
 CREATE INDEX "HeroPromotion_deletedAt_idx" ON "HeroPromotion" ("deletedAt");
 -- Create index "HeroPromotion_status_scope_startsAt_endsAt_idx" to table: "HeroPromotion"
 CREATE INDEX "HeroPromotion_status_scope_startsAt_endsAt_idx" ON "HeroPromotion" ("status", "scope", "startsAt", "endsAt");
--- Create "MarketSignal" table
-CREATE TABLE "MarketSignal" (
-  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
-  "type" "MarketSignalType" NOT NULL,
-  "cityId" text NOT NULL,
-  "zoneId" text NULL,
-  "latitude" double precision NOT NULL,
-  "longitude" double precision NOT NULL,
-  "withinCityBoundary" boolean NOT NULL DEFAULT false,
-  "merchantAccountId" text NULL,
-  "contactName" text NULL,
-  "contactEmail" text NULL,
-  "contactPhone" text NULL,
-  "note" text NULL,
-  "source" text NULL,
-  "status" "MarketSignalStatus" NOT NULL DEFAULT 'OPEN',
-  "reviewedByAdminId" text NULL,
-  "reviewedAt" timestamp(3) NULL,
-  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY ("id"),
-  CONSTRAINT "MarketSignal_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "MarketSignal_merchantAccountId_fkey" FOREIGN KEY ("merchantAccountId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
-  CONSTRAINT "MarketSignal_zoneId_fkey" FOREIGN KEY ("zoneId") REFERENCES "Zone" ("id") ON UPDATE CASCADE ON DELETE SET NULL
-);
--- Create index "MarketSignal_cityId_type_status_idx" to table: "MarketSignal"
-CREATE INDEX "MarketSignal_cityId_type_status_idx" ON "MarketSignal" ("cityId", "type", "status");
--- Create index "MarketSignal_status_idx" to table: "MarketSignal"
-CREATE INDEX "MarketSignal_status_idx" ON "MarketSignal" ("status");
--- Create index "MarketSignal_zoneId_idx" to table: "MarketSignal"
-CREATE INDEX "MarketSignal_zoneId_idx" ON "MarketSignal" ("zoneId");
 -- Create "Meal" table
 CREATE TABLE "Meal" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,

@@ -92,20 +92,17 @@ func (r *runner) ins(table string, cols []string, vals ...any) (string, error) {
 // already covers this ground. Area A is the market whose point policy is
 // each address's serviceability (geography slice 10), and, with area B (a
 // second listed market, no addresses) and area C (a draft, never listed),
-// what the customer's chosen markets (ConsumerMarket) are keyed by. The
-// areas' slugs differ from every City slug on purpose: a market is never a
-// City. The cities remain for admin scopes and outlets.
+// what the customer's chosen markets (ConsumerMarket) are keyed by. A market
+// is never a City; the cities (localities: a name and a status, slice 12)
+// remain for admin scopes and outlets.
 const (
-	cityABoundary = `{"type":"Polygon","coordinates":[[[-20.4,-41.4],[-20.1,-41.4],[-20.1,-41.2],[-20.4,-41.2],[-20.4,-41.4]]]}`
-	cityABox      = `{"north":-41.2,"south":-41.4,"east":-20.1,"west":-20.4}`
-	areaA         = cityABoundary
-	areaB         = `{"type":"Polygon","coordinates":[[[-20.0,-41.4],[-19.8,-41.4],[-19.8,-41.2],[-20.0,-41.2],[-20.0,-41.4]]]}`
+	areaA = `{"type":"Polygon","coordinates":[[[-20.4,-41.4],[-20.1,-41.4],[-20.1,-41.2],[-20.4,-41.2],[-20.4,-41.4]]]}`
+	areaB = `{"type":"Polygon","coordinates":[[[-20.0,-41.4],[-19.8,-41.4],[-19.8,-41.2],[-20.0,-41.2],[-20.0,-41.4]]]}`
 	// Central: active, ordering on. Annex: a draft (§5.2 rule 4: not open).
 	zoneCentral = `{"type":"Polygon","coordinates":[[[-20.3,-41.38],[-20.22,-41.38],[-20.22,-41.22],[-20.3,-41.22],[-20.3,-41.38]]]}`
 	zoneAnnex   = `{"type":"MultiPolygon","coordinates":[[[[-20.2,-41.38],[-20.12,-41.38],[-20.12,-41.22],[-20.2,-41.22],[-20.2,-41.38]]]]}`
 	// A restriction blocking ordering, in the area outside every zone.
 	restrictionGate = `{"type":"Polygon","coordinates":[[[-20.2,-41.4],[-20.1,-41.4],[-20.1,-41.385],[-20.2,-41.385],[-20.2,-41.4]]]}`
-	cityCBoundary   = `{"type":"Polygon","coordinates":[[[30.0,-2.0],[30.2,-2.0],[30.2,-1.8],[30.0,-1.8],[30.0,-2.0]]]}`
 )
 
 func (r *runner) geography() error {
@@ -117,18 +114,17 @@ func (r *runner) geography() error {
 		"Sessiondiff "+m, "X"+strings.ToUpper(m), "KES", "KES", "+999", "sessiondiff-"+m, "ACTIVE", true); err != nil {
 		return err
 	}
-	if r.cityA, err = r.ins("City", []string{"countryId", "name", "timezone", "slug", "status", "boundary", "boundingBox"},
-		r.country, "Diffton", "Africa/Nairobi", "diffton-"+m, "ACTIVE", cityABoundary, cityABox); err != nil {
+	if r.cityA, err = r.ins("City", []string{"countryId", "name", "status"},
+		r.country, "Diffton", "ACTIVE"); err != nil {
 		return err
 	}
-	// ACTIVE without a boundary: in the operating list, serviceability unknown.
-	if r.cityB, err = r.ins("City", []string{"countryId", "name", "timezone", "slug", "status"},
-		r.country, "Ashby", "Africa/Nairobi", "ashby-"+m, "ACTIVE"); err != nil {
+	if r.cityB, err = r.ins("City", []string{"countryId", "name", "status"},
+		r.country, "Ashby", "ACTIVE"); err != nil {
 		return err
 	}
 	// INACTIVE: never operating; an admin scoped to it has an invalid scope.
-	if r.cityC, err = r.ins("City", []string{"countryId", "name", "timezone", "slug", "status", "boundary"},
-		r.country, "Closedham", "Africa/Nairobi", "closedham-"+m, "INACTIVE", cityCBoundary); err != nil {
+	if r.cityC, err = r.ins("City", []string{"countryId", "name", "status"},
+		r.country, "Closedham", "INACTIVE"); err != nil {
 		return err
 	}
 	var taken int

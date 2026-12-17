@@ -6,7 +6,7 @@
 
 -- name: MerchantCities :many
 -- The ACTIVE cities of one country (the outlet address locality, P3's list).
-SELECT "id", "name", "code" FROM "City"
+SELECT "id", "name" FROM "City"
 WHERE "countryId" = @country_id AND "status" = 'ACTIVE'
 ORDER BY "name", "id";
 

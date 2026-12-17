@@ -101,7 +101,7 @@ func newFixture(t *testing.T) *fixture {
 		VALUES ('Geo Writes', 'QZ', 'KES', '+999', $1, 'INACTIVE', '2026-01-01T00:00:00Z') RETURNING "id"`, f.slug).Scan(&f.country); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO "City" ("name", "slug", "countryId", "timezone", "status") VALUES ('Geo City', 'geo-writes-city', $1, 'Africa/Nairobi', 'ACTIVE')`, f.country); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO "City" ("name", "countryId", "status") VALUES ('Geo City', $1, 'ACTIVE')`, f.country); err != nil {
 		t.Fatal(err)
 	}
 	f.addArea("geo-writes-area", true, false)
