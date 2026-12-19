@@ -34,6 +34,11 @@ FROM "MarketplaceArea" a
 JOIN "Country" c ON c."id" = a."countryId"
 WHERE a."id" = @id;
 
+-- The operations name of each area, for the admin session's MARKET label
+-- (slice 13). A label only: authorization reads its own three facts (IAM).
+-- name: AreaNames :many
+SELECT "id", "name" FROM "MarketplaceArea" WHERE "id" = ANY(@ids::text[]);
+
 -- name: GetAreaCountry :one
 SELECT "id", "name", "code" FROM "Country" WHERE "id" = @id;
 

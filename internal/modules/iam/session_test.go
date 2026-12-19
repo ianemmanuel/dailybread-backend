@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +22,17 @@ import (
 type navCalls struct{ compliance, appeals, profiles, meals int }
 
 type fakeNav struct{ calls *navCalls }
+
+// MarketNames knows one area; an unknown id is absent, as in Geography.
+func (fakeNav) MarketNames(_ context.Context, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, id := range ids {
+		if id == "nbo" {
+			out[id] = "Nairobi Metro"
+		}
+	}
+	return out, nil
+}
 
 func (f fakeNav) HasOpenComplianceIssues(context.Context, []string) (bool, error) {
 	f.calls.compliance++
@@ -67,7 +79,7 @@ func sessionServer(t *testing.T, dir fakeDir, calls *navCalls) (func(path, token
 	}
 	nav := fakeNav{calls: calls}
 	m := iam.New(realms, iam.Deps{Directory: dir, Tenants: fakeTenants{}, Sessions: iam.SessionContributors{
-		MerchantNav: nav, MealNav: nav, Merchant: fakeLifecycle{}, Customer: fakeCustomer{},
+		MerchantNav: nav, MealNav: nav, Markets: nav, Merchant: fakeLifecycle{}, Customer: fakeCustomer{},
 	}})
 	authns := m.Authenticators()
 	rt := httpx.NewRouter()
@@ -137,11 +149,12 @@ func TestAdminSessionBytes(t *testing.T) {
 			`,"hasOpenComplianceIssues":true,"hasOpenAppealIssues":false,"hasFlaggedProfiles":true,"hasFlaggedMeals":false}}`,
 			navCalls{1, 1, 1, 1}},
 		// MARKET: no country in countryIds (it never acts country-wide), its
-		// area and the area's country as a label; no dots (country-level
-		// figures) and no queries.
+		// area and the area's country as a label, and the area's name (Go
+		// only, last in scope); no dots (country-level figures) and no queries.
 		{"u_market", `{"status":"success","data":{"id":"adm_1","email":"ops@example.test","firstName":"Ada","lastName":"Ops","middleName":null,` +
 			`"role":{"name":"merchant_ops","displayName":"Merchant Ops"},"permissions":` + perms + `,` +
-			scope("true", "null", "false", `[]`, `["nbo"]`, `"ke"`, "MARKET", `[{"id":"s2","adminUserId":"adm_1","scopeType":"MARKET","countryId":"ke","marketplaceAreaId":"nbo"}]`) + `}}`,
+			strings.TrimSuffix(scope("true", "null", "false", `[]`, `["nbo"]`, `"ke"`, "MARKET", `[{"id":"s2","adminUserId":"adm_1","scopeType":"MARKET","countryId":"ke","marketplaceAreaId":"nbo"}]`), "}") +
+			`,"market":{"id":"nbo","name":"Nairobi Metro"}}` + `}}`,
 			navCalls{}},
 		// GLOBAL: no dots, no queries.
 		{"u_global", `{"status":"success","data":{"id":"adm_1","email":"ops@example.test","firstName":"Ada","lastName":"Ops","middleName":"Q",` +

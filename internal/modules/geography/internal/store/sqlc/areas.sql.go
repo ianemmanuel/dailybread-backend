@@ -11,6 +11,37 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const areaNames = `-- name: AreaNames :many
+SELECT "id", "name" FROM "MarketplaceArea" WHERE "id" = ANY($1::text[])
+`
+
+type AreaNamesRow struct {
+	ID   string
+	Name string
+}
+
+// The operations name of each area, for the admin session's MARKET label
+// (slice 13). A label only: authorization reads its own three facts (IAM).
+func (q *Queries) AreaNames(ctx context.Context, ids []string) ([]AreaNamesRow, error) {
+	rows, err := q.db.Query(ctx, areaNames, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AreaNamesRow
+	for rows.Next() {
+		var i AreaNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const areaSnapshot = `-- name: AreaSnapshot :one
 SELECT (to_jsonb(a) - 'geom')::jsonb AS "snapshot" FROM "MarketplaceArea" a WHERE a."id" = $1
 `

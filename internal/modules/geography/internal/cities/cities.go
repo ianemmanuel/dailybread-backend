@@ -284,6 +284,10 @@ type listResult struct {
 	Page       int    `json:"page"`
 	PageSize   int    `json:"pageSize"`
 	TotalPages int    `json:"totalPages"`
+	// CanCreate: whether this viewer may create one at all (the write key and a
+	// GLOBAL or COUNTRY scope; a MARKET admin writes no geography, slice 13),
+	// so a client offers the action only when the write could succeed.
+	CanCreate bool `json:"canCreate"`
 }
 
 // List serves GET …/cities. Sorting by outletCount needs Merchant Management's
@@ -319,7 +323,8 @@ func (h *Handlers) List(w http.ResponseWriter, r *http.Request) error {
 	if utf8.RuneCountInString(search) > maxName {
 		search = string([]rune(search)[:maxName])
 	}
-	res := listResult{Items: []City{}, Page: page, PageSize: pageSize}
+	res := listResult{Items: []City{}, Page: page, PageSize: pageSize,
+		CanCreate: v.canWrite && (v.tier == iam.TierGlobal || v.tier == iam.TierCountry)}
 	if v.none {
 		return httpx.OK(w, res)
 	}

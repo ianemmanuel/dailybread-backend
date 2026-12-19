@@ -828,3 +828,27 @@ func TestLegacyGeographyModelIsGone(t *testing.T) {
 		t.Error("GeoStatus must stay (Country, City, tax rates)")
 	}
 }
+
+// canCreate on the list is the create rule (slice 13): the write key with a
+// GLOBAL or COUNTRY scope; a MARKET admin creates no city.
+func TestListSaysWhetherTheViewerMayCreate(t *testing.T) {
+	f := newFx(t)
+	for _, c := range []struct {
+		name  string
+		scope iam.Scope
+		want  bool
+	}{
+		{"GLOBAL", iam.GlobalScope, true},
+		{"COUNTRY", iam.CountryScope(f.countryA), true},
+		{"MARKET", iam.MarketScope("cities-test-area", f.countryA), false},
+	} {
+		r := f.call(c.scope, "list", "", "", "")
+		var body struct{ CanCreate *bool }
+		if err := json.Unmarshal(r.Data, &body); err != nil || body.CanCreate == nil {
+			t.Fatalf("%s: no canCreate in %s", c.name, r.Raw)
+		}
+		if *body.CanCreate != c.want {
+			t.Errorf("%s: canCreate %v, want %v", c.name, *body.CanCreate, c.want)
+		}
+	}
+}

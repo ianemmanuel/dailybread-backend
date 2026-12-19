@@ -282,7 +282,11 @@ func (h *ZoneHandlers) ListZones(w http.ResponseWriter, r *http.Request) error {
 	return httpx.OK(w, struct {
 		Items []Zone `json:"items"`
 		Total int    `json:"total"`
-	}{items, len(items)})
+		// CanCreate: whether this viewer may create one at all (the write key and a
+		// GLOBAL or COUNTRY scope; a MARKET admin writes no geography, slice 13),
+		// so a client offers the action only when the write could succeed.
+		CanCreate bool `json:"canCreate"`
+	}{items, len(items), v.canWriteZones && !v.none && !v.market})
 }
 
 // GetZone serves GET …/operational-zones/{id}.

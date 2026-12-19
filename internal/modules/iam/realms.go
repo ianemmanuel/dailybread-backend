@@ -56,7 +56,7 @@ var realmDefs = []realmDef{
 			return r
 		},
 		session: func(c SessionContributors) (string, auth.Policy, httpx.HandlerFunc) {
-			h := &admin.Session{MerchantNav: c.MerchantNav, MealNav: c.MealNav}
+			h := &admin.Session{MerchantNav: c.MerchantNav, MealNav: c.MealNav, Markets: c.Markets}
 			return "/api/admin/v1/auth/session", admin.SelfScoped("the admin's own session"), h.Serve
 		},
 		// 8F-2d: served, but the gateway sends /webhooks/clerk/admin to

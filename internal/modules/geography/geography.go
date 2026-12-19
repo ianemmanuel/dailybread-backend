@@ -182,6 +182,7 @@ type Module struct {
 	merchants *merchantgeo.Handlers
 	customers *customergeo.Handlers
 	outside   *areas.OutsideHandlers
+	names     *store.Areas
 }
 
 // New returns the module over db (a pool, or a transaction in tests). The
@@ -210,6 +211,7 @@ func New(db store.DB, d Deps) *Module {
 			Outlets: d.OutletLocations},
 		zones:    &areas.ZoneHandlers{Store: store.NewZones(db), Outbox: d.Outbox},
 		restrict: &areas.RestrictionHandlers{Store: store.NewRestrictions(db), Outbox: d.Outbox},
+		names:    store.NewAreas(db),
 	}
 }
 
@@ -391,3 +393,11 @@ type ListedMarket = customergeo.ListedMarket
 func (m *Module) ListedMarkets(ctx context.Context) ([]ListedMarket, error) {
 	return m.customers.ListedMarkets(ctx)
 }
+
+// MarketNames answers the admin session's MARKET label (iam.MarketNames):
+// each area's operations name, by id. Read-only.
+func (m *Module) MarketNames(ctx context.Context, ids []string) (map[string]string, error) {
+	return m.names.AreaNames(ctx, ids)
+}
+
+var _ iam.MarketNames = (*Module)(nil)

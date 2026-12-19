@@ -33,7 +33,15 @@ type tcase struct {
 	// when Express refuses first, Go then answers 200, and Express, asked
 	// again, returns Go's bytes from the row Go created.
 	provisions bool
+	// goOnly: the exact bytes Go adds that Express never sends (slice 13: a
+	// MARKET session's scope.market, because Express may not read an area's
+	// name). The case requires them in Go's body exactly once and never in
+	// Express's, removes them, and compares the rest byte for byte.
+	goOnly string
 }
+
+// areaAName is the fixture area of the MARKET admin case, as Go's session names it.
+const areaAName = "Diffton Ops"
 
 type runner struct {
 	ctx     context.Context
@@ -130,7 +138,7 @@ func (r *runner) geography() error {
 		return fmt.Errorf("a marketplace area of the dev database already covers the fixture ground; move the fixtures")
 	}
 	area, err := r.ins("MarketplaceArea", []string{"countryId", "name", "publicName", "slug", "timezone", "boundaries", "authorizedAt"},
-		r.country, "Diffton Ops", "Diffton", "diffton-area-"+m, "Africa/Nairobi", areaA, at("2026-11-01T00:00:00Z"))
+		r.country, areaAName, "Diffton", "diffton-area-"+m, "Africa/Nairobi", areaA, at("2026-11-01T00:00:00Z"))
 	if err != nil {
 		return err
 	}
@@ -279,6 +287,9 @@ func (r *runner) admins() error {
 		}
 		if s.name == "admin-country" {
 			r.countryAdmin = id
+		}
+		if s.name == "admin-market" {
+			c.goOnly = `,"market":{"id":"` + r.areaA + `","name":"` + areaAName + `"}`
 		}
 	}
 	return nil
@@ -572,6 +583,12 @@ func (r *runner) compare(c *tcase) outcome {
 	o.what = describe(string(c.realm), eb)
 	if c.provisions {
 		return r.compareProvisioned(c, o, get, eb, gb)
+	}
+	if c.goOnly != "" {
+		if n := strings.Count(string(gb), c.goOnly); n != 1 || strings.Contains(string(eb), c.goOnly) {
+			o.diffs = append(o.diffs, fmt.Sprintf("go-only field: %d in go (want 1), in express %v (want false)", n, strings.Contains(string(eb), c.goOnly)))
+		}
+		gb = []byte(strings.Replace(string(gb), c.goOnly, "", 1))
 	}
 	if o.expStatus != o.goStatus {
 		o.diffs = append(o.diffs, fmt.Sprintf("status %d vs %d", o.expStatus, o.goStatus))

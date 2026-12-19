@@ -33,10 +33,17 @@ type MealNavFlags interface {
 	HasFlaggedMeals(ctx context.Context, countryIDs []string) (bool, error)
 }
 
+// MarketNames answers a MARKET scope's label (Geography): each area's
+// operations name, by id. A label only; authorization never reads it.
+type MarketNames interface {
+	MarketNames(ctx context.Context, ids []string) (map[string]string, error)
+}
+
 // Session serves GET /api/admin/v1/auth/session.
 type Session struct {
 	MerchantNav MerchantNavFlags
 	MealNav     MealNavFlags
+	Markets     MarketNames
 }
 
 type adminSessionRole struct {
@@ -63,6 +70,15 @@ type adminSessionScope struct {
 	MarketCountryID    *string                `json:"marketCountryId"`
 	Tier               Tier                   `json:"tier"`
 	Scopes             []adminSessionScopeRow `json:"scopes"`
+	// Market names a valid MARKET scope's area, for display (slice 13); absent
+	// for every other tier. Go only: Express may not read an area's name, so
+	// cmd/sessiondiff checks it and compares the rest byte for byte.
+	Market *adminSessionMarket `json:"market,omitempty"`
+}
+
+type adminSessionMarket struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // adminSession is AdminSessionData (admin.session.service.ts buildAdminSession),
@@ -112,6 +128,15 @@ func (h *Session) Serve(w http.ResponseWriter, r *http.Request) error {
 	}
 	if ad.Role != "" {
 		s.Role = &adminSessionRole{Name: ad.Role, DisplayName: ad.Profile.RoleDisplayName}
+	}
+	if ids := ad.Scope.MarketplaceAreaIDs(); ad.Scope.Tier() == TierMarket && len(ids) == 1 {
+		names, err := h.Markets.MarketNames(r.Context(), ids)
+		if err != nil {
+			return err
+		}
+		if name, ok := names[ids[0]]; ok {
+			s.Scope.Market = &adminSessionMarket{ID: ids[0], Name: name}
+		}
 	}
 	if ad.ScopeInvalidReason != "" {
 		reason := string(ad.ScopeInvalidReason)

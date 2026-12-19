@@ -712,3 +712,66 @@ func TestOSMPreview(t *testing.T) {
 	expectCode(t, "Nominatim down", f.call(f.global(), f.actor, f.h.OSMPreview, "GET", "", "countryId="+f.countryA+"&q=x", ""),
 		http.StatusBadGateway, "OSM_UNAVAILABLE")
 }
+
+// AreaNames is the admin session's MARKET label (slice 13): the operations
+// name by id, whatever the area's state; an unknown id is absent.
+func TestAreaNames(t *testing.T) {
+	f := newFixture(t)
+	a := f.mustCreate(f.countryA, "Names Ops", "geo-names-a", square(-30, -40, 0.1))
+	names, err := store.NewAreas(f.tx).AreaNames(context.Background(), []string{a.ID, "no-such-area"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(names) != 1 || names[a.ID] != "Names Ops" {
+		t.Fatalf("names = %v, want only %s → Names Ops", names, a.ID)
+	}
+}
+
+// canCreate on the area, zone and restriction lists is the create rule
+// itself (slice 13): the write key with a GLOBAL or COUNTRY scope. A MARKET
+// admin writes no geography whatever keys it holds; no key, no create.
+func TestListsSayWhetherTheViewerMayCreate(t *testing.T) {
+	f := newFixture(t)
+	a := f.mustCreate(f.countryA, "Create Ops", "geo-cancreate", square(-30, -40, 0.1))
+	zones := &ZoneHandlers{Store: store.NewZones(f.tx)}
+	restrictions := &RestrictionHandlers{Store: store.NewRestrictions(f.tx)}
+	canCreate := func(hf httpx.HandlerFunc, ctx context.Context) bool {
+		req := httptest.NewRequest("GET", "/api/admin/v1/geography/x", nil).WithContext(ctx)
+		rec := httptest.NewRecorder()
+		if err := hf(rec, req); err != nil {
+			t.Fatal(err)
+		}
+		var body struct {
+			Data struct{ CanCreate *bool }
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Data.CanCreate == nil {
+			t.Fatalf("no canCreate in %s", rec.Body.String())
+		}
+		return *body.Data.CanCreate
+	}
+	bg := context.Background()
+	for _, c := range []struct {
+		name  string
+		scope iam.Scope
+		want  bool
+	}{
+		{"GLOBAL", iam.GlobalScope, true},
+		{"COUNTRY", iam.CountryScope(f.countryA), true},
+		{"MARKET", iam.MarketScope(a.ID, f.countryA), false},
+		{"none", iam.NoScope, false},
+	} {
+		ctx := admintest.WithAdminPermissions(bg, f.actor, c.scope,
+			iam.PermSettingsGeographyWrite, iam.PermSettingsZonesWrite, iam.PermSettingsRestrictionsWrite)
+		for what, hf := range map[string]httpx.HandlerFunc{"areas": f.h.List, "zones": zones.ListZones, "restrictions": restrictions.ListRestrictions} {
+			if got := canCreate(hf, ctx); got != c.want {
+				t.Errorf("%s %s: canCreate %v, want %v", c.name, what, got, c.want)
+			}
+		}
+	}
+	noKeys := admintest.WithAdminPermissions(bg, f.actor, iam.GlobalScope)
+	for what, hf := range map[string]httpx.HandlerFunc{"areas": f.h.List, "zones": zones.ListZones, "restrictions": restrictions.ListRestrictions} {
+		if canCreate(hf, noKeys) {
+			t.Errorf("GLOBAL without the write key %s: canCreate true", what)
+		}
+	}
+}

@@ -139,6 +139,7 @@ type (
 type SessionContributors struct {
 	MerchantNav MerchantNavFlags
 	MealNav     MealNavFlags
+	Markets     MarketNames
 	Merchant    MerchantSessions
 	Customer    CustomerSessions
 }
@@ -146,6 +147,7 @@ type SessionContributors struct {
 type (
 	MerchantNavFlags  = admin.MerchantNavFlags
 	MealNavFlags      = admin.MealNavFlags
+	MarketNames       = admin.MarketNames
 	ReviewerCaseload  = admin.ReviewerCaseload
 	MerchantSessions  = merchant.Sessions
 	MerchantLifecycle = merchant.Lifecycle
