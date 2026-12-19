@@ -13,7 +13,7 @@ package countries
 //	C10 PATCH /api/admin/v1/countries/{ref}/inspection-policy        setOutletInspectionPolicy
 //
 // Every write is GLOBAL-only, checked before the country is looked up (so a
-// COUNTRY or CITY admin gets the same 403 for any ref, as in Express). The
+// COUNTRY or MARKET admin gets the same 403 for any ref, as in Express). The
 // differences from Express, all deliberate:
 //   - the update, its AuditLog row and its outbox event commit in one
 //     transaction: an audit failure rolls the write back (G-11/G-26; Express

@@ -21,7 +21,7 @@ CREATE TYPE "MealStatus" AS ENUM ('ACTIVE', 'SUSPENDED', 'BANNED');
 -- Create enum type "DocumentTypeStatus"
 CREATE TYPE "DocumentTypeStatus" AS ENUM ('ACTIVE', 'INACTIVE', 'DEPRECATED', 'ARCHIVED');
 -- Create enum type "AdminScopeType"
-CREATE TYPE "AdminScopeType" AS ENUM ('GLOBAL', 'COUNTRY', 'CITY');
+CREATE TYPE "AdminScopeType" AS ENUM ('GLOBAL', 'COUNTRY', 'MARKET');
 -- Create enum type "ConsumerStatus"
 CREATE TYPE "ConsumerStatus" AS ENUM ('ACTIVE', 'SUSPENDED', 'DELETED');
 -- Create enum type "AdminUserStatus"
@@ -393,19 +393,18 @@ CREATE TABLE "AdminUserScope" (
   "adminUserId" text NOT NULL,
   "scopeType" "AdminScopeType" NOT NULL,
   "countryId" text NULL,
-  "cityId" text NULL,
+  "marketplaceAreaId" text NULL,
   PRIMARY KEY ("id"),
   CONSTRAINT "AdminUserScope_adminUserId_fkey" FOREIGN KEY ("adminUserId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "AdminUserScope_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
   CONSTRAINT "AdminUserScope_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
-  CONSTRAINT "AdminUserScope_shape_check" CHECK ((("scopeType" = 'GLOBAL'::"AdminScopeType") AND ("countryId" IS NULL) AND ("cityId" IS NULL)) OR (("scopeType" = 'COUNTRY'::"AdminScopeType") AND ("countryId" IS NOT NULL) AND ("cityId" IS NULL)) OR (("scopeType" = 'CITY'::"AdminScopeType") AND ("countryId" IS NOT NULL) AND ("cityId" IS NOT NULL)))
+  CONSTRAINT "AdminUserScope_shape_check" CHECK ((("scopeType" = 'GLOBAL'::"AdminScopeType") AND ("countryId" IS NULL) AND ("marketplaceAreaId" IS NULL)) OR (("scopeType" = 'COUNTRY'::"AdminScopeType") AND ("countryId" IS NOT NULL) AND ("marketplaceAreaId" IS NULL)) OR (("scopeType" = 'MARKET'::"AdminScopeType") AND ("countryId" IS NOT NULL) AND ("marketplaceAreaId" IS NOT NULL)))
 );
 -- Create index "AdminUserScope_adminUserId_idx" to table: "AdminUserScope"
 CREATE INDEX "AdminUserScope_adminUserId_idx" ON "AdminUserScope" ("adminUserId");
--- Create index "AdminUserScope_adminUserId_scopeType_countryId_cityId_key" to table: "AdminUserScope"
-CREATE UNIQUE INDEX "AdminUserScope_adminUserId_scopeType_countryId_cityId_key" ON "AdminUserScope" ("adminUserId", "scopeType", "countryId", "cityId");
--- Create index "AdminUserScope_cityId_idx" to table: "AdminUserScope"
-CREATE INDEX "AdminUserScope_cityId_idx" ON "AdminUserScope" ("cityId");
+-- Create index "AdminUserScope_adminUserId_scopeType_countryId_areaId_key" to table: "AdminUserScope"
+CREATE UNIQUE INDEX "AdminUserScope_adminUserId_scopeType_countryId_areaId_key" ON "AdminUserScope" ("adminUserId", "scopeType", "countryId", "marketplaceAreaId");
+-- Create index "AdminUserScope_marketplaceAreaId_idx" to table: "AdminUserScope"
+CREATE INDEX "AdminUserScope_marketplaceAreaId_idx" ON "AdminUserScope" ("marketplaceAreaId");
 -- Create index "AdminUserScope_countryId_idx" to table: "AdminUserScope"
 CREATE INDEX "AdminUserScope_countryId_idx" ON "AdminUserScope" ("countryId");
 -- Create index "AdminUserScope_one_scope_per_admin" to table: "AdminUserScope"
@@ -2077,6 +2076,10 @@ CREATE INDEX "MarketplaceArea_geom_idx" ON "MarketplaceArea" USING GIST ("geom")
 CREATE UNIQUE INDEX "MarketplaceArea_countryId_name_active_key" ON "MarketplaceArea" ("countryId", "name") WHERE ("retiredAt" IS NULL);
 -- Create index "MarketplaceArea_slug_active_key" to table: "MarketplaceArea"
 CREATE UNIQUE INDEX "MarketplaceArea_slug_active_key" ON "MarketplaceArea" ("slug") WHERE ("retiredAt" IS NULL);
+-- Create index "MarketplaceArea_id_countryId_key" to table: "MarketplaceArea"
+-- The target of AdminUserScope's composite foreign key (Go ADR-0002 §2.4,
+-- slice 13): an area's country is set once, at creation.
+CREATE UNIQUE INDEX "MarketplaceArea_id_countryId_key" ON "MarketplaceArea" ("id", "countryId");
 
 -- A customer's chosen market is a MarketplaceArea (Go ADR-0003 decision 1;
 -- Customer Management's migration, geography slice 10). RESTRICT: an area is
@@ -2090,6 +2093,15 @@ ALTER TABLE "ConsumerMarket" ADD CONSTRAINT "ConsumerMarket_marketplaceAreaId_fk
 -- ConsumerMarket: areas are retired, never deleted. Declared here, after the
 -- table it references.
 ALTER TABLE "HeroPromotion" ADD CONSTRAINT "HeroPromotion_marketplaceAreaId_fkey" FOREIGN KEY ("marketplaceAreaId") REFERENCES "MarketplaceArea" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
+
+-- An admin's MARKET scope names a MarketplaceArea AND that area's country
+-- (Go ADR-0002 §2.4, amended in geography slice 13). The composite key makes
+-- the stored "countryId" provably the area's own, so scope containment never
+-- joins Geography's table. RESTRICT: only an authorized area may be assigned,
+-- and an authorized area is retired, never deleted. MATCH SIMPLE: GLOBAL and
+-- COUNTRY rows (no area) are not checked by it. Declared here, after the
+-- table it references.
+ALTER TABLE "AdminUserScope" ADD CONSTRAINT "AdminUserScope_marketplaceAreaId_countryId_fkey" FOREIGN KEY ("marketplaceAreaId", "countryId") REFERENCES "MarketplaceArea" ("id", "countryId") ON UPDATE CASCADE ON DELETE RESTRICT;
 
 -- Geography history (Go ADR-0003 §2.7): append-only, one row per change to
 -- a marketplace area, operational zone or restriction, written in the

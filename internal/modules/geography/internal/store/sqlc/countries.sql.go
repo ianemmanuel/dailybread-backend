@@ -57,16 +57,16 @@ FROM "Country" c
 WHERE (CASE WHEN $1::boolean THEN c."id" = $2::text ELSE c."slug" = $2::text END)
   AND ($3::boolean
        OR c."id" = ANY($4::text[])
-       OR EXISTS (SELECT 1 FROM "City" ci WHERE ci."countryId" = c."id" AND ci."id" = ANY($5::text[])))
+       OR c."id" = ANY($5::text[]))
 LIMIT 1
 `
 
 type CountryByRefParams struct {
-	ByID            bool
-	Ref             string
-	ScopeGlobal     bool
-	ScopeCountryIds []string
-	ScopeCityIds    []string
+	ByID                  bool
+	Ref                   string
+	ScopeGlobal           bool
+	ScopeCountryIds       []string
+	ScopeMarketCountryIds []string
 }
 
 type CountryByRefRow struct {
@@ -101,7 +101,7 @@ func (q *Queries) CountryByRef(ctx context.Context, arg CountryByRefParams) (Cou
 		arg.Ref,
 		arg.ScopeGlobal,
 		arg.ScopeCountryIds,
-		arg.ScopeCityIds,
+		arg.ScopeMarketCountryIds,
 	)
 	var i CountryByRefRow
 	err := row.Scan(
@@ -133,13 +133,13 @@ const countryCities = `-- name: CountryCities :many
 SELECT "id", "name", "status"::text AS "status", "latitude", "longitude"
 FROM "City"
 WHERE "countryId" = $1
-  AND (cardinality($2::text[]) = 0 OR "id" = ANY($2::text[]))
+  AND (NOT $2::boolean OR "status" = 'ACTIVE')
 ORDER BY "name" ASC
 `
 
 type CountryCitiesParams struct {
-	CountryID   string
-	OnlyCityIds []string
+	CountryID  string
+	OnlyActive bool
 }
 
 type CountryCitiesRow struct {
@@ -150,9 +150,10 @@ type CountryCitiesRow struct {
 	Longitude pgtype.Float8
 }
 
-// C3's cities: name ASC, narrowed to a CITY scope's city (empty = every city).
+// C3's cities: name ASC; only the ACTIVE ones for a MARKET scope (slice 13
+// decision 5).
 func (q *Queries) CountryCities(ctx context.Context, arg CountryCitiesParams) ([]CountryCitiesRow, error) {
-	rows, err := q.db.Query(ctx, countryCities, arg.CountryID, arg.OnlyCityIds)
+	rows, err := q.db.Query(ctx, countryCities, arg.CountryID, arg.OnlyActive)
 	if err != nil {
 		return nil, err
 	}
@@ -184,15 +185,15 @@ WHERE ($1::text IS NULL OR c."status"::text = $1::text)
   AND ($2::text IS NULL OR c."name" ILIKE '%' || $2::text || '%')
   AND ($3::boolean
        OR c."id" = ANY($4::text[])
-       OR EXISTS (SELECT 1 FROM "City" ci WHERE ci."countryId" = c."id" AND ci."id" = ANY($5::text[])))
+       OR c."id" = ANY($5::text[]))
 `
 
 type CountryCountParams struct {
-	Status          pgtype.Text
-	Search          pgtype.Text
-	ScopeGlobal     bool
-	ScopeCountryIds []string
-	ScopeCityIds    []string
+	Status                pgtype.Text
+	Search                pgtype.Text
+	ScopeGlobal           bool
+	ScopeCountryIds       []string
+	ScopeMarketCountryIds []string
 }
 
 func (q *Queries) CountryCount(ctx context.Context, arg CountryCountParams) (int32, error) {
@@ -201,7 +202,7 @@ func (q *Queries) CountryCount(ctx context.Context, arg CountryCountParams) (int
 		arg.Search,
 		arg.ScopeGlobal,
 		arg.ScopeCountryIds,
-		arg.ScopeCityIds,
+		arg.ScopeMarketCountryIds,
 	)
 	var column_1 int32
 	err := row.Scan(&column_1)
@@ -217,19 +218,19 @@ WHERE ($1::text IS NULL OR c."status"::text = $1::text)
   AND ($2::text IS NULL OR c."name" ILIKE '%' || $2::text || '%')
   AND ($3::boolean
        OR c."id" = ANY($4::text[])
-       OR EXISTS (SELECT 1 FROM "City" ci WHERE ci."countryId" = c."id" AND ci."id" = ANY($5::text[])))
+       OR c."id" = ANY($5::text[]))
 ORDER BY c."name" ASC
 OFFSET $6::bigint LIMIT $7::bigint
 `
 
 type CountryPageParams struct {
-	Status          pgtype.Text
-	Search          pgtype.Text
-	ScopeGlobal     bool
-	ScopeCountryIds []string
-	ScopeCityIds    []string
-	Skip            int64
-	Take            int64
+	Status                pgtype.Text
+	Search                pgtype.Text
+	ScopeGlobal           bool
+	ScopeCountryIds       []string
+	ScopeMarketCountryIds []string
+	Skip                  int64
+	Take                  int64
 }
 
 type CountryPageRow struct {
@@ -250,9 +251,9 @@ type CountryPageRow struct {
 // statement Prisma sends for the Express service it ports
 // (admin.country.service.ts, meta/controllers/countries).
 //
-// Scope (iam.ScopeArgs): GLOBAL sees every country; a COUNTRY scope its
-// country; a CITY scope the country its city belongs to (decision 9: identity
-// fields only; the handler leaves out counts and the checklist).
+// Scope (store.Scope): GLOBAL sees every country; a COUNTRY scope its
+// country; a MARKET scope the country its area belongs to (slice 13 decision
+// 5: identity fields only; the handler leaves out counts and the checklist).
 // C1 with a non-negative take: name ASC, OFFSET skip, LIMIT take.
 func (q *Queries) CountryPage(ctx context.Context, arg CountryPageParams) ([]CountryPageRow, error) {
 	rows, err := q.db.Query(ctx, countryPage,
@@ -260,7 +261,7 @@ func (q *Queries) CountryPage(ctx context.Context, arg CountryPageParams) ([]Cou
 		arg.Search,
 		arg.ScopeGlobal,
 		arg.ScopeCountryIds,
-		arg.ScopeCityIds,
+		arg.ScopeMarketCountryIds,
 		arg.Skip,
 		arg.Take,
 	)
@@ -302,19 +303,19 @@ WHERE ($1::text IS NULL OR c."status"::text = $1::text)
   AND ($2::text IS NULL OR c."name" ILIKE '%' || $2::text || '%')
   AND ($3::boolean
        OR c."id" = ANY($4::text[])
-       OR EXISTS (SELECT 1 FROM "City" ci WHERE ci."countryId" = c."id" AND ci."id" = ANY($5::text[])))
+       OR c."id" = ANY($5::text[]))
 ORDER BY c."name" DESC
 OFFSET $6::bigint LIMIT $7::bigint
 `
 
 type CountryPageFromEndParams struct {
-	Status          pgtype.Text
-	Search          pgtype.Text
-	ScopeGlobal     bool
-	ScopeCountryIds []string
-	ScopeCityIds    []string
-	Skip            int64
-	Take            int64
+	Status                pgtype.Text
+	Search                pgtype.Text
+	ScopeGlobal           bool
+	ScopeCountryIds       []string
+	ScopeMarketCountryIds []string
+	Skip                  int64
+	Take                  int64
 }
 
 type CountryPageFromEndRow struct {
@@ -340,7 +341,7 @@ func (q *Queries) CountryPageFromEnd(ctx context.Context, arg CountryPageFromEnd
 		arg.Search,
 		arg.ScopeGlobal,
 		arg.ScopeCountryIds,
-		arg.ScopeCityIds,
+		arg.ScopeMarketCountryIds,
 		arg.Skip,
 		arg.Take,
 	)

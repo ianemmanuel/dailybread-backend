@@ -17,9 +17,9 @@ var (
 	gGLOBAL = ResolvedScope{Tier: admin.TierGlobal}
 	gKE     = ResolvedScope{Tier: admin.TierCountry, CountryID: ptr("ke")}
 	gUG     = ResolvedScope{Tier: admin.TierCountry, CountryID: ptr("ug")}
-	gNBO    = ResolvedScope{Tier: admin.TierCity, CountryID: ptr("ke"), CityID: ptr("nbo")}
-	gMSA    = ResolvedScope{Tier: admin.TierCity, CountryID: ptr("ke"), CityID: ptr("msa")}
-	gKLA    = ResolvedScope{Tier: admin.TierCity, CountryID: ptr("ug"), CityID: ptr("kla")}
+	gNBO    = ResolvedScope{Tier: admin.TierMarket, CountryID: ptr("ke"), MarketplaceAreaID: ptr("nbo")}
+	gMSA    = ResolvedScope{Tier: admin.TierMarket, CountryID: ptr("ke"), MarketplaceAreaID: ptr("msa")}
+	gKLA    = ResolvedScope{Tier: admin.TierMarket, CountryID: ptr("ug"), MarketplaceAreaID: ptr("kla")}
 )
 
 func keys(ks ...string) []admin.PermissionKey {
@@ -72,7 +72,12 @@ func TestScopeContains(t *testing.T) {
 		want         bool
 	}{
 		{gKE, gKE, true}, {gKE, gNBO, true}, {gKE, gUG, false}, {gKE, gKLA, false}, {gKE, gGLOBAL, false},
-		{gNBO, gNBO, true}, {gNBO, gMSA, false}, {gNBO, gKE, false},
+		{gNBO, gNBO, true}, {gNBO, gMSA, false}, {gNBO, gKE, false}, {gNBO, gKLA, false}, {gNBO, gGLOBAL, false},
+		// Missing ids never match (fail closed), and an unknown tier contains nothing.
+		{ResolvedScope{Tier: admin.TierMarket, CountryID: ptr("ke")}, ResolvedScope{Tier: admin.TierMarket, CountryID: ptr("ke")}, false},
+		{ResolvedScope{Tier: admin.TierCountry}, ResolvedScope{Tier: admin.TierCountry}, false},
+		{ResolvedScope{Tier: admin.TierNone}, gNBO, false},
+		{ResolvedScope{Tier: "CITY", CountryID: ptr("ke")}, gNBO, false},
 	}
 	for _, c := range cases {
 		if got := scopeContains(c.outer, c.inner); got != c.want {
@@ -320,7 +325,7 @@ func TestSetupAudience(t *testing.T) {
 	for _, tg := range []Target{tTarget("merchant_ops", sc(gUG), ""), tTarget("merchant_ops", sc(gKLA), ""), tTarget("merchant_ops", sc(gGLOBAL), ""), tTarget("finance", sc(gKE), "")} {
 		check("KE lead sees nothing elsewhere", laneOf(ke, tg, true) == nil)
 	}
-	check("CITY never delegates", laneOf(aud("merchant_ops", sc(gNBO), nil, ""), tTarget("merchant_ops", sc(gNBO), ""), true) == nil)
+	check("MARKET never delegates", laneOf(aud("merchant_ops", sc(gNBO), nil, ""), tTarget("merchant_ops", sc(gNBO), ""), true) == nil)
 	check("no management key", laneOf(aud("merchant_ops", sc(gKE), without(poolKeys("merchant_ops"), kManage), ""), tTarget("merchant_ops", sc(gKE), ""), true) == nil)
 	check("never your own", laneOf(aud("merchant_ops", sc(gKE), nil, "same"), tTarget("merchant_ops", sc(gKE), "same"), true) == nil)
 	check("invalid actor scope", laneOf(aud("merchant_ops", nil, nil, ""), tTarget("merchant_ops", sc(gKE), ""), true) == nil)
@@ -337,7 +342,7 @@ func TestSetupAudience(t *testing.T) {
 		check("KE identity recovers nothing elsewhere", laneOf(idKE, tg, true) == nil)
 	}
 	check("identity without recover", laneOf(aud("identity_admin", sc(gKE), without(poolKeys("identity_admin"), kRecover), ""), tTarget("finance", sc(gKE), ""), true) == nil)
-	check("city identity", laneOf(aud("identity_admin", sc(gNBO), nil, ""), tTarget("customer_care", sc(gNBO), ""), true) == nil)
+	check("market identity", laneOf(aud("identity_admin", sc(gNBO), nil, ""), tTarget("customer_care", sc(gNBO), ""), true) == nil)
 	check("identity peer is department", eqLane(laneOf(idKE, tTarget("identity_admin", sc(gKE), ""), true), LaneDepartment, ModeDelegation, true))
 	check("global identity oversees KE identity", eqLane(laneOf(idG, tTarget("identity_admin", sc(gKE), ""), true), LaneOversight, ModeDelegation, false))
 
@@ -375,7 +380,7 @@ func TestAssertCanProvision(t *testing.T) {
 	}
 	for _, s := range []*ResolvedScope{sc(gNBO), nil} {
 		if _, err := assertCanProvision(tActor("identity_admin", s, keys(string(create)), "", nil), create); code(err) != "PROVISIONER_SCOPE_REQUIRED" {
-			t.Errorf("CITY/none: %s", code(err))
+			t.Errorf("MARKET/none: %s", code(err))
 		}
 	}
 	if _, err := assertCanProvision(tActor("identity_admin", sc(gGLOBAL), nil, "", nil), create); code(err) != "FORBIDDEN" {

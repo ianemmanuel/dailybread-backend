@@ -124,7 +124,7 @@ The old `City`/`Zone` system stays authoritative for a consumer until that consu
 **Model:** Opus. **CUSTOM PROMPT** (platform change, cross-backend, new secret). Depends on 7.
 - **Goal:** ADR-0003 §5, §6 and §8: the rules, in Go only, callable by Express.
 - **Scope:** module contract; admin `…/geography/check`; internal route group with `INTERNAL_API_SECRET`; `registration-eligibility`, `point-policy`, `delivery-policy`; thin Express client with timeouts, failing closed, **not yet called**; record the internal-HTTP exception in the workspace `CLAUDE.md`.
-- **Out of scope:** any consumer switch; any rule in TypeScript; `area-shapes` (slice 13).
+- **Out of scope:** any consumer switch; any rule in TypeScript; `area-shapes` (planned for slice 13, then not built: ADR-0003 §18).
 - **Files:** `internal/platform/{auth,httpx,config,ratelimit}`, `internal/app/`, `internal/modules/geography/`, `.env.example` (name only, empty); new `apps/backend/src/lib/geography/client.ts`, `apps/backend/src/env.ts`; ERP "check a location".
 - **Tables:** read only.
 - **Tests:** a fixture per rule of §5.1–§5.3, including: draft zone destination, unzoned in-area destination, external switch, other area, edge points, scheduled restriction at `at`; internal routes refuse without the secret and with every realm's token; isolation matrix; client failure paths.
@@ -185,7 +185,7 @@ The old `City`/`Zone` system stays authoritative for a consumer until that consu
 - **Tests:** whole suites.
 - **Proof:** `grep` for removed names is empty outside migrations and docs; both CIs; `db:check`.
 - **Stop:** old model gone.
-- **Built (2026-12-17, on branch `geography/slice-12-legacy-model-removal` in both repositories, paired PRs, not merged; the migration is not applied to the dev database):** as planned, with decisions D0–D3 recorded in ADR-0003 §17. Migration `20261217191021_legacy_geography_model_removal` drops `Zone`, `MarketSignal`, `Outlet.zoneId`, twelve legacy `City` columns and the four enums, behind guards that refuse it over any legacy data. City deactivation details are derived from the `city.deactivated` audit row (D1); the listing detail loses `areaName` (D2); the zone notification types stay dormant (D3); `settings:zones:set_level` is retired. Express's 13 legacy routes, `@repo/geo` and the ERP zone and signal panels and proxies are deleted. Applying the migration to dev (after a `pg_dump`) and `admincatalog sync -apply -confirm-removals` on dev each wait for approval. Verification: `DailyBread/docs/architecture/PROGRESS.md`.
+- **Built (2026-12-17; merged: Go #56 as `0dfb827`, DailyBread #89 as `7a7b0e3`; migration `20261217191021` applied to the dev database, and `settings:zones:set_level` is inactive there):** as planned, with decisions D0–D3 recorded in ADR-0003 §17. Migration `20261217191021_legacy_geography_model_removal` drops `Zone`, `MarketSignal`, `Outlet.zoneId`, twelve legacy `City` columns and the four enums, behind guards that refuse it over any legacy data. City deactivation details are derived from the `city.deactivated` audit row (D1); the listing detail loses `areaName` (D2); the zone notification types stay dormant (D3); `settings:zones:set_level` is retired. Express's 13 legacy routes, `@repo/geo` and the ERP zone and signal panels and proxies are deleted. Verification: `DailyBread/docs/architecture/PROGRESS.md`.
 
 ## Slice 13 — Admin MARKET scope
 **Model:** Opus. **CUSTOM PROMPT** (cross-module: IAM; cutover). Depends on 12.
@@ -199,6 +199,7 @@ The old `City`/`Zone` system stays authoritative for a consumer until that consu
 - **Caddy:** none.
 - **Express deleted:** `cityIds` handling.
 - **Stop:** no CITY scope remains. If the Express surface is too large, convert one module group and plan the rest.
+- **Built (2026-12-19, on branch `geography/slice-13-admin-market-scope` in both repositories, paired PRs, not merged; the migration is not applied):** with the six locked decisions recorded in ADR-0003 §18 and Go ADR-0002 §7. Changes from the plan: no `area-shapes` endpoint (decision 3: a point-only record is filtered with Geography's point-policy placement, through the existing internal route); MARKET admins read their own area, its zones and restrictions, the location check in their area, and their country's identity fields and ACTIVE cities, all read-only (decision 5); records with no point are out of a MARKET admin's reach (decision 4). The migration refuses to run while a CITY scope exists; the dev database has none. Verification: `DailyBread/docs/architecture/PROGRESS.md`.
 
 ---
 

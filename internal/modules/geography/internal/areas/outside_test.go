@@ -174,7 +174,10 @@ func TestOutletsOutsideList(t *testing.T) {
 	if code, ids := list(iam.CountryScope(f.countryB)); code != 200 || !slices.Equal(ids, []string{"b-out"}) {
 		t.Errorf("COUNTRY B: %d %v", code, ids)
 	}
-	if code, ids := list(iam.CityScope(f.cityA, f.countryA)); code != 404 || len(ids) != 0 {
-		t.Errorf("CITY: %d %v (want 404)", code, ids)
+	if code, ids := list(iam.MarketScope("geo-o-any-area", f.countryA)); code != 404 || len(ids) != 0 {
+		t.Errorf("MARKET: %d %v (want 404)", code, ids)
+	}
+	if code, ids := list(iam.NoScope); code != 404 || len(ids) != 0 {
+		t.Errorf("no scope: %d %v (want 404)", code, ids)
 	}
 }

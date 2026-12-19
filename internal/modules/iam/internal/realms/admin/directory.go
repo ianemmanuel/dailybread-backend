@@ -79,26 +79,26 @@ func (d pgDirectory) Admin(ctx context.Context, extID string) (*Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	var cityIDs []string
+	var areaIDs []string
 	for _, s := range scopes {
-		if s.CityId.Valid {
-			cityIDs = append(cityIDs, s.CityId.String)
+		if s.MarketplaceAreaId.Valid {
+			areaIDs = append(areaIDs, s.MarketplaceAreaId.String)
 		}
 	}
-	cities := map[string]sqlc.CitiesByIDRow{}
-	if len(cityIDs) > 0 {
-		rows, err := d.q.CitiesByID(ctx, cityIDs)
+	areas := map[string]sqlc.ScopeAreasByIDRow{}
+	if len(areaIDs) > 0 {
+		rows, err := d.q.ScopeAreasByID(ctx, areaIDs)
 		if err != nil {
 			return nil, err
 		}
-		for _, c := range rows {
-			cities[c.ID] = c
+		for _, a := range rows {
+			areas[a.ID] = a
 		}
 	}
 	for _, s := range scopes {
-		row := ScopeRow{ID: s.ID, ScopeType: string(s.ScopeType), CountryID: s.CountryId.String, CityID: s.CityId.String}
-		if c, ok := cities[s.CityId.String]; ok && s.CityId.Valid {
-			row.CityCountryID, row.CityStatus = c.CountryId, string(c.Status)
+		row := ScopeRow{ID: s.ID, ScopeType: string(s.ScopeType), CountryID: s.CountryId.String, MarketplaceAreaID: s.MarketplaceAreaId.String}
+		if a, ok := areas[s.MarketplaceAreaId.String]; ok && s.MarketplaceAreaId.Valid {
+			row.AreaCountryID, row.AreaAuthorized, row.AreaRetired = a.CountryId, a.Authorized, a.Retired
 		}
 		rec.Scopes = append(rec.Scopes, row)
 	}

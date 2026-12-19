@@ -20,7 +20,7 @@ import (
 //     any compared table) becomes a symbol "#1", "#2", … in order of first
 //     appearance on that side, scanning the response body, then the tables
 //     in comparedTables order, each in its natural-key order (U by email; S
-//     by adminUserId, scopeType, countryId, cityId; P by adminUserId,
+//     by adminUserId, scopeType, countryId, marketplaceAreaId; P by adminUserId,
 //     permission key; PS by adminUserId; AL by createdAt rank, action,
 //     entityId), then the Clerk calls. Snapshot ids stay literal.
 //  2. Timestamps: one inside this step's window on that side (request sent →
@@ -240,7 +240,7 @@ func (r *runner) capture(s *side, body []byte, calls []clerkCall) (*result, erro
 			case "AdminUser":
 				k = f("email")
 			case "AdminUserScope":
-				k = f("adminUserId") + f("scopeType") + f("countryId") + f("cityId")
+				k = f("adminUserId") + f("scopeType") + f("countryId") + f("marketplaceAreaId")
 			case "AdminUserPermission":
 				k = f("adminUserId") + f("permissionKey")
 			case "AdminPermissionSetup":

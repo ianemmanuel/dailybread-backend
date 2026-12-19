@@ -64,10 +64,15 @@ func TestPostgresDirectoryAdmins(t *testing.T) {
 
 	countryID := one[string](t, tx, `INSERT INTO "Country" ("name","code","currency","phoneCode","slug")
 		VALUES ('ZZ IAM','ZZIA','KES','+99991','zz-iam-country') RETURNING "id"`)
-	activeCity := one[string](t, tx, `INSERT INTO "City" ("countryId","name","status")
-		VALUES ($1,'ZZ IAM Active','ACTIVE') RETURNING "id"`, countryID)
-	closedCity := one[string](t, tx, `INSERT INTO "City" ("countryId","name","status")
-		VALUES ($1,'ZZ IAM Closed','INACTIVE') RETURNING "id"`, countryID)
+	// A MARKET scope is a MarketplaceArea: one authorized, one still a draft
+	// (no boundary), one retired. Far from any real area.
+	square := `{"type":"Polygon","coordinates":[[[-50,-60],[-49.99,-60],[-49.99,-59.99],[-50,-59.99],[-50,-60]]]}`
+	activeArea := one[string](t, tx, `INSERT INTO "MarketplaceArea" ("countryId","name","publicName","slug","timezone","boundaries","authorizedAt")
+		VALUES ($1,'ZZ IAM Active','ZZ IAM Active','zz-iam-active','Africa/Nairobi',$2::jsonb,CURRENT_TIMESTAMP) RETURNING "id"`, countryID, square)
+	draftArea := one[string](t, tx, `INSERT INTO "MarketplaceArea" ("countryId","name","publicName","slug","timezone")
+		VALUES ($1,'ZZ IAM Draft','ZZ IAM Draft','zz-iam-draft','Africa/Nairobi') RETURNING "id"`, countryID)
+	retiredArea := one[string](t, tx, `INSERT INTO "MarketplaceArea" ("countryId","name","publicName","slug","timezone","boundaries","authorizedAt","retiredAt")
+		VALUES ($1,'ZZ IAM Retired','ZZ IAM Retired','zz-iam-retired','Africa/Nairobi',$2::jsonb,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) RETURNING "id"`, countryID, square)
 	// The role's NAME decides its allowed scopes, so it is merchant_ops: the
 	// seeded row if there is one, else created (rolled back either way).
 	roleID := one[string](t, tx, `INSERT INTO "AdminRole" ("name","displayName") VALUES ('merchant_ops','Merchant Ops')
@@ -77,12 +82,12 @@ func TestPostgresDirectoryAdmins(t *testing.T) {
 	exec(t, tx, `INSERT INTO "AdminPermission" ("key","module") VALUES ($1,'zz')`, outOfPool)
 	exec(t, tx, `INSERT INTO "AdminRolePermission" ("roleId","permissionId") VALUES ($1,$2)`, roleID, poolPerm)
 
-	mkAdmin := func(tag, status, scopeType string, country, city any) string {
+	mkAdmin := func(tag, status, scopeType string, country, area any) string {
 		id := one[string](t, tx, `INSERT INTO "AdminUser" ("email","firstName","lastName","status","roleId","externalAuthId")
 			VALUES ($1,'ZZ','IAM',$2::"AdminUserStatus",$3,$4) RETURNING "id"`,
 			"zz-iam-"+tag+"@example.test", status, roleID, "user_zz_iam_"+tag)
-		exec(t, tx, `INSERT INTO "AdminUserScope" ("adminUserId","scopeType","countryId","cityId")
-			VALUES ($1,$2::"AdminScopeType",$3,$4)`, id, scopeType, country, city)
+		exec(t, tx, `INSERT INTO "AdminUserScope" ("adminUserId","scopeType","countryId","marketplaceAreaId")
+			VALUES ($1,$2::"AdminScopeType",$3,$4)`, id, scopeType, country, area)
 		for _, key := range []string{inPool, outOfPool} {
 			exec(t, tx, `INSERT INTO "AdminUserPermission" ("adminUserId","permissionId","grantedById")
 				SELECT $1, "id", $1 FROM "AdminPermission" WHERE "key" = $2`, id, key)
@@ -91,8 +96,9 @@ func TestPostgresDirectoryAdmins(t *testing.T) {
 	}
 	mkAdmin("global", "active", "GLOBAL", nil, nil)
 	mkAdmin("country", "active", "COUNTRY", countryID, nil)
-	mkAdmin("city", "active", "CITY", countryID, activeCity)
-	mkAdmin("closed", "active", "CITY", countryID, closedCity)
+	mkAdmin("market", "active", "MARKET", countryID, activeArea)
+	mkAdmin("draft", "active", "MARKET", countryID, draftArea)
+	mkAdmin("retired", "active", "MARKET", countryID, retiredArea)
 	mkAdmin("suspended", "suspended", "COUNTRY", countryID, nil)
 
 	dir := NewDirectory(tx)
@@ -104,8 +110,9 @@ func TestPostgresDirectoryAdmins(t *testing.T) {
 	}{
 		{"global", GlobalScope, "", []PermissionKey{PermissionKey(inPool)}},
 		{"country", CountryScope(countryID), "", []PermissionKey{PermissionKey(inPool)}},
-		{"city", CityScope(activeCity, countryID), "", []PermissionKey{PermissionKey(inPool)}},
-		{"closed", NoScope, ScopeCityInactive, nil},
+		{"market", MarketScope(activeArea, countryID), "", []PermissionKey{PermissionKey(inPool)}},
+		{"draft", NoScope, ScopeMarketInactive, nil},
+		{"retired", NoScope, ScopeMarketInactive, nil},
 		{"suspended", CountryScope(countryID), "", nil}, // a valid scope, but not active: no authority
 	} {
 		t.Run(c.tag, func(t *testing.T) {

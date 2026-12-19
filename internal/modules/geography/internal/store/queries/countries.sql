@@ -2,9 +2,9 @@
 -- statement Prisma sends for the Express service it ports
 -- (admin.country.service.ts, meta/controllers/countries).
 --
--- Scope (iam.ScopeArgs): GLOBAL sees every country; a COUNTRY scope its
--- country; a CITY scope the country its city belongs to (decision 9: identity
--- fields only; the handler leaves out counts and the checklist).
+-- Scope (store.Scope): GLOBAL sees every country; a COUNTRY scope its
+-- country; a MARKET scope the country its area belongs to (slice 13 decision
+-- 5: identity fields only; the handler leaves out counts and the checklist).
 
 -- name: CountryPage :many
 -- C1 with a non-negative take: name ASC, OFFSET skip, LIMIT take.
@@ -15,7 +15,7 @@ WHERE (sqlc.narg(status)::text IS NULL OR c."status"::text = sqlc.narg(status)::
   AND (sqlc.narg(search)::text IS NULL OR c."name" ILIKE '%' || sqlc.narg(search)::text || '%')
   AND (@scope_global::boolean
        OR c."id" = ANY(@scope_country_ids::text[])
-       OR EXISTS (SELECT 1 FROM "City" ci WHERE ci."countryId" = c."id" AND ci."id" = ANY(@scope_city_ids::text[])))
+       OR c."id" = ANY(@scope_market_country_ids::text[]))
 ORDER BY c."name" ASC
 OFFSET @skip::bigint LIMIT @take::bigint;
 
@@ -30,7 +30,7 @@ WHERE (sqlc.narg(status)::text IS NULL OR c."status"::text = sqlc.narg(status)::
   AND (sqlc.narg(search)::text IS NULL OR c."name" ILIKE '%' || sqlc.narg(search)::text || '%')
   AND (@scope_global::boolean
        OR c."id" = ANY(@scope_country_ids::text[])
-       OR EXISTS (SELECT 1 FROM "City" ci WHERE ci."countryId" = c."id" AND ci."id" = ANY(@scope_city_ids::text[])))
+       OR c."id" = ANY(@scope_market_country_ids::text[]))
 ORDER BY c."name" DESC
 OFFSET @skip::bigint LIMIT @take::bigint;
 
@@ -41,7 +41,7 @@ WHERE (sqlc.narg(status)::text IS NULL OR c."status"::text = sqlc.narg(status)::
   AND (sqlc.narg(search)::text IS NULL OR c."name" ILIKE '%' || sqlc.narg(search)::text || '%')
   AND (@scope_global::boolean
        OR c."id" = ANY(@scope_country_ids::text[])
-       OR EXISTS (SELECT 1 FROM "City" ci WHERE ci."countryId" = c."id" AND ci."id" = ANY(@scope_city_ids::text[])));
+       OR c."id" = ANY(@scope_market_country_ids::text[]));
 
 -- name: CityCounts :many
 -- Per country: every City row (Country._count of cities) and the ACTIVE ones
@@ -65,15 +65,16 @@ FROM "Country" c
 WHERE (CASE WHEN @by_id::boolean THEN c."id" = @ref::text ELSE c."slug" = @ref::text END)
   AND (@scope_global::boolean
        OR c."id" = ANY(@scope_country_ids::text[])
-       OR EXISTS (SELECT 1 FROM "City" ci WHERE ci."countryId" = c."id" AND ci."id" = ANY(@scope_city_ids::text[])))
+       OR c."id" = ANY(@scope_market_country_ids::text[]))
 LIMIT 1;
 
 -- name: CountryCities :many
--- C3's cities: name ASC, narrowed to a CITY scope's city (empty = every city).
+-- C3's cities: name ASC; only the ACTIVE ones for a MARKET scope (slice 13
+-- decision 5).
 SELECT "id", "name", "status"::text AS "status", "latitude", "longitude"
 FROM "City"
 WHERE "countryId" = @country_id
-  AND (cardinality(@only_city_ids::text[]) = 0 OR "id" = ANY(@only_city_ids::text[]))
+  AND (NOT @only_active::boolean OR "status" = 'ACTIVE')
 ORDER BY "name" ASC;
 
 -- name: OnboardingCountries :many

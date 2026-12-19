@@ -2,6 +2,7 @@ package admin
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -11,7 +12,7 @@ import (
 var (
 	global  = ScopeRow{ScopeType: "GLOBAL"}
 	kenya   = ScopeRow{ScopeType: "COUNTRY", CountryID: "ke"}
-	nairobi = ScopeRow{ScopeType: "CITY", CountryID: "ke", CityID: "nbo", CityCountryID: "ke", CityStatus: "ACTIVE"}
+	nairobi = ScopeRow{ScopeType: "MARKET", CountryID: "ke", MarketplaceAreaID: "nbo", AreaCountryID: "ke", AreaAuthorized: true}
 )
 
 func TestDeriveScopeEachTier(t *testing.T) {
@@ -21,7 +22,7 @@ func TestDeriveScopeEachTier(t *testing.T) {
 	}{
 		{global, GlobalScope},
 		{kenya, CountryScope("ke")},
-		{nairobi, CityScope("nbo", "ke")},
+		{nairobi, MarketScope("nbo", "ke")},
 	} {
 		got, ok := deriveScope([]ScopeRow{c.row})
 		if !ok || !reflect.DeepEqual(got, c.want) {
@@ -30,25 +31,34 @@ func TestDeriveScopeEachTier(t *testing.T) {
 	}
 }
 
-func TestCityScopeCountryIsTheCitys(t *testing.T) {
-	row := nairobi
-	row.CountryID = "ug" // stored column disagrees: the city's own country wins
-	got, ok := deriveScope([]ScopeRow{row})
-	if !ok || !reflect.DeepEqual(got.CountryIDs(), []string{"ke"}) {
+func TestMarketScopeCountryIsTheAreas(t *testing.T) {
+	got, ok := deriveScope([]ScopeRow{nairobi})
+	if !ok || got.MarketCountryID() != "ke" {
 		t.Fatalf("got %+v", got)
+	}
+	// A MARKET scope is never a country scope: no country id leaks out.
+	if len(got.CountryIDs()) != 0 || got.IsCountryWide() {
+		t.Fatalf("a market scope exposes a country: %+v", got)
+	}
+	row := nairobi
+	row.CountryID = "ug" // stored column disagrees with the area (the FK forbids it): fail closed
+	if got, ok := deriveScope([]ScopeRow{row}); ok || !reflect.DeepEqual(got, NoScope) {
+		t.Fatalf("mismatched country: got %+v ok=%v", got, ok)
 	}
 }
 
 func TestDeriveScopeFailsClosed(t *testing.T) {
 	for name, rows := range map[string][]ScopeRow{
-		"none":                       nil,
-		"country + city is no union": {kenya, nairobi},
-		"global beside another":      {global, kenya},
-		"global naming a country":    {{ScopeType: "GLOBAL", CountryID: "ke"}},
-		"country naming a city":      {{ScopeType: "COUNTRY", CountryID: "ke", CityID: "nbo"}},
-		"country with no country":    {{ScopeType: "COUNTRY"}},
-		"city with no city country":  {{ScopeType: "CITY", CityID: "nbo"}},
-		"unknown type":               {{ScopeType: "PLANET"}},
+		"none":                         nil,
+		"country + market is no union": {kenya, nairobi},
+		"global beside another":        {global, kenya},
+		"global naming a country":      {{ScopeType: "GLOBAL", CountryID: "ke"}},
+		"country naming a market":      {{ScopeType: "COUNTRY", CountryID: "ke", MarketplaceAreaID: "nbo"}},
+		"country with no country":      {{ScopeType: "COUNTRY"}},
+		"market with no area loaded":   {{ScopeType: "MARKET", CountryID: "ke", MarketplaceAreaID: "nbo"}},
+		"market with no area":          {{ScopeType: "MARKET", CountryID: "ke", AreaCountryID: "ke"}},
+		"retired tier CITY":            {{ScopeType: "CITY", CountryID: "ke"}},
+		"unknown type":                 {{ScopeType: "PLANET"}},
 	} {
 		got, ok := deriveScope(rows)
 		if ok || !reflect.DeepEqual(got, NoScope) {
@@ -58,10 +68,10 @@ func TestDeriveScopeFailsClosed(t *testing.T) {
 }
 
 func TestResolveScopeReasons(t *testing.T) {
-	inactive := nairobi
-	inactive.CityStatus = "INACTIVE"
-	unloaded := nairobi
-	unloaded.CityStatus = ""
+	retired := nairobi
+	retired.AreaRetired = true
+	draft := nairobi
+	draft.AreaAuthorized = false
 	for _, c := range []struct {
 		name    string
 		role    string
@@ -73,10 +83,12 @@ func TestResolveScopeReasons(t *testing.T) {
 		{"malformed", "merchant_ops", true, nil, ScopeMalformed},
 		{"no role", "", false, []ScopeRow{kenya}, ScopeNoRole},
 		{"super_admin is GLOBAL only", "super_admin", true, []ScopeRow{kenya}, ScopeNotAllowedForRole},
-		{"identity_admin is never CITY", "identity_admin", true, []ScopeRow{nairobi}, ScopeNotAllowedForRole},
+		{"identity_admin is never MARKET", "identity_admin", true, []ScopeRow{nairobi}, ScopeNotAllowedForRole},
+		{"super_admin is never MARKET", "super_admin", true, []ScopeRow{nairobi}, ScopeNotAllowedForRole},
+		{"market", "merchant_ops", true, []ScopeRow{nairobi}, ""},
 		{"an unknown role is refused", "intern", true, []ScopeRow{global}, ScopeNotAllowedForRole},
-		{"inactive city", "merchant_ops", true, []ScopeRow{inactive}, ScopeCityInactive},
-		{"city status not loaded fails closed", "merchant_ops", true, []ScopeRow{unloaded}, ScopeCityInactive},
+		{"retired area", "merchant_ops", true, []ScopeRow{retired}, ScopeMarketInactive},
+		{"draft area (lifecycle not loaded reads as draft) fails closed", "merchant_ops", true, []ScopeRow{draft}, ScopeMarketInactive},
 	} {
 		scope, reason := ResolveScope(c.role, c.hasRole, c.rows)
 		if reason != c.want {
@@ -89,23 +101,25 @@ func TestResolveScopeReasons(t *testing.T) {
 }
 
 func TestCovers(t *testing.T) {
-	city := CityScope("nbo", "ke")
+	market := MarketScope("nbo", "ke")
 	for _, c := range []struct {
 		name            string
 		scope           Scope
-		country, cityID string
+		country, areaID string
 		want            bool
 	}{
 		{"global anywhere", GlobalScope, "ug", "kla", true},
 		{"country in", CountryScope("ke"), "ke", "", true},
-		{"country, any city in it", CountryScope("ke"), "ke", "msa", true},
+		{"country, any market in it", CountryScope("ke"), "ke", "msa", true},
 		{"country out", CountryScope("ke"), "ug", "", false},
-		{"city in", city, "ke", "nbo", true},
-		{"city: another city of its country", city, "ke", "msa", false},
-		{"city: a record with no city is country-wide, so out", city, "ke", "", false},
+		{"country: a market of another country", CountryScope("ke"), "ug", "kla", false},
+		{"market in", market, "ke", "nbo", true},
+		{"market: another market of its country", market, "ke", "msa", false},
+		{"market: another country's market", market, "ug", "kla", false},
+		{"market: a record with no area is country-wide, so out", market, "ke", "", false},
 		{"no scope reaches nothing", NoScope, "ke", "nbo", false},
 	} {
-		if got := c.scope.Covers(c.country, c.cityID); got != c.want {
+		if got := c.scope.Covers(c.country, c.areaID); got != c.want {
 			t.Errorf("%s: %v", c.name, got)
 		}
 	}
@@ -115,33 +129,54 @@ func TestFilter(t *testing.T) {
 	for _, c := range []struct {
 		name     string
 		scope    Scope
-		cityCol  string
+		areaCol  string
 		wantSQL  string
 		wantArgs []any
 	}{
-		{"global", GlobalScope, `o."cityId"`, "TRUE", nil},
-		{"country", CountryScope("ke"), `o."cityId"`, `o."countryId" = ANY($2::text[])`, []any{[]string{"ke"}}},
-		{"city", CityScope("nbo", "ke"), `o."cityId"`, `o."cityId" = ANY($2::text[])`, []any{[]string{"nbo"}}},
-		{"city on a table with no city", CityScope("nbo", "ke"), "", "FALSE", nil},
-		{"no scope", NoScope, `o."cityId"`, "FALSE", nil},
+		{"global", GlobalScope, `z."marketplaceAreaId"`, "TRUE", nil},
+		{"country", CountryScope("ke"), `z."marketplaceAreaId"`, `o."countryId" = ANY($2::text[])`, []any{[]string{"ke"}}},
+		{"market", MarketScope("nbo", "ke"), `z."marketplaceAreaId"`, `z."marketplaceAreaId" = ANY($2::text[])`, []any{[]string{"nbo"}}},
+		{"market on a table with no area", MarketScope("nbo", "ke"), "", "FALSE", nil},
+		{"no scope", NoScope, `z."marketplaceAreaId"`, "FALSE", nil},
 	} {
-		sql, args := c.scope.Filter(`o."countryId"`, c.cityCol, 2)
+		sql, args := c.scope.Filter(`o."countryId"`, c.areaCol, 2)
 		if sql != c.wantSQL || !reflect.DeepEqual(args, c.wantArgs) {
 			t.Errorf("%s: %q %v", c.name, sql, args)
 		}
 	}
 }
 
-func TestArgsNeverWidenACityAdmin(t *testing.T) {
-	a := CityScope("nbo", "ke").Args()
-	if a.Global || len(a.CountryIDs) != 0 || !reflect.DeepEqual(a.CityIDs, []string{"nbo"}) {
-		t.Fatalf("city args %+v", a)
+func TestArgsNeverWidenAMarketAdmin(t *testing.T) {
+	a := MarketScope("nbo", "ke").Args()
+	if a.Global || len(a.CountryIDs) != 0 || !reflect.DeepEqual(a.MarketplaceAreaIDs, []string{"nbo"}) {
+		t.Fatalf("market args %+v", a)
 	}
-	if a := NoScope.Args(); a.Global || len(a.CountryIDs)+len(a.CityIDs) != 0 {
+	if a := NoScope.Args(); a.Global || len(a.CountryIDs)+len(a.MarketplaceAreaIDs) != 0 {
 		t.Fatalf("no-scope args %+v", a)
 	}
-	if a := CountryScope("ke").Args(); !reflect.DeepEqual(a.CountryIDs, []string{"ke"}) || len(a.CityIDs) != 0 {
+	if a := CountryScope("ke").Args(); !reflect.DeepEqual(a.CountryIDs, []string{"ke"}) || len(a.MarketplaceAreaIDs) != 0 {
 		t.Fatalf("country args %+v", a)
+	}
+}
+
+// TestOnlyGlobalAndCountryAreCountryWide pins the allowlist every
+// country-level rule uses: MARKET and NoScope are never country-wide.
+func TestOnlyGlobalAndCountryAreCountryWide(t *testing.T) {
+	for _, c := range []struct {
+		s    Scope
+		want bool
+	}{{GlobalScope, true}, {CountryScope("ke"), true}, {MarketScope("nbo", "ke"), false}, {NoScope, false}} {
+		if c.s.IsCountryWide() != c.want {
+			t.Errorf("%s: IsCountryWide %v", c.s.Tier(), !c.want)
+		}
+	}
+	if NoScope.Tier() == TierMarket || NoScope.Tier() == TierCountry || NoScope.Tier() == TierGlobal {
+		t.Fatalf("NoScope must have a tier of its own, got %s", NoScope.Tier())
+	}
+	for role := range roleScopeRules {
+		if slices.Contains(AllowedTiers(role), TierNone) {
+			t.Errorf("%s allows the NONE tier", role)
+		}
 	}
 }
 

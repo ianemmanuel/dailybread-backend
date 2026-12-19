@@ -147,16 +147,16 @@ WHERE ($1::text = '' OR c."countryId" = $1::text)
   AND ($3::text = '' OR position(lower($3::text) in lower(c."name")) > 0)
   AND ($4::boolean
        OR c."countryId" = ANY($5::text[])
-       OR c."id" = ANY($6::text[]))
+       OR (c."countryId" = ANY($6::text[]) AND c."status" = 'ACTIVE'))
 `
 
 type CityCountParams struct {
-	CountryID       string
-	Status          string
-	Search          string
-	ScopeGlobal     bool
-	ScopeCountryIds []string
-	ScopeCityIds    []string
+	CountryID             string
+	Status                string
+	Search                string
+	ScopeGlobal           bool
+	ScopeCountryIds       []string
+	ScopeMarketCountryIds []string
 }
 
 // The total of CityList's filter.
@@ -167,7 +167,7 @@ func (q *Queries) CityCount(ctx context.Context, arg CityCountParams) (int32, er
 		arg.Search,
 		arg.ScopeGlobal,
 		arg.ScopeCountryIds,
-		arg.ScopeCityIds,
+		arg.ScopeMarketCountryIds,
 	)
 	var total int32
 	err := row.Scan(&total)
@@ -245,7 +245,7 @@ WHERE ($1::text = '' OR c."countryId" = $1::text)
   AND ($3::text = '' OR position(lower($3::text) in lower(c."name")) > 0)
   AND ($4::boolean
        OR c."countryId" = ANY($5::text[])
-       OR c."id" = ANY($6::text[]))
+       OR (c."countryId" = ANY($6::text[]) AND c."status" = 'ACTIVE'))
 ORDER BY
   (CASE WHEN $7::text = 'status' AND $8::boolean = false THEN c."status"::text END) ASC,
   (CASE WHEN $7::text = 'status' AND $8::boolean = true THEN c."status"::text END) DESC,
@@ -255,16 +255,16 @@ LIMIT $10 OFFSET $9
 `
 
 type CityListParams struct {
-	CountryID       string
-	Status          string
-	Search          string
-	ScopeGlobal     bool
-	ScopeCountryIds []string
-	ScopeCityIds    []string
-	Sort            string
-	Descending      bool
-	Skip            int32
-	Take            int32
+	CountryID             string
+	Status                string
+	Search                string
+	ScopeGlobal           bool
+	ScopeCountryIds       []string
+	ScopeMarketCountryIds []string
+	Sort                  string
+	Descending            bool
+	Skip                  int32
+	Take                  int32
 }
 
 type CityListRow struct {
@@ -302,7 +302,7 @@ func (q *Queries) CityList(ctx context.Context, arg CityListParams) ([]CityListR
 		arg.Search,
 		arg.ScopeGlobal,
 		arg.ScopeCountryIds,
-		arg.ScopeCityIds,
+		arg.ScopeMarketCountryIds,
 		arg.Sort,
 		arg.Descending,
 		arg.Skip,

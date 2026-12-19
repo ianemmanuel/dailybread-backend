@@ -93,11 +93,9 @@ func areaFrom(r sqlc.GetAreaRow) Area {
 
 // List is every area the scope sees, narrowed by f.
 func (a *Areas) List(ctx context.Context, s Scope, f AreaFilter) ([]Area, error) {
+	s = scopeArgs(s)
 	ids := s.CountryIDs
-	if ids == nil {
-		ids = []string{}
-	}
-	rows, err := a.q.ListAreas(ctx, sqlc.ListAreasParams{ScopeGlobal: s.Global, ScopeCountryIds: ids,
+	rows, err := a.q.ListAreas(ctx, sqlc.ListAreasParams{ScopeGlobal: s.Global, ScopeCountryIds: ids, ScopeAreaIds: s.AreaIDs,
 		CountryID: f.CountryID, State: f.State})
 	if err != nil {
 		return nil, err

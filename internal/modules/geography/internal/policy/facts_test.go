@@ -521,15 +521,44 @@ func TestCheckCountryIsolation(t *testing.T) {
 			t.Errorf("global lacks %s: %s", s, g.Data)
 		}
 	}
-	// 5. CITY: 404 everywhere, the same bytes, even for a malformed query.
-	city := iam.CityScope("s8-city", f.x)
-	c0 := f.check(city, allReads, at(pZ1))
+	// 5. MARKET (slice 13 decision 5): a point in its own area in full; a
+	// point in another area of its own country, or another country's, is
+	// the same bytes as empty ground for that viewer.
+	market := iam.MarketScope("s8-a-200", f.x)
+	mEmpty := f.check(market, allReads, at(pNowhere))
+	if mEmpty.Status != 200 {
+		t.Fatalf("market empty ground: %d %s", mEmpty.Status, mEmpty.Body)
+	}
+	if own := f.check(market, allReads, at(pZ1)); own.Status != 200 || !bytes.Contains(own.Data, []byte(`"id":"s8-a-200"`)) || !bytes.Contains(own.Data, []byte(`"id":"s8-z-1"`)) {
+		t.Errorf("market own area: %d %s", own.Status, own.Data)
+	}
+	// X's own-boundary restriction over its area shapes the outcome but is
+	// listed to the COUNTRY admin only, never to a MARKET admin.
+	sched := at(pSched) + "&at=2026-12-20T12:30:00.000Z"
+	if c := f.check(x, allReads, sched); !bytes.Contains(c.Body, []byte("s8-r-sched")) {
+		t.Errorf("country check lacks its own-boundary restriction: %s", c.Data)
+	}
+	if own := f.check(market, allReads, sched); own.Status != 200 || bytes.Contains(own.Body, []byte("s8-r-sched")) || !bytes.Contains(own.Body, []byte(`"id":"s8-a-200"`)) {
+		t.Errorf("an own-boundary restriction shown to a market: %d %s", own.Status, own.Data)
+	}
+	other := iam.MarketScope("s8-a-400", f.x) // another (retired) area of the same country
+	for name, c := range map[string]struct {
+		s iam.Scope
+		p Point
+	}{"another country's area": {market, pA2}, "another area of its country": {other, pZ1}} {
+		empty := f.check(c.s, allReads, at(pNowhere))
+		if r := f.check(c.s, allReads, at(c.p)); r.Status != 200 || !bytes.Equal(r.Body, empty.Body) {
+			t.Errorf("market, %s: %d %s", name, r.Status, r.Body)
+		}
+	}
+	// No scope: 404 everywhere, the same bytes, even for a malformed query.
+	c0 := f.check(iam.NoScope, allReads, at(pZ1))
 	if c0.Status != 404 {
-		t.Fatalf("city: %d", c0.Status)
+		t.Fatalf("no scope: %d", c0.Status)
 	}
 	for _, query := range []string{at(pA2), at(pNowhere), "latitude=abc", ""} {
-		if r := f.check(city, allReads, query); r.Status != 404 || !bytes.Equal(r.Body, c0.Body) {
-			t.Errorf("city %q: %d %s", query, r.Status, r.Body)
+		if r := f.check(iam.NoScope, allReads, query); r.Status != 404 || !bytes.Equal(r.Body, c0.Body) {
+			t.Errorf("no scope %q: %d %s", query, r.Status, r.Body)
 		}
 	}
 	// 9. Validation is the same for GLOBAL and COUNTRY.

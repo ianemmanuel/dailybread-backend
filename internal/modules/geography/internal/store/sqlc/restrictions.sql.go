@@ -248,25 +248,27 @@ LEFT JOIN "MarketplaceArea" ta ON ta."id" = r."marketplaceAreaId"
 LEFT JOIN "MarketplaceArea" a ON a."id" = r."marketplaceAreaId"
 LEFT JOIN "OperationalZone" z ON z."id" = r."operationalZoneId"
 LEFT JOIN "MarketplaceArea" za ON za."id" = z."marketplaceAreaId"
-WHERE ($1::boolean OR r."countryId" = ANY($2::text[]))
-  AND ($3::text = '' OR r."countryId" = $3::text)
-  AND ($4::text = ''
-       OR ($4::text = 'BOUNDARY' AND r."boundaries" IS NOT NULL)
-       OR ($4::text = 'MARKETPLACE_AREA' AND r."marketplaceAreaId" IS NOT NULL)
-       OR ($4::text = 'OPERATIONAL_ZONE' AND r."operationalZoneId" IS NOT NULL))
-  AND ($5::text = '' OR r."marketplaceAreaId" = $5::text OR z."marketplaceAreaId" = $5::text)
-  AND ($6::text = '' OR r."operationalZoneId" = $6::text)
-  AND ($7::text = ''
-       OR ($7::text = 'LIFTED' AND r."liftedAt" IS NOT NULL)
-       OR ($7::text = 'SCHEDULED' AND r."liftedAt" IS NULL AND $8::timestamp < r."startsAt")
-       OR ($7::text = 'ACTIVE' AND r."liftedAt" IS NULL AND r."startsAt" <= $8::timestamp AND (r."endsAt" IS NULL OR $8::timestamp < r."endsAt"))
-       OR ($7::text = 'EXPIRED' AND r."liftedAt" IS NULL AND r."endsAt" IS NOT NULL AND r."endsAt" <= $8::timestamp))
+WHERE ($1::boolean OR r."countryId" = ANY($2::text[])
+       OR r."marketplaceAreaId" = ANY($3::text[]) OR z."marketplaceAreaId" = ANY($3::text[]))
+  AND ($4::text = '' OR r."countryId" = $4::text)
+  AND ($5::text = ''
+       OR ($5::text = 'BOUNDARY' AND r."boundaries" IS NOT NULL)
+       OR ($5::text = 'MARKETPLACE_AREA' AND r."marketplaceAreaId" IS NOT NULL)
+       OR ($5::text = 'OPERATIONAL_ZONE' AND r."operationalZoneId" IS NOT NULL))
+  AND ($6::text = '' OR r."marketplaceAreaId" = $6::text OR z."marketplaceAreaId" = $6::text)
+  AND ($7::text = '' OR r."operationalZoneId" = $7::text)
+  AND ($8::text = ''
+       OR ($8::text = 'LIFTED' AND r."liftedAt" IS NOT NULL)
+       OR ($8::text = 'SCHEDULED' AND r."liftedAt" IS NULL AND $9::timestamp < r."startsAt")
+       OR ($8::text = 'ACTIVE' AND r."liftedAt" IS NULL AND r."startsAt" <= $9::timestamp AND (r."endsAt" IS NULL OR $9::timestamp < r."endsAt"))
+       OR ($8::text = 'EXPIRED' AND r."liftedAt" IS NULL AND r."endsAt" IS NOT NULL AND r."endsAt" <= $9::timestamp))
 ORDER BY r."startsAt" DESC, r."id"
 `
 
 type ListRestrictionsParams struct {
 	ScopeGlobal     bool
 	ScopeCountryIds []string
+	ScopeAreaIds    []string
 	CountryID       string
 	TargetKind      string
 	AreaID          string
@@ -322,7 +324,10 @@ type ListRestrictionsRow struct {
 //	LIFTED     liftedAt set
 //
 // Spatial work stays in SQL (ADR-0004); the raw geometry is never selected.
-// scope_global, or the restriction's country in scope_country_ids. state
+// scope_global, or the restriction's country in scope_country_ids, or (a
+// MARKET scope, read-only; slice 13) a restriction targeting an area in
+// scope_area_ids or a zone of one; an own-boundary restriction is never in a
+// MARKET scope. state
 // (” = any), country_id, target_kind ('BOUNDARY' | 'MARKETPLACE_AREA' |
 // 'OPERATIONAL_ZONE'), area_id (the area as target, or as the area of a
 // zone target) and zone_id narrow further.
@@ -330,6 +335,7 @@ func (q *Queries) ListRestrictions(ctx context.Context, arg ListRestrictionsPara
 	rows, err := q.db.Query(ctx, listRestrictions,
 		arg.ScopeGlobal,
 		arg.ScopeCountryIds,
+		arg.ScopeAreaIds,
 		arg.CountryID,
 		arg.TargetKind,
 		arg.AreaID,

@@ -128,11 +128,11 @@ type outsideOutletJSON struct {
 // OutletsOutside serves GET …/geography/outlets-outside: the outlets (not
 // deleted) in the viewer's scope that no authorized, non-retired area covers
 // now. Derived on every request, never stored. GLOBAL sees every country,
-// COUNTRY its own; a CITY or invalid scope is 404 (as every geography route
-// until slice 13).
+// COUNTRY its own; a MARKET or invalid scope is 404: an outlet outside every
+// area is in no market (slice 13).
 func (h *OutsideHandlers) OutletsOutside(w http.ResponseWriter, r *http.Request) error {
 	v := viewerOf(r)
-	if v.none {
+	if v.none || v.market {
 		return httpx.NewError(http.StatusNotFound, "NOT_FOUND", "Not found")
 	}
 	countries := v.scope.CountryIDs

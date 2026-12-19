@@ -287,19 +287,20 @@ SELECT z."id", z."marketplaceAreaId", a."name" AS "areaName", a."countryId", c."
 FROM "OperationalZone" z
 JOIN "MarketplaceArea" a ON a."id" = z."marketplaceAreaId"
 JOIN "Country" c ON c."id" = a."countryId"
-WHERE ($1::boolean OR a."countryId" = ANY($2::text[]))
-  AND ($3::text = '' OR z."marketplaceAreaId" = $3::text)
-  AND ($4::text = '' OR a."countryId" = $4::text)
-  AND ($5::text = ''
-       OR ($5::text = 'DRAFT' AND z."activatedAt" IS NULL AND z."retiredAt" IS NULL)
-       OR ($5::text = 'ACTIVE' AND z."activatedAt" IS NOT NULL AND z."retiredAt" IS NULL)
-       OR ($5::text = 'RETIRED' AND z."retiredAt" IS NOT NULL))
+WHERE ($1::boolean OR a."countryId" = ANY($2::text[]) OR z."marketplaceAreaId" = ANY($3::text[]))
+  AND ($4::text = '' OR z."marketplaceAreaId" = $4::text)
+  AND ($5::text = '' OR a."countryId" = $5::text)
+  AND ($6::text = ''
+       OR ($6::text = 'DRAFT' AND z."activatedAt" IS NULL AND z."retiredAt" IS NULL)
+       OR ($6::text = 'ACTIVE' AND z."activatedAt" IS NOT NULL AND z."retiredAt" IS NULL)
+       OR ($6::text = 'RETIRED' AND z."retiredAt" IS NOT NULL))
 ORDER BY c."name", a."name", z."name", z."id"
 `
 
 type ListZonesParams struct {
 	ScopeGlobal     bool
 	ScopeCountryIds []string
+	ScopeAreaIds    []string
 	AreaID          string
 	CountryID       string
 	State           string
@@ -338,12 +339,14 @@ type ListZonesRow struct {
 // Spatial work stays in SQL (ADR-0004): PostGIS is schema-qualified,
 // parameters are cast so sqlc types them, the raw geometry is never
 // selected, and every query here has a database test.
-// scope_global, or the zone's area's country in scope_country_ids.
+// scope_global, or the zone's area's country in scope_country_ids, or its
+// area in scope_area_ids (a MARKET scope, read-only; slice 13).
 // area_id, country_id and state narrow further (” = any).
 func (q *Queries) ListZones(ctx context.Context, arg ListZonesParams) ([]ListZonesRow, error) {
 	rows, err := q.db.Query(ctx, listZones,
 		arg.ScopeGlobal,
 		arg.ScopeCountryIds,
+		arg.ScopeAreaIds,
 		arg.AreaID,
 		arg.CountryID,
 		arg.State,

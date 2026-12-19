@@ -55,9 +55,9 @@ func (g *graph) role(u *userRow) *roleRow {
 func (g *graph) scopeRows(u *userRow) []admin.ScopeRow {
 	var out []admin.ScopeRow
 	for _, s := range g.scopes[u.ID] {
-		row := admin.ScopeRow{ID: s.ID, ScopeType: s.ScopeType, CountryID: deref(s.CountryID), CityID: deref(s.CityID)}
-		if c, ok := g.cities[deref(s.CityID)]; ok && s.CityID != nil {
-			row.CityCountryID, row.CityStatus = c.CountryID, c.Status
+		row := admin.ScopeRow{ID: s.ID, ScopeType: s.ScopeType, CountryID: deref(s.CountryID), MarketplaceAreaID: deref(s.MarketplaceAreaID)}
+		if a, ok := g.areas[deref(s.MarketplaceAreaID)]; ok && s.MarketplaceAreaID != nil {
+			row.AreaCountryID, row.AreaAuthorized, row.AreaRetired = a.CountryID, a.Authorized, a.Retired
 		}
 		out = append(out, row)
 	}
@@ -157,8 +157,8 @@ func (g *graph) summaryOf(u *userRow) summary {
 	}
 	if rows := g.scopes[u.ID]; len(rows) > 0 {
 		first := rows[0]
-		if c, ok := g.cities[deref(first.CityID)]; ok && first.CityID != nil {
-			s.ScopeLabel = ptr(c.Name)
+		if a, ok := g.areas[deref(first.MarketplaceAreaID)]; ok && first.MarketplaceAreaID != nil {
+			s.ScopeLabel = ptr(a.Name)
 		} else if c, ok := g.countries[deref(first.CountryID)]; ok && first.CountryID != nil {
 			s.ScopeLabel = ptr(c.Name)
 		} else if first.ScopeType == "GLOBAL" {
@@ -211,7 +211,9 @@ type detailCountry struct {
 	Code string `json:"code"`
 }
 
-type detailCity struct {
+// detailMarket is a MARKET scope's area: its operations name and lifecycle
+// (DRAFT, AUTHORIZED, RETIRED; a non-authorized area confers nothing).
+type detailMarket struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	CountryID string `json:"countryId"`
@@ -219,13 +221,13 @@ type detailCity struct {
 }
 
 type detailScope struct {
-	ID          string         `json:"id"`
-	AdminUserID string         `json:"adminUserId"`
-	ScopeType   string         `json:"scopeType"`
-	CountryID   *string        `json:"countryId"`
-	CityID      *string        `json:"cityId"`
-	Country     *detailCountry `json:"country"`
-	City        *detailCity    `json:"city"`
+	ID                string         `json:"id"`
+	AdminUserID       string         `json:"adminUserId"`
+	ScopeType         string         `json:"scopeType"`
+	CountryID         *string        `json:"countryId"`
+	MarketplaceAreaID *string        `json:"marketplaceAreaId"`
+	Country           *detailCountry `json:"country"`
+	Market            *detailMarket  `json:"market"`
 }
 
 type detailRole struct {
@@ -309,12 +311,12 @@ func (h *Reads) Detail(w http.ResponseWriter, r *http.Request) error {
 		d.Permissions = append(d.Permissions, detailPerm{grantRow: gr, Permission: gr.perm})
 	}
 	for _, s := range g.scopes[u.ID] {
-		ds := detailScope{ID: s.ID, AdminUserID: s.AdminUserID, ScopeType: s.ScopeType, CountryID: s.CountryID, CityID: s.CityID}
+		ds := detailScope{ID: s.ID, AdminUserID: s.AdminUserID, ScopeType: s.ScopeType, CountryID: s.CountryID, MarketplaceAreaID: s.MarketplaceAreaID}
 		if c, ok := g.countries[deref(s.CountryID)]; ok && s.CountryID != nil {
 			ds.Country = &detailCountry{ID: c.ID, Name: c.Name, Code: c.Code}
 		}
-		if c, ok := g.cities[deref(s.CityID)]; ok && s.CityID != nil {
-			ds.City = &detailCity{ID: c.ID, Name: c.Name, CountryID: c.CountryID, Status: c.Status}
+		if a, ok := g.areas[deref(s.MarketplaceAreaID)]; ok && s.MarketplaceAreaID != nil {
+			ds.Market = &detailMarket{ID: a.ID, Name: a.Name, CountryID: a.CountryID, Status: a.status()}
 		}
 		d.Scopes = append(d.Scopes, ds)
 	}
@@ -398,19 +400,19 @@ func (h *Reads) PermissionOptions(w http.ResponseWriter, r *http.Request) error 
 
 // ---- R7 GET /users ---------------------------------------------------------------------
 
-type listScopeCity struct {
+type listScopeMarket struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
 
 type listScope struct {
-	ID          string         `json:"id"`
-	AdminUserID string         `json:"adminUserId"`
-	ScopeType   string         `json:"scopeType"`
-	CountryID   *string        `json:"countryId"`
-	CityID      *string        `json:"cityId"`
-	Country     *detailCountry `json:"country"`
-	City        *listScopeCity `json:"city"`
+	ID                string           `json:"id"`
+	AdminUserID       string           `json:"adminUserId"`
+	ScopeType         string           `json:"scopeType"`
+	CountryID         *string          `json:"countryId"`
+	MarketplaceAreaID *string          `json:"marketplaceAreaId"`
+	Country           *detailCountry   `json:"country"`
+	Market            *listScopeMarket `json:"market"`
 }
 
 type listSetup struct {
@@ -498,8 +500,9 @@ func (h *Reads) List(w http.ResponseWriter, r *http.Request) error {
 		and = append(and, `"AdminUser"."roleId" = `+b.p(roleID))
 	}
 	if hasCountry {
-		and = append(and, `EXISTS(SELECT "t2"."adminUserId" FROM "AdminUserScope" AS "t2" LEFT JOIN "City" AS "j3" ON ("j3"."id") = ("t2"."cityId") WHERE (("t2"."countryId" = `+
-			b.p(countryID)+` OR ("j3"."countryId" = `+b.p(countryID)+` AND ("j3"."id" IS NOT NULL))) AND ("AdminUser"."id") = ("t2"."adminUserId") AND "t2"."adminUserId" IS NOT NULL))`)
+		// A MARKET row's "countryId" is its area's own (composite foreign key).
+		and = append(and, `EXISTS(SELECT 1 FROM "AdminUserScope" AS "t2" WHERE "t2"."countryId" = `+
+			b.p(countryID)+` AND "t2"."adminUserId" = "AdminUser"."id")`)
 	}
 	if search != "" {
 		and = append(and, searchWhere(b, search, "email", "firstName", "lastName", "employeeId"))
@@ -530,12 +533,12 @@ func (h *Reads) List(w http.ResponseWriter, r *http.Request) error {
 	for _, u := range users {
 		lu := listUser{userRow: u, Role: g.role(u), Scopes: []listScope{}}
 		for _, s := range g.scopes[u.ID] {
-			ls := listScope{ID: s.ID, AdminUserID: s.AdminUserID, ScopeType: s.ScopeType, CountryID: s.CountryID, CityID: s.CityID}
+			ls := listScope{ID: s.ID, AdminUserID: s.AdminUserID, ScopeType: s.ScopeType, CountryID: s.CountryID, MarketplaceAreaID: s.MarketplaceAreaID}
 			if c, ok := g.countries[deref(s.CountryID)]; ok && s.CountryID != nil {
 				ls.Country = &detailCountry{ID: c.ID, Name: c.Name, Code: c.Code}
 			}
-			if c, ok := g.cities[deref(s.CityID)]; ok && s.CityID != nil {
-				ls.City = &listScopeCity{ID: c.ID, Name: c.Name}
+			if a, ok := g.areas[deref(s.MarketplaceAreaID)]; ok && s.MarketplaceAreaID != nil {
+				ls.Market = &listScopeMarket{ID: a.ID, Name: a.Name}
 			}
 			lu.Scopes = append(lu.Scopes, ls)
 		}
@@ -821,17 +824,18 @@ func (h *Reads) visibleSetups(ctx context.Context, a Actor) ([]visibleSetup, err
 
 // delegates are the potential department delegates of the given roles:
 // effectivelyHoldsWhere(MANAGE) (active; an active grant of the key; the key
-// in the role's current pool; a scope row of a tier the role allows, its city
+// in the role's current pool; a scope row of a tier the role allows, its area
 // active) — as candidates with their raw scope.
 func delegates(ctx context.Context, db store.DB, roleNames []string) ([]candidate, error) {
 	if len(roleNames) == 0 {
 		return nil, nil
 	}
-	sql := `SELECT u."id", r."name", s."scopeType"::text, s."countryId", s."cityId", c."countryId", c."status"::text
+	sql := `SELECT u."id", r."name", s."scopeType"::text, s."countryId", s."marketplaceAreaId", ma."countryId",
+       COALESCE(ma."authorizedAt" IS NOT NULL, false), COALESCE(ma."retiredAt" IS NOT NULL, false)
 FROM "AdminUser" u
 JOIN "AdminRole" r ON r."id" = u."roleId"
 LEFT JOIN "AdminUserScope" s ON s."adminUserId" = u."id"
-LEFT JOIN "City" c ON c."id" = s."cityId"
+LEFT JOIN "MarketplaceArea" ma ON ma."id" = s."marketplaceAreaId"
 WHERE u."status" = 'active' AND r."name" = ANY($1)
   AND EXISTS (SELECT 1 FROM "AdminUserPermission" g JOIN "AdminPermission" p ON p."id" = g."permissionId"
               WHERE g."adminUserId" = u."id" AND p."key" = $2 AND p."isActive")
@@ -845,8 +849,9 @@ WHERE u."status" = 'active' AND r."name" = ANY($1)
 	var order []string
 	err := each(ctx, db, sql, []any{roleNames, string(manageKey)}, func(r pgxRows) error {
 		var id, role string
-		var st, country, city, cityCountry, cityStatus *string
-		if err := r.Scan(&id, &role, &st, &country, &city, &cityCountry, &cityStatus); err != nil {
+		var st, country, area, areaCountry *string
+		var authorized, retired bool
+		if err := r.Scan(&id, &role, &st, &country, &area, &areaCountry, &authorized, &retired); err != nil {
 			return err
 		}
 		if _, seen := byUser[id]; !seen {
@@ -855,7 +860,7 @@ WHERE u."status" = 'active' AND r."name" = ANY($1)
 		}
 		if st != nil {
 			byUser[id] = append(byUser[id], row{role: role, scope: admin.ScopeRow{ScopeType: *st, CountryID: deref(country),
-				CityID: deref(city), CityCountryID: deref(cityCountry), CityStatus: deref(cityStatus)}})
+				MarketplaceAreaID: deref(area), AreaCountryID: deref(areaCountry), AreaAuthorized: authorized, AreaRetired: retired}})
 		} else {
 			byUser[id] = append(byUser[id], row{role: role})
 		}
@@ -875,9 +880,10 @@ WHERE u."status" = 'active' AND r."name" = ANY($1)
 				continue
 			}
 			scopes = append(scopes, x.scope)
-			// the rule's scope clause: a tier the role allows, and no city or an active one
+			// the rule's scope clause: a tier the role allows, and no area or an
+			// authorized, non-retired one
 			if slices.Contains(admin.AllowedTiers(role), admin.Tier(x.scope.ScopeType)) &&
-				(x.scope.CityID == "" || x.scope.CityStatus == "ACTIVE") {
+				(x.scope.MarketplaceAreaID == "" || (x.scope.AreaAuthorized && !x.scope.AreaRetired)) {
 				ok = true
 			}
 		}

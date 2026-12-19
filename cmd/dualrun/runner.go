@@ -44,8 +44,8 @@ type runner struct {
 	actorIDs map[string]bool             // AdminUser ids of the actors
 	country  string
 	kenya    string
-	cityA    string
-	cityOff  string
+	areaA    string
+	areaOff  string
 	roles    map[string]string // role name → id
 	geo      map[string]string // slice-4 country fixture (READY, BARE, …) → id
 
@@ -169,7 +169,7 @@ func (r *runner) ins(table string, cols []string, vals ...any) (string, error) {
 // adminSpec is one fixture admin. Actors get a Clerk user and sign in;
 // targets are rows only.
 type adminSpec struct {
-	name, role, scope, country, city, status string
+	name, role, scope, country, area, status string
 	actor, grants                            bool
 	middle, employee                         any
 	grantKeys                                []string // instead of the whole pool
@@ -187,12 +187,15 @@ func (r *runner) fixtures() error {
 		"Dualrun "+m, "Y"+strings.ToUpper(m), "KES", "KES", "+998", "dualrun-"+m, "ACTIVE", true); err != nil {
 		return err
 	}
-	if r.cityA, err = r.ins("City", []string{"countryId", "name", "status"},
-		r.country, "Dualton", "ACTIVE"); err != nil {
+	// A MARKET scope is a marketplace area (slice 13): one authorized, one
+	// still a draft (an invalid scope). Far from any real area.
+	square := `{"type":"Polygon","coordinates":[[[-170,-70],[-169.99,-70],[-169.99,-69.99],[-170,-69.99],[-170,-70]]]}`
+	if r.areaA, err = r.ins("MarketplaceArea", []string{"countryId", "name", "publicName", "slug", "timezone", "boundaries", "authorizedAt"},
+		r.country, "Dualton", "Dualton", "dualrun-"+m+"-dualton", "Africa/Nairobi", square, time.Now().UTC()); err != nil {
 		return err
 	}
-	if r.cityOff, err = r.ins("City", []string{"countryId", "name", "status"},
-		r.country, "Shutton", "INACTIVE"); err != nil {
+	if r.areaOff, err = r.ins("MarketplaceArea", []string{"countryId", "name", "publicName", "slug", "timezone"},
+		r.country, "Shutton", "Shutton", "dualrun-"+m+"-shutton", "Africa/Nairobi"); err != nil {
 		return err
 	}
 	if err := r.dev.pool.QueryRow(r.ctx, `SELECT "id" FROM "Country" WHERE "code" = 'KE'`).Scan(&r.kenya); err != nil {
@@ -220,11 +223,11 @@ func (r *runner) fixtures() error {
 		{name: "idcountry", role: "identity_admin", scope: "COUNTRY", country: r.country, actor: true, grants: true},
 		{name: "idkenya", role: "identity_admin", scope: "COUNTRY", country: "KE", actor: true, grants: true},
 		{name: "ops", role: "merchant_ops", scope: "COUNTRY", country: r.country, actor: true, grants: true},
-		{name: "opscity", role: "merchant_ops", scope: "CITY", country: r.country, city: "A", actor: true, grants: true},
+		{name: "opsmarket", role: "merchant_ops", scope: "MARKET", country: r.country, area: "A", actor: true, grants: true},
 		// Targets.
 		{name: "t-ops", role: "merchant_ops", scope: "COUNTRY", country: r.country, grants: true, middle: "Mid", employee: "E-1"},
-		{name: "t-city", role: "finance", scope: "CITY", country: r.country, city: "A"},
-		{name: "t-city-off", role: "customer_care", scope: "CITY", country: r.country, city: "OFF"},
+		{name: "t-market", role: "finance", scope: "MARKET", country: r.country, area: "A"},
+		{name: "t-market-off", role: "customer_care", scope: "MARKET", country: r.country, area: "OFF"},
 		{name: "t-global", role: "finance", scope: "GLOBAL"},
 		{name: "t-kenya", role: "merchant_ops", scope: "COUNTRY", country: "KE"},
 		{name: "t-noscope", role: "courier_ops"},
@@ -265,7 +268,7 @@ func (r *runner) fixtures() error {
 		{name: "wh-flow", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "pending"},
 		// 8F-2d: reviewer availability (A1-A3).
 		{name: "t-rev1", role: "merchant_ops", scope: "COUNTRY", country: r.country},
-		{name: "t-rev2", role: "merchant_ops", scope: "CITY", country: r.country, city: "A"},
+		{name: "t-rev2", role: "merchant_ops", scope: "MARKET", country: r.country, area: "A"},
 		{name: "t-rev-ke", role: "merchant_ops", scope: "COUNTRY", country: "KE"},
 		// 8F-2e: the super-admin CLI's existing accounts.
 		{name: "sa-pending", role: "merchant_ops", scope: "COUNTRY", country: r.country, status: "pending"},
@@ -410,7 +413,7 @@ func (r *runner) admin(s adminSpec) error {
 		}
 	}
 	if s.scope != "" {
-		var country, city any
+		var country, area any
 		switch s.country {
 		case "":
 		case "KE":
@@ -420,13 +423,13 @@ func (r *runner) admin(s adminSpec) error {
 		default:
 			country = s.country
 		}
-		switch s.city {
+		switch s.area {
 		case "A":
-			city = r.cityA
+			area = r.areaA
 		case "OFF":
-			city = r.cityOff
+			area = r.areaOff
 		}
-		if _, err := r.ins("AdminUserScope", []string{"adminUserId", "scopeType", "countryId", "cityId"}, id, s.scope, country, city); err != nil {
+		if _, err := r.ins("AdminUserScope", []string{"adminUserId", "scopeType", "countryId", "marketplaceAreaId"}, id, s.scope, country, area); err != nil {
 			return err
 		}
 	}
@@ -459,7 +462,7 @@ type step struct {
 	actor  string
 	method string
 	path   string  // may hold {id:NAME}
-	body   *string // nil = no body; placeholders {id:…} {ver:…} {country} {cityA} {cityOff} {kenya} {role:…} {email:…}
+	body   *string // nil = no body; placeholders {id:…} {ver:…} {country} {areaA} {areaOff} {kenya} {role:…} {email:…}
 	ctype  string  // default application/json when there is a body
 	// hook, when set, makes the step a signed admin webhook delivery of
 	// this event type (body = the event's data) instead of a request.
@@ -487,7 +490,7 @@ type result struct {
 	outbox []outboxRow
 }
 
-var placeholder = regexp.MustCompile(`\{(id|ver|role|email|upper|new):([a-z0-9-]+)\}|\{(country|cityA|cityOff|kenya)\}|\{geo:([A-Z]+):(slug|id)\}`)
+var placeholder = regexp.MustCompile(`\{(id|ver|role|email|upper|new):([a-z0-9-]+)\}|\{(country|areaA|areaOff|kenya)\}|\{geo:([A-Z]+):(slug|id)\}`)
 
 // resolve fills a template for one side (generated ids and versions differ).
 func (r *runner) resolve(s *side, tpl string) (string, error) {
@@ -504,10 +507,10 @@ func (r *runner) resolve(s *side, tpl string) (string, error) {
 		switch g[3] {
 		case "country":
 			return r.country
-		case "cityA":
-			return r.cityA
-		case "cityOff":
-			return r.cityOff
+		case "areaA":
+			return r.areaA
+		case "areaOff":
+			return r.areaOff
 		case "kenya":
 			return r.kenya
 		}

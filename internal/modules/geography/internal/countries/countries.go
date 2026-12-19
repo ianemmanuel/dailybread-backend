@@ -9,10 +9,11 @@
 //   - a country outside the admin's scope is 404 NOT_FOUND "Country not
 //     found", the same bytes as an unknown one, where Express answered 403
 //     SCOPE_FORBIDDEN (G-5);
-//   - a CITY-scoped admin sees its own country's fields and its own city only:
-//     no `_count` in C1, no `checklist` in C3 (decision 9; closes G-1..G-4 on
-//     these routes). The ERP's country page already reads a missing
-//     checklist as an empty one.
+//   - a MARKET-scoped admin sees its area's country's fields and that
+//     country's ACTIVE cities only: no `_count` in C1, no `checklist` in C3
+//     (slice 13 decision 5, as decision 9 was for CITY). Express has no MARKET
+//     counterpart. The ERP's country page already reads a missing checklist
+//     as an empty one.
 //
 // Counts and the launch checklist's inputs come from their owners'
 // contracts (Merchant Management, Compliance, Finance), declared below and
@@ -91,12 +92,18 @@ func authority(r *http.Request) (iam.Scope, store.Scope) {
 	au, _ := iam.AdminAuthorityOf(a)
 	s := au.Scope
 	args := s.Args()
-	return s, store.Scope{Global: args.Global, CountryIDs: args.CountryIDs, CityIDs: args.CityIDs}
+	ss := store.Scope{Global: args.Global, CountryIDs: args.CountryIDs}
+	if s.Tier() == iam.TierMarket {
+		ss.MarketCountryIDs = []string{s.MarketCountryID()}
+	}
+	return s, ss
 }
 
 // countriesWide reports whether the scope sees country-wide data: counts and
-// the launch checklist. A CITY scope does not (decision 9).
-func countriesWide(s iam.Scope) bool { return s.Tier() != iam.TierCity }
+// the launch checklist. Only GLOBAL and COUNTRY do; a MARKET scope reads its
+// area's country's identity fields only (slice 13 decision 5, as decision 9
+// was for CITY). An allowlist, so no other tier is ever country-wide.
+func countriesWide(s iam.Scope) bool { return s.IsCountryWide() }
 
 // ---- C1 ---------------------------------------------------------------------
 
@@ -290,11 +297,7 @@ func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var onlyCities []string
-	if scope.Tier() == iam.TierCity {
-		onlyCities = sargs.CityIDs
-	}
-	cityRows, err := h.Store.Cities(ctx, c.ID, onlyCities)
+	cityRows, err := h.Store.Cities(ctx, c.ID, !countriesWide(scope))
 	if err != nil {
 		return err
 	}

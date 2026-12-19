@@ -189,7 +189,7 @@ func (q *Queries) AdminRolePool(ctx context.Context, roleid string) ([]AdminRole
 }
 
 const adminScopeRows = `-- name: AdminScopeRows :many
-SELECT "id", "adminUserId", "scopeType", "countryId", "cityId"
+SELECT "id", "adminUserId", "scopeType", "countryId", "marketplaceAreaId"
 FROM "AdminUserScope"
 WHERE "adminUserId" = $1
 `
@@ -208,7 +208,7 @@ func (q *Queries) AdminScopeRows(ctx context.Context, adminuserid string) ([]Adm
 			&i.AdminUserId,
 			&i.ScopeType,
 			&i.CountryId,
-			&i.CityId,
+			&i.MarketplaceAreaId,
 		); err != nil {
 			return nil, err
 		}
@@ -220,26 +220,39 @@ func (q *Queries) AdminScopeRows(ctx context.Context, adminuserid string) ([]Adm
 	return items, nil
 }
 
-const citiesByID = `-- name: CitiesByID :many
-SELECT "id", "countryId", "status" FROM "City" WHERE "id" = ANY($1::text[])
+const scopeAreasByID = `-- name: ScopeAreasByID :many
+SELECT "id", "countryId",
+       ("authorizedAt" IS NOT NULL)::boolean AS "authorized",
+       ("retiredAt" IS NOT NULL)::boolean AS "retired"
+FROM "MarketplaceArea" WHERE "id" = ANY($1::text[])
 `
 
-type CitiesByIDRow struct {
-	ID        string
-	CountryId string
-	Status    GeoStatus
+type ScopeAreasByIDRow struct {
+	ID         string
+	CountryId  string
+	Authorized bool
+	Retired    bool
 }
 
-func (q *Queries) CitiesByID(ctx context.Context, ids []string) ([]CitiesByIDRow, error) {
-	rows, err := q.db.Query(ctx, citiesByID, ids)
+// The three facts of a MARKET scope's area that authorization needs (Go
+// ADR-0002 §2.4, slice 13): its country and whether it is authorized and not
+// retired. Read on every request, as Express reads the same three; nothing
+// else of Geography's table is read here.
+func (q *Queries) ScopeAreasByID(ctx context.Context, ids []string) ([]ScopeAreasByIDRow, error) {
+	rows, err := q.db.Query(ctx, scopeAreasByID, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []CitiesByIDRow
+	var items []ScopeAreasByIDRow
 	for rows.Next() {
-		var i CitiesByIDRow
-		if err := rows.Scan(&i.ID, &i.CountryId, &i.Status); err != nil {
+		var i ScopeAreasByIDRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CountryId,
+			&i.Authorized,
+			&i.Retired,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
