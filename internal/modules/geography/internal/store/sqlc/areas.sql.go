@@ -11,6 +11,37 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const areaNames = `-- name: AreaNames :many
+SELECT "id", "name" FROM "MarketplaceArea" WHERE "id" = ANY($1::text[])
+`
+
+type AreaNamesRow struct {
+	ID   string
+	Name string
+}
+
+// The operations name of each area, for the admin session's MARKET label
+// (slice 13). A label only: authorization reads its own three facts (IAM).
+func (q *Queries) AreaNames(ctx context.Context, ids []string) ([]AreaNamesRow, error) {
+	rows, err := q.db.Query(ctx, areaNames, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AreaNamesRow
+	for rows.Next() {
+		var i AreaNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const areaSnapshot = `-- name: AreaSnapshot :one
 SELECT (to_jsonb(a) - 'geom')::jsonb AS "snapshot" FROM "MarketplaceArea" a WHERE a."id" = $1
 `
@@ -265,18 +296,19 @@ SELECT a."id", a."countryId", c."name" AS "countryName", c."code" AS "countryCod
        a."createdAt", a."updatedAt"
 FROM "MarketplaceArea" a
 JOIN "Country" c ON c."id" = a."countryId"
-WHERE ($1::boolean OR a."countryId" = ANY($2::text[]))
-  AND ($3::text = '' OR a."countryId" = $3::text)
-  AND ($4::text = ''
-       OR ($4::text = 'DRAFT' AND a."authorizedAt" IS NULL AND a."retiredAt" IS NULL)
-       OR ($4::text = 'AUTHORIZED' AND a."authorizedAt" IS NOT NULL AND a."retiredAt" IS NULL)
-       OR ($4::text = 'RETIRED' AND a."retiredAt" IS NOT NULL))
+WHERE ($1::boolean OR a."countryId" = ANY($2::text[]) OR a."id" = ANY($3::text[]))
+  AND ($4::text = '' OR a."countryId" = $4::text)
+  AND ($5::text = ''
+       OR ($5::text = 'DRAFT' AND a."authorizedAt" IS NULL AND a."retiredAt" IS NULL)
+       OR ($5::text = 'AUTHORIZED' AND a."authorizedAt" IS NOT NULL AND a."retiredAt" IS NULL)
+       OR ($5::text = 'RETIRED' AND a."retiredAt" IS NOT NULL))
 ORDER BY c."name", a."name", a."id"
 `
 
 type ListAreasParams struct {
 	ScopeGlobal     bool
 	ScopeCountryIds []string
+	ScopeAreaIds    []string
 	CountryID       string
 	State           string
 }
@@ -309,12 +341,14 @@ type ListAreasRow struct {
 // "updatedAt" itself. Spatial work stays in SQL (ADR-0004): PostGIS is
 // schema-qualified, parameters are cast so sqlc types them, the raw geometry
 // is never selected, and every query here has a database test.
-// scope_global, or the area's country in scope_country_ids. country_id and
-// state narrow further (” = any). state is derived from the timestamps.
+// scope_global, or the area's country in scope_country_ids, or the area in
+// scope_area_ids (a MARKET scope, read-only; slice 13). country_id and state
+// narrow further (” = any). state is derived from the timestamps.
 func (q *Queries) ListAreas(ctx context.Context, arg ListAreasParams) ([]ListAreasRow, error) {
 	rows, err := q.db.Query(ctx, listAreas,
 		arg.ScopeGlobal,
 		arg.ScopeCountryIds,
+		arg.ScopeAreaIds,
 		arg.CountryID,
 		arg.State,
 	)

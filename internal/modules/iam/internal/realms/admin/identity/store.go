@@ -115,15 +115,29 @@ type grantRow struct {
 }
 
 type scopeRow struct {
-	ID          string
-	AdminUserID string
-	ScopeType   string
-	CountryID   *string
-	CityID      *string
+	ID                string
+	AdminUserID       string
+	ScopeType         string
+	CountryID         *string
+	MarketplaceAreaID *string
 }
 
-type cityRow struct {
-	ID, CountryID, Name, Status string
+// areaRow is a MARKET scope's area: what authorization needs (country,
+// lifecycle) and its operations name for the ERP.
+type areaRow struct {
+	ID, CountryID, Name string
+	Authorized, Retired bool
+}
+
+// status is the area's lifecycle as the ERP shows it.
+func (a areaRow) status() string {
+	switch {
+	case a.Retired:
+		return "RETIRED"
+	case a.Authorized:
+		return "AUTHORIZED"
+	}
+	return "DRAFT"
 }
 
 type countryRow struct {
@@ -162,7 +176,7 @@ type graph struct {
 	pools     map[string][]permRow // roleId → its pool definitions
 	grants    map[string][]grantRow
 	scopes    map[string][]scopeRow
-	cities    map[string]cityRow
+	areas     map[string]areaRow
 	countries map[string]countryRow
 	setups    map[string]*setupRow
 	refs      map[string]adminRef
@@ -187,11 +201,21 @@ func inScopeWhere(b *sqlb, u string, s *ResolvedScope) string {
 	case "GLOBAL":
 		return notSystem
 	case "COUNTRY":
-		return fmt.Sprintf(`(%s AND EXISTS(SELECT "t0"."adminUserId" FROM "AdminUserScope" AS "t0" LEFT JOIN "City" AS "j1" ON ("j1"."id") = ("t0"."cityId") WHERE ((("t0"."scopeType" = CAST(%s::text AS "AdminScopeType") AND "t0"."countryId" = %s) OR ("t0"."scopeType" = CAST(%s::text AS "AdminScopeType") AND ("j1"."countryId" = %s AND ("j1"."id" IS NOT NULL)))) AND (%s."id") = ("t0"."adminUserId") AND "t0"."adminUserId" IS NOT NULL)))`,
-			notSystem, b.p("COUNTRY"), b.p(deref(s.CountryID)), b.p("CITY"), b.p(deref(s.CountryID)), u)
+		// A MARKET row's "countryId" is its area's own (composite foreign
+		// key), so a country contains its markets without reading the area.
+		if s.CountryID == nil || *s.CountryID == "" {
+			return "FALSE"
+		}
+		return fmt.Sprintf(`(%s AND EXISTS(SELECT 1 FROM "AdminUserScope" AS "t0" WHERE "t0"."scopeType" IN ('COUNTRY', 'MARKET') AND "t0"."countryId" = %s AND "t0"."adminUserId" = %s."id"))`,
+			notSystem, b.p(*s.CountryID), u)
+	case "MARKET":
+		if s.MarketplaceAreaID == nil || *s.MarketplaceAreaID == "" {
+			return "FALSE"
+		}
+		return fmt.Sprintf(`(%s AND EXISTS(SELECT 1 FROM "AdminUserScope" AS "t0" WHERE "t0"."scopeType" = 'MARKET' AND "t0"."marketplaceAreaId" = %s AND "t0"."adminUserId" = %s."id"))`,
+			notSystem, b.p(*s.MarketplaceAreaID), u)
 	}
-	return fmt.Sprintf(`(%s AND EXISTS(SELECT "t0"."adminUserId" FROM "AdminUserScope" AS "t0" WHERE ("t0"."scopeType" = CAST(%s::text AS "AdminScopeType") AND "t0"."cityId" = %s AND (%s."id") = ("t0"."adminUserId") AND "t0"."adminUserId" IS NOT NULL)))`,
-		notSystem, b.p("CITY"), b.p(deref(s.CityID)), u)
+	return "FALSE"
 }
 
 // searchWhere is the insensitive "contains" OR over cols, as Prisma renders
@@ -248,7 +272,7 @@ func uniq(vals ...*string) []string {
 // load fetches the relations of users that inc asks for.
 func load(ctx context.Context, db store.DB, users []*userRow, inc include) (*graph, error) {
 	g := &graph{users: users, roles: map[string]*roleRow{}, pools: map[string][]permRow{},
-		grants: map[string][]grantRow{}, scopes: map[string][]scopeRow{}, cities: map[string]cityRow{},
+		grants: map[string][]grantRow{}, scopes: map[string][]scopeRow{}, areas: map[string]areaRow{},
 		countries: map[string]countryRow{}, setups: map[string]*setupRow{}, refs: map[string]adminRef{}}
 	if len(users) == 0 {
 		return g, nil
@@ -336,27 +360,27 @@ func load(ctx context.Context, db store.DB, users []*userRow, inc include) (*gra
 		}
 	}
 
-	var cityIDs, countryIDs []*string
-	if err := each(ctx, db, `SELECT "id", "adminUserId", "scopeType"::text, "countryId", "cityId" FROM "AdminUserScope" WHERE "adminUserId" = ANY($1)`,
+	var areaIDs, countryIDs []*string
+	if err := each(ctx, db, `SELECT "id", "adminUserId", "scopeType"::text, "countryId", "marketplaceAreaId" FROM "AdminUserScope" WHERE "adminUserId" = ANY($1)`,
 		[]any{userIDs}, func(r pgx.Rows) error {
 			var x scopeRow
-			if err := r.Scan(&x.ID, &x.AdminUserID, &x.ScopeType, &x.CountryID, &x.CityID); err != nil {
+			if err := r.Scan(&x.ID, &x.AdminUserID, &x.ScopeType, &x.CountryID, &x.MarketplaceAreaID); err != nil {
 				return err
 			}
 			g.scopes[x.AdminUserID] = append(g.scopes[x.AdminUserID], x)
-			cityIDs, countryIDs = append(cityIDs, x.CityID), append(countryIDs, x.CountryID)
+			areaIDs, countryIDs = append(areaIDs, x.MarketplaceAreaID), append(countryIDs, x.CountryID)
 			return nil
 		}); err != nil {
 		return nil, err
 	}
-	if ids := uniq(cityIDs...); len(ids) > 0 {
-		if err := each(ctx, db, `SELECT "id", "countryId", "name", "status"::text FROM "City" WHERE "id" = ANY($1)`,
+	if ids := uniq(areaIDs...); len(ids) > 0 {
+		if err := each(ctx, db, `SELECT "id", "countryId", "name", "authorizedAt" IS NOT NULL, "retiredAt" IS NOT NULL FROM "MarketplaceArea" WHERE "id" = ANY($1)`,
 			[]any{ids}, func(r pgx.Rows) error {
-				var x cityRow
-				if err := r.Scan(&x.ID, &x.CountryID, &x.Name, &x.Status); err != nil {
+				var x areaRow
+				if err := r.Scan(&x.ID, &x.CountryID, &x.Name, &x.Authorized, &x.Retired); err != nil {
 					return err
 				}
-				g.cities[x.ID] = x
+				g.areas[x.ID] = x
 				return nil
 			}); err != nil {
 			return nil, err

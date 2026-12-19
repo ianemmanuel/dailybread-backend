@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +22,17 @@ import (
 type navCalls struct{ compliance, appeals, profiles, meals int }
 
 type fakeNav struct{ calls *navCalls }
+
+// MarketNames knows one area; an unknown id is absent, as in Geography.
+func (fakeNav) MarketNames(_ context.Context, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, id := range ids {
+		if id == "nbo" {
+			out[id] = "Nairobi Metro"
+		}
+	}
+	return out, nil
+}
 
 func (f fakeNav) HasOpenComplianceIssues(context.Context, []string) (bool, error) {
 	f.calls.compliance++
@@ -67,7 +79,7 @@ func sessionServer(t *testing.T, dir fakeDir, calls *navCalls) (func(path, token
 	}
 	nav := fakeNav{calls: calls}
 	m := iam.New(realms, iam.Deps{Directory: dir, Tenants: fakeTenants{}, Sessions: iam.SessionContributors{
-		MerchantNav: nav, MealNav: nav, Merchant: fakeLifecycle{}, Customer: fakeCustomer{},
+		MerchantNav: nav, MealNav: nav, Markets: nav, Merchant: fakeLifecycle{}, Customer: fakeCustomer{},
 	}})
 	authns := m.Authenticators()
 	rt := httpx.NewRouter()
@@ -104,7 +116,7 @@ func adminRecord(role string, scope iam.ScopeRow, grants ...iam.PermissionKey) i
 
 func TestAdminSessionBytes(t *testing.T) {
 	kenya := iam.ScopeRow{ID: "s1", ScopeType: "COUNTRY", CountryID: "ke"}
-	nbo := iam.ScopeRow{ID: "s2", ScopeType: "CITY", CountryID: "ke", CityID: "nbo", CityCountryID: "ke", CityStatus: "ACTIVE"}
+	nbo := iam.ScopeRow{ID: "s2", ScopeType: "MARKET", CountryID: "ke", MarketplaceAreaID: "nbo", AreaCountryID: "ke", AreaAuthorized: true}
 	all := []iam.PermissionKey{iam.PermMerchantsComplianceRead, iam.PermMerchantsAppealsRead, iam.PermMerchantsProfilesModerate, iam.PermMerchantsMealsModerate}
 	noRole := adminRecord("merchant_ops", kenya)
 	noRole.RoleName, noRole.HasRole, noRole.Profile.RoleDisplayName = "", false, ""
@@ -114,7 +126,7 @@ func TestAdminSessionBytes(t *testing.T) {
 
 	dir := fakeDir{admins: map[string]iam.AdminRecord{
 		"u_country": adminRecord("merchant_ops", kenya, all...),
-		"u_city":    adminRecord("merchant_ops", nbo, all...),
+		"u_market":  adminRecord("merchant_ops", nbo, all...),
 		"u_global":  global,
 		"u_norole":  noRole,
 	}}
@@ -122,9 +134,9 @@ func TestAdminSessionBytes(t *testing.T) {
 	get, inst := sessionServer(t, dir, &calls)
 	tok := func(sub string) string { return inst[auth.Admin].Token(sub, erp) }
 
-	scope := func(valid, reason, global, countries, cities, tier, rows string) string {
+	scope := func(valid, reason, global, countries, areas, marketCountry, tier, rows string) string {
 		return `"scope":{"valid":` + valid + `,"invalidReason":` + reason + `,"isGlobal":` + global + `,"countryIds":` + countries +
-			`,"cityIds":` + cities + `,"tier":"` + tier + `","scopes":` + rows + `}`
+			`,"marketplaceAreaIds":` + areas + `,"marketCountryId":` + marketCountry + `,"tier":"` + tier + `","scopes":` + rows + `}`
 	}
 	perms := `["merchants:compliance:read","merchants:appeals:read","merchants:profiles:moderate","merchants:meals:moderate"]`
 	for _, c := range []struct {
@@ -133,24 +145,26 @@ func TestAdminSessionBytes(t *testing.T) {
 	}{
 		{"u_country", `{"status":"success","data":{"id":"adm_1","email":"ops@example.test","firstName":"Ada","lastName":"Ops","middleName":null,` +
 			`"role":{"name":"merchant_ops","displayName":"Merchant Ops"},"permissions":` + perms + `,` +
-			scope("true", "null", "false", `["ke"]`, `[]`, "COUNTRY", `[{"id":"s1","adminUserId":"adm_1","scopeType":"COUNTRY","countryId":"ke","cityId":null}]`) +
+			scope("true", "null", "false", `["ke"]`, `[]`, "null", "COUNTRY", `[{"id":"s1","adminUserId":"adm_1","scopeType":"COUNTRY","countryId":"ke","marketplaceAreaId":null}]`) +
 			`,"hasOpenComplianceIssues":true,"hasOpenAppealIssues":false,"hasFlaggedProfiles":true,"hasFlaggedMeals":false}}`,
 			navCalls{1, 1, 1, 1}},
-		// CITY: the country's dots, never the dish dot.
-		{"u_city", `{"status":"success","data":{"id":"adm_1","email":"ops@example.test","firstName":"Ada","lastName":"Ops","middleName":null,` +
+		// MARKET: no country in countryIds (it never acts country-wide), its
+		// area and the area's country as a label, and the area's name (Go
+		// only, last in scope); no dots (country-level figures) and no queries.
+		{"u_market", `{"status":"success","data":{"id":"adm_1","email":"ops@example.test","firstName":"Ada","lastName":"Ops","middleName":null,` +
 			`"role":{"name":"merchant_ops","displayName":"Merchant Ops"},"permissions":` + perms + `,` +
-			scope("true", "null", "false", `["ke"]`, `["nbo"]`, "CITY", `[{"id":"s2","adminUserId":"adm_1","scopeType":"CITY","countryId":"ke","cityId":"nbo"}]`) +
-			`,"hasOpenComplianceIssues":true,"hasOpenAppealIssues":false,"hasFlaggedProfiles":true}}`,
-			navCalls{1, 1, 1, 0}},
+			strings.TrimSuffix(scope("true", "null", "false", `[]`, `["nbo"]`, `"ke"`, "MARKET", `[{"id":"s2","adminUserId":"adm_1","scopeType":"MARKET","countryId":"ke","marketplaceAreaId":"nbo"}]`), "}") +
+			`,"market":{"id":"nbo","name":"Nairobi Metro"}}` + `}}`,
+			navCalls{}},
 		// GLOBAL: no dots, no queries.
 		{"u_global", `{"status":"success","data":{"id":"adm_1","email":"ops@example.test","firstName":"Ada","lastName":"Ops","middleName":"Q",` +
 			`"role":{"name":"super_admin","displayName":"Merchant Ops"},"permissions":` + perms + `,` +
-			scope("true", "null", "true", `[]`, `[]`, "GLOBAL", `[{"id":"s3","adminUserId":"adm_1","scopeType":"GLOBAL","countryId":null,"cityId":null}]`) + `}}`,
+			scope("true", "null", "true", `[]`, `[]`, "null", "GLOBAL", `[{"id":"s3","adminUserId":"adm_1","scopeType":"GLOBAL","countryId":null,"marketplaceAreaId":null}]`) + `}}`,
 			navCalls{}},
 		// No role: an invalid scope, empty authority, role null; still its own session.
 		{"u_norole", `{"status":"success","data":{"id":"adm_1","email":"ops@example.test","firstName":"Ada","lastName":"Ops","middleName":null,` +
 			`"role":null,"permissions":[],` +
-			scope("false", `"NO_ROLE"`, "false", `[]`, `[]`, "CITY", `[{"id":"s1","adminUserId":"adm_1","scopeType":"COUNTRY","countryId":"ke","cityId":null}]`) + `}}`,
+			scope("false", `"NO_ROLE"`, "false", `[]`, `[]`, "null", "NONE", `[{"id":"s1","adminUserId":"adm_1","scopeType":"COUNTRY","countryId":"ke","marketplaceAreaId":null}]`) + `}}`,
 			navCalls{}},
 	} {
 		t.Run(c.sub, func(t *testing.T) {

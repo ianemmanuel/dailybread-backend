@@ -629,13 +629,33 @@ func TestRestrictionScopeIs404(t *testing.T) {
 	if r := f.create(countryA, map[string]any{"operationalZoneId": zA.ID}, nil); r.Status != http.StatusCreated {
 		t.Errorf("zone in scope: %d %s", r.Status, r.Message)
 	}
-	// A CITY scope sees none and can create none (fail closed).
-	city := iam.CityScope(f.cityA, f.countryA)
-	if l := f.list(city, ""); len(l) != 0 {
-		t.Errorf("city scope lists %d", len(l))
+	// A MARKET scope (slice 13 decision 5) reads the restrictions on its own
+	// area and that area's zones; never an own-boundary restriction of its
+	// country, nor another area's; and writes none.
+	gZ := f.must(map[string]any{"operationalZoneId": zA.ID}, nil)
+	gOwnA := f.must(map[string]any{"boundaries": json.RawMessage(square(-15, -30, 0.5)), "countryId": f.countryA}, nil)
+	aA2 := f.mustCreate(f.countryA, "Scope A two", "geo-r-scope-a2", square(-35, -40, 1))
+	gA2 := f.must(map[string]any{"marketplaceAreaId": aA2.ID}, nil)
+	market := iam.MarketScope(aA.ID, f.countryA)
+	got = idSet(f.list(market, ""))
+	if !got[gA.ID] || !got[gZ.ID] || got[gOwnA.ID] || got[gA2.ID] || got[gB.ID] {
+		t.Errorf("market scope lists %v", got)
 	}
-	expectCode(t, "city get", f.rcall(city, f.r.GetRestriction, "GET", gA.ID, "", ""), http.StatusNotFound, "NOT_FOUND")
-	expectCode(t, "city create", f.create(city, map[string]any{"marketplaceAreaId": aA.ID}, nil), http.StatusNotFound, "NOT_FOUND")
+	for name, hf := range map[string]httpx.HandlerFunc{"get": f.r.GetRestriction, "history": f.r.RestrictionHistory} {
+		for _, id := range []string{gA.ID, gZ.ID} {
+			if r := f.rcall(market, hf, "GET", id, "", ""); r.Status != http.StatusOK {
+				t.Errorf("market %s own %s: %d", name, id, r.Status)
+			}
+		}
+		for _, id := range []string{gOwnA.ID, gA2.ID, gB.ID} {
+			expectCode(t, "market "+name+" out of its area", f.rcall(market, hf, "GET", id, "", ""), http.StatusNotFound, "NOT_FOUND")
+		}
+	}
+	ownBody := fmt.Sprintf(`{"expectedUpdatedAt":%q,"reason":"x","changeReason":"x","category":"OTHER"}`, rver(gA))
+	for name, hf := range map[string]httpx.HandlerFunc{"modify": f.r.ModifyRestriction, "lift": f.r.LiftRestriction} {
+		expectCode(t, "market "+name+" own", f.rcall(market, hf, "POST", gA.ID, "", ownBody), http.StatusNotFound, "NOT_FOUND")
+	}
+	expectCode(t, "market create", f.create(market, map[string]any{"marketplaceAreaId": aA.ID}, nil), http.StatusNotFound, "NOT_FOUND")
 	if l := f.list(countryA, "countryId="+f.countryB); len(l) != 0 {
 		t.Errorf("country filter crossed the scope: %d", len(l))
 	}

@@ -148,7 +148,7 @@ func (h *Writes) Create(w http.ResponseWriter, r *http.Request) error {
 		if role == nil {
 			return errRoleNotFound
 		}
-		scope, err := resolveRequestedScope(ctx, tx, scopes, hasScopes)
+		scope, err := resolveRequestedScope(ctx, tx, actorScope, scopes, hasScopes)
 		if err != nil {
 			return err
 		}
@@ -362,7 +362,7 @@ func (h *Writes) UpdateScopes(w http.ResponseWriter, r *http.Request) error {
 		if target.g.role(target.u) == nil {
 			return errScopeWithoutRole
 		}
-		scope, err := resolveRequestedScope(ctx, tx, scopes, hasScopes)
+		scope, err := resolveRequestedScope(ctx, tx, actorScope, scopes, hasScopes)
 		if err != nil {
 			return err
 		}
@@ -640,7 +640,7 @@ func (h *Writes) UpdateAssignment(w http.ResponseWriter, r *http.Request) error 
 		if role == nil {
 			return errRoleNotFound
 		}
-		scope, err := resolveRequestedScope(ctx, tx, scopes, hasScopes)
+		scope, err := resolveRequestedScope(ctx, tx, actorScope, scopes, hasScopes)
 		if err != nil {
 			return err
 		}

@@ -14,7 +14,7 @@ import (
 // Placeholders, resolved per side: {id:NAME} a fixture admin, {new:NAME} the
 // admin whose email is NAME's (created by a step), {ver:NAME} that admin's
 // current updatedAt as the ERP sends it, {role:ROLE} a role id ("-" for
-// "_"), {email:NAME} a fixture email, {country} {cityA} {cityOff} {kenya}.
+// "_"), {email:NAME} a fixture email, {country} {areaA} {areaOff} {kenya}.
 
 type scenario struct {
 	name  string
@@ -44,7 +44,7 @@ func req(name, actor, method, path string, body *string) step {
 
 func (r *runner) scenarios() []scenario {
 	countryScope := `[{"scopeType":"COUNTRY","countryId":"{country}"}]`
-	cityScope := `[{"scopeType":"CITY","countryId":"{country}","cityId":"{cityA}"}]`
+	marketScope := `[{"scopeType":"MARKET","countryId":"{country}","marketplaceAreaId":"{areaA}"}]`
 	return []scenario{
 		{"W1 create", []step{
 			req("no body", "idglobal", "POST", users, nil),
@@ -57,7 +57,7 @@ func (r *runner) scenarios() []scenario {
 			req("permission keys not array", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","permissionKeys":"x"}`)),
 			req("empty permission keys", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"{email:w1-empty-keys}","roleId":"{role:finance}","permissionKeys":[],"scopes":[{"scopeType":"GLOBAL"}]}`)),
 			req("no permission", "ops", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}"}`)),
-			req("city-scoped provisioner", "opscity", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}"}`)),
+			req("market-scoped provisioner", "opsmarket", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}"}`)),
 			req("unknown role", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"nope","scopes":`+countryScope+`}`)),
 			req("no scopes", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}"}`)),
 			req("two scopes", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"GLOBAL"},{"scopeType":"GLOBAL"}]}`)),
@@ -65,21 +65,22 @@ func (r *runner) scenarios() []scenario {
 			req("scope entry a string", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":["GLOBAL"]}`)),
 			req("unknown scope type", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"PLANET"}]}`)),
 			req("global with country", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"GLOBAL","countryId":"{country}"}]}`)),
-			req("country with city", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"COUNTRY","countryId":"{country}","cityId":"{cityA}"}]}`)),
-			req("city without country", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"CITY","cityId":"{cityA}"}]}`)),
+			req("country with market", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"COUNTRY","countryId":"{country}","marketplaceAreaId":"{areaA}"}]}`)),
+			req("market without area", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"MARKET","countryId":"{country}"}]}`)),
 			req("unknown country", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"COUNTRY","countryId":"nope"}]}`)),
-			req("unknown city", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"CITY","countryId":"{country}","cityId":"nope"}]}`)),
-			req("city of another country", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"CITY","countryId":"{kenya}","cityId":"{cityA}"}]}`)),
-			req("inactive city", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"CITY","countryId":"{country}","cityId":"{cityOff}"}]}`)),
+			req("unknown market", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"MARKET","countryId":"{country}","marketplaceAreaId":"nope"}]}`)),
+			req("market of another country", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"MARKET","countryId":"{kenya}","marketplaceAreaId":"{areaA}"}]}`)),
+			req("draft market", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"MARKET","countryId":"{country}","marketplaceAreaId":"{areaOff}"}]}`)),
+			req("a city is no scope", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"CITY","countryId":"{country}","cityId":"x"}]}`)),
 			req("super_admin not assignable", "super", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:super-admin}","scopes":[{"scopeType":"GLOBAL"}]}`)),
-			req("role/scope mismatch", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:identity-admin}","scopes":`+cityScope+`}`)),
+			req("role/scope mismatch", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:identity-admin}","scopes":`+marketScope+`}`)),
 			req("outside own scope", "idcountry", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":[{"scopeType":"GLOBAL"}]}`)),
 			req("other country", "idkenya", "POST", users, s(`{"firstName":"A","lastName":"B","email":"x@y.z","roleId":"{role:finance}","scopes":`+countryScope+`}`)),
 			req("duplicate email", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"  {email:t-ops}  ","roleId":"{role:finance}","scopes":`+countryScope+`}`)),
 			req("duplicate employee id", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"{email:w1-dup-emp}","employeeId":"E-1","roleId":"{role:finance}","scopes":`+countryScope+`}`)),
 			req("employee id not a string", "idglobal", "POST", users, s(`{"firstName":"A","lastName":"B","email":"{email:w1-emp-num}","employeeId":12,"roleId":"{role:finance}","scopes":`+countryScope+`}`)),
 			req("created, country", "idcountry", "POST", users, s(`{"firstName":"  Ada ","middleName":"","lastName":"Lovelace","email":"{email:w1-country}","employeeId":"E-77","roleId":"{role:merchant-ops}","scopes":`+countryScope+`}`)),
-			req("created, city, upper-case email", "idglobal", "POST", users, s(`{"firstName":"Grace","middleName":"B","lastName":"Hopper","email":" {upper:w1-city}","roleId":"{role:finance}","scopes":`+cityScope+`}`)),
+			req("created, market, upper-case email", "idglobal", "POST", users, s(`{"firstName":"Grace","middleName":"B","lastName":"Hopper","email":" {upper:w1-market}","roleId":"{role:finance}","scopes":`+marketScope+`}`)),
 			req("created, global", "super", "POST", users+"/", s(`{"firstName":"Alan","lastName":"Turing","email":"{email:w1-global}","roleId":"{role:identity-admin}","scopes":[{"scopeType":"GLOBAL","countryId":null}]}`)),
 			req("unknown fields ignored", "idglobal", "POST", users, s(`{"firstName":"K","lastName":"J","email":"{email:w1-extra}","roleId":"{role:courier-ops}","scopes":`+countryScope+`,"status":"active","isActive":false}`)),
 		}},
@@ -95,7 +96,7 @@ func (r *runner) scenarios() []scenario {
 			req("super_admin target", "idglobal", "PATCH", users+"/{id:t-super}/role", s(`{"roleId":"{role:finance}"}`)),
 			req("unknown role", "idglobal", "PATCH", users+"/{id:t-ops}/role", s(`{"roleId":"nope"}`)),
 			req("super_admin not assignable", "super", "PATCH", users+"/{id:t-ops}/role", s(`{"roleId":"{role:super-admin}"}`)),
-			req("scope incompatible", "idglobal", "PATCH", users+"/{id:t-city}/role", s(`{"roleId":"{role:identity-admin}"}`)),
+			req("scope incompatible", "idglobal", "PATCH", users+"/{id:t-market}/role", s(`{"roleId":"{role:identity-admin}"}`)),
 			req("deactivated", "idglobal", "PATCH", users+"/{id:t-deact}/role", s(`{"roleId":"{role:finance}"}`)),
 			req("bad version", "idglobal", "PATCH", users+"/{id:t-ops}/role", s(`{"roleId":"{role:finance}","expectedUpdatedAt":"yesterday"}`)),
 			req("version not a string", "idglobal", "PATCH", users+"/{id:t-ops}/role", s(`{"roleId":"{role:finance}","expectedUpdatedAt":5}`)),
@@ -107,20 +108,20 @@ func (r *runner) scenarios() []scenario {
 			req("created admin", "idglobal", "PATCH", users+"/{new:w1-country}/role", s(`{"roleId":"{role:customer-care}","expectedUpdatedAt":"{ver:w1-country}"}`)),
 		}},
 		{"W6 scopes", []step{
-			req("no body", "idglobal", "PATCH", users+"/{id:t-city}/scopes", nil),
-			req("missing scopes", "idglobal", "PATCH", users+"/{id:t-city}/scopes", s(`{}`)),
-			req("permission keys refused", "idglobal", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":`+countryScope+`,"permissionKeys":[]}`)),
-			req("no permission", "opscity", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":`+countryScope+`}`)),
-			req("out-of-scope target", "idkenya", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":`+countryScope+`}`)),
+			req("no body", "idglobal", "PATCH", users+"/{id:t-market}/scopes", nil),
+			req("missing scopes", "idglobal", "PATCH", users+"/{id:t-market}/scopes", s(`{}`)),
+			req("permission keys refused", "idglobal", "PATCH", users+"/{id:t-market}/scopes", s(`{"scopes":`+countryScope+`,"permissionKeys":[]}`)),
+			req("no permission", "opsmarket", "PATCH", users+"/{id:t-market}/scopes", s(`{"scopes":`+countryScope+`}`)),
+			req("out-of-scope target", "idkenya", "PATCH", users+"/{id:t-market}/scopes", s(`{"scopes":`+countryScope+`}`)),
 			req("self", "idcountry", "PATCH", users+"/{id:idcountry}/scopes", s(`{"scopes":`+countryScope+`}`)),
-			req("outside own scope", "idcountry", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":[{"scopeType":"GLOBAL"}]}`)),
-			req("into another country", "idcountry", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":[{"scopeType":"COUNTRY","countryId":"{kenya}"}]}`)),
-			req("role does not allow", "idglobal", "PATCH", users+"/{id:t-idadmin}/scopes", s(`{"scopes":`+cityScope+`}`)),
-			req("inactive city", "idglobal", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":[{"scopeType":"CITY","countryId":"{country}","cityId":"{cityOff}"}]}`)),
-			req("same scope", "idglobal", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":`+cityScope+`}`)),
-			req("stale version", "idglobal", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":`+countryScope+`,"expectedUpdatedAt":"2020-01-01T00:00:00.000Z"}`)),
-			req("city to country", "idcountry", "PATCH", users+"/{id:t-city}/scopes", s(`{"scopes":`+countryScope+`,"expectedUpdatedAt":"{ver:t-city}"}`)),
-			req("invalid city scope repaired", "idglobal", "PATCH", users+"/{id:t-city-off}/scopes", s(`{"scopes":`+cityScope+`}`)),
+			req("outside own scope", "idcountry", "PATCH", users+"/{id:t-market}/scopes", s(`{"scopes":[{"scopeType":"GLOBAL"}]}`)),
+			req("into another country", "idcountry", "PATCH", users+"/{id:t-market}/scopes", s(`{"scopes":[{"scopeType":"COUNTRY","countryId":"{kenya}"}]}`)),
+			req("role does not allow", "idglobal", "PATCH", users+"/{id:t-idadmin}/scopes", s(`{"scopes":`+marketScope+`}`)),
+			req("draft market", "idglobal", "PATCH", users+"/{id:t-market}/scopes", s(`{"scopes":[{"scopeType":"MARKET","countryId":"{country}","marketplaceAreaId":"{areaOff}"}]}`)),
+			req("same scope", "idglobal", "PATCH", users+"/{id:t-market}/scopes", s(`{"scopes":`+marketScope+`}`)),
+			req("stale version", "idglobal", "PATCH", users+"/{id:t-market}/scopes", s(`{"scopes":`+countryScope+`,"expectedUpdatedAt":"2020-01-01T00:00:00.000Z"}`)),
+			req("market to country", "idcountry", "PATCH", users+"/{id:t-market}/scopes", s(`{"scopes":`+countryScope+`,"expectedUpdatedAt":"{ver:t-market}"}`)),
+			req("invalid market scope repaired", "idglobal", "PATCH", users+"/{id:t-market-off}/scopes", s(`{"scopes":`+marketScope+`}`)),
 			req("none to global", "idglobal", "PATCH", users+"/{id:t-noscope}/scopes", s(`{"scopes":[{"scopeType":"GLOBAL"}]}`)),
 			req("idadmin country to global", "super", "PATCH", users+"/{id:t-idadmin}/scopes", s(`{"scopes":[{"scopeType":"GLOBAL"}]}`)),
 		}},
@@ -133,11 +134,11 @@ func (r *runner) scenarios() []scenario {
 			req("unknown target", "idglobal", "PUT", users+"/nope/assignment", s(`{"roleId":"{role:finance}","scopes":`+countryScope+`}`)),
 			req("country admin, global target", "idcountry", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:finance}","scopes":`+countryScope+`}`)),
 			req("unchanged", "idglobal", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:finance}","scopes":[{"scopeType":"GLOBAL"}]}`)),
-			req("role/scope mismatch", "idglobal", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:identity-admin}","scopes":`+cityScope+`}`)),
+			req("role/scope mismatch", "idglobal", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:identity-admin}","scopes":`+marketScope+`}`)),
 			req("stale version", "idglobal", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:finance}","scopes":`+countryScope+`,"expectedUpdatedAt":"2020-01-01T00:00:00.000Z"}`)),
 			req("scope only", "idglobal", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:finance}","scopes":`+countryScope+`,"expectedUpdatedAt":"{ver:t-global}"}`)),
 			req("role only", "idcountry", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:courier-ops}","scopes":`+countryScope+`}`)),
-			req("both", "idcountry", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:merchant-ops}","scopes":`+cityScope+`}`)),
+			req("both", "idcountry", "PUT", users+"/{id:t-global}/assignment", s(`{"roleId":"{role:merchant-ops}","scopes":`+marketScope+`}`)),
 			req("created admin", "super", "PUT", users+"/{new:w1-global}/assignment", s(`{"roleId":"{role:identity-admin}","scopes":`+countryScope+`}`)),
 			req("deactivated", "idglobal", "PUT", users+"/{id:t-deact}/assignment", s(`{"roleId":"{role:finance}","scopes":`+countryScope+`}`)),
 		}},
@@ -146,7 +147,7 @@ func (r *runner) scenarios() []scenario {
 			req("email refused", "idglobal", "PATCH", users+"/{id:t-edit}/profile", s(`{"email":"a@b.c"}`)),
 			req("authority fields refused", "idglobal", "PATCH", users+"/{id:t-edit}/profile", s(`{"roleId":"x","status":"active","firstName":"Z"}`)),
 			req("nothing", "idglobal", "PATCH", users+"/{id:t-edit}/profile", s(`{}`)),
-			req("no permission", "opscity", "PATCH", users+"/{id:t-edit}/profile", s(`{"firstName":"Z"}`)),
+			req("no permission", "opsmarket", "PATCH", users+"/{id:t-edit}/profile", s(`{"firstName":"Z"}`)),
 			req("out-of-scope", "idkenya", "PATCH", users+"/{id:t-edit}/profile", s(`{"firstName":"Z"}`)),
 			req("deactivated", "idglobal", "PATCH", users+"/{id:t-deact}/profile", s(`{"firstName":"Z"}`)),
 			req("first name blank", "idglobal", "PATCH", users+"/{id:t-edit}/profile", s(`{"firstName":"   "}`)),
@@ -165,7 +166,7 @@ func (r *runner) scenarios() []scenario {
 			req("no body", "idglobal", "PATCH", users+"/{id:t-avail}/availability", nil),
 			req("invalid value", "idglobal", "PATCH", users+"/{id:t-avail}/availability", s(`{"availability":"AWAY"}`)),
 			req("lower case", "idglobal", "PATCH", users+"/{id:t-avail}/availability", s(`{"availability":"unavailable"}`)),
-			req("no permission", "opscity", "PATCH", users+"/{id:t-avail}/availability", s(`{"availability":"UNAVAILABLE"}`)),
+			req("no permission", "opsmarket", "PATCH", users+"/{id:t-avail}/availability", s(`{"availability":"UNAVAILABLE"}`)),
 			req("out-of-scope", "idkenya", "PATCH", users+"/{id:t-avail}/availability", s(`{"availability":"UNAVAILABLE"}`)),
 			req("unknown target", "idglobal", "PATCH", users+"/nope/availability", s(`{"availability":"UNAVAILABLE"}`)),
 			req("bad date", "idglobal", "PATCH", users+"/{id:t-avail}/availability", s(`{"availability":"UNAVAILABLE","unavailableFrom":"soon"}`)),
@@ -221,7 +222,7 @@ func w3() []step {
 		put("unknown target", "ops", "nope", s(`{"permissionKeys":[]}`)),
 		put("self", "ops", "{id:ops}", s(`{"permissionKeys":[]}`)),
 		put("super_admin target", "ops", "{id:t-super}", s(`{"permissionKeys":[]}`)),
-		put("city grantor", "opscity", "{id:t-g1}", s(`{"permissionKeys":[]}`)),
+		put("market grantor", "opsmarket", "{id:t-g1}", s(`{"permissionKeys":[]}`)),
 		put("no role", "ops", "{id:t-norole2}", s(`{"permissionKeys":[]}`)),
 		put("other role", "ops", "{id:t-fin}", s(`{"permissionKeys":[]}`)),
 		put("out of pool", "ops", "{id:t-g1}", s(`{"permissionKeys":["finance:tax:read"]}`)),
@@ -248,7 +249,7 @@ func w4() []step {
 	return []step{
 		put("no body", "idglobal", "{id:t-fin}", nil),
 		put("roleId refused", "idglobal", "{id:t-fin}", s(`{"permissionKeys":[],"roleId":"x"}`)),
-		put("no permission", "opscity", "{id:t-fin}", s(`{"permissionKeys":[]}`)),
+		put("no permission", "opsmarket", "{id:t-fin}", s(`{"permissionKeys":[]}`)),
 		put("self", "idglobal", "{id:idglobal}", s(`{"permissionKeys":[]}`)),
 		put("super_admin target", "idglobal", "{id:t-super}", s(`{"permissionKeys":[]}`)),
 		put("recovery-protected role", "idglobal", "{id:t-idadmin}", s(`{"permissionKeys":[]}`)),
@@ -388,7 +389,7 @@ func (r *runner) adminWebhook() []step {
 // any admin, then the scoped write and list behind
 // merchants:reviewers:manage_availability (identity_admin's pool), whose
 // scope rule is its own: a COUNTRY admin reaches COUNTRY rows of its
-// country, not CITY rows (cityIds is empty for a COUNTRY scope).
+// country, not MARKET rows (marketplaceAreaIds is empty for a COUNTRY scope).
 func reviewers() []step {
 	const rv = "/api/admin/v1/merchant-reviewers"
 	me := func(name, actor string, body *string) step {
@@ -404,7 +405,7 @@ func reviewers() []step {
 		me("me: no body", "idcountry", nil),
 		me("me: invalid value", "ops", s(`{"availability":"AWAY"}`)),
 		me("me: unavailable (no reviewer permission needed)", "ops", s(`{"availability":"UNAVAILABLE","unavailableReason":"  Leave  "}`)),
-		me("me: city admin with a window", "opscity", s(`{"availability":"UNAVAILABLE","unavailableFrom":"2027-01-02T08:00:00Z","unavailableUntil":"2027-01-06"}`)),
+		me("me: market admin with a window", "opsmarket", s(`{"availability":"UNAVAILABLE","unavailableFrom":"2027-01-02T08:00:00Z","unavailableUntil":"2027-01-06"}`)),
 		me("me: until before from", "ops", s(`{"availability":"UNAVAILABLE","unavailableFrom":"2027-02-01","unavailableUntil":"2027-01-01"}`)),
 		me("me: available again", "ops", s(`{"availability":"AVAILABLE","unavailableReason":"ignored"}`)),
 		// A2.
@@ -412,11 +413,11 @@ func reviewers() []step {
 		set("other country", "idkenya", "{id:t-rev1}", away),
 		set("unknown target, scoped actor", "idcountry", "nope", away),
 		set("unknown target, global actor", "idglobal", "nope", away),
-		set("city row from a country admin", "idcountry", "{id:t-rev2}", away),
+		set("market row from a country admin", "idcountry", "{id:t-rev2}", away),
 		set("invalid value", "idcountry", "{id:t-rev1}", s(`{"availability":"away"}`)),
 		set("no body", "idcountry", "{id:t-rev1}", nil),
 		set("unavailable with window", "idcountry", "{id:t-rev1}", s(`{"availability":"UNAVAILABLE","unavailableFrom":"2027-01-05T08:00:00Z","unavailableUntil":"2027-01-09 17:30","unavailableReason":"Training"}`)),
-		set("city row from a global admin", "idglobal", "{id:t-rev2}", s(`{"availability":"UNAVAILABLE","unavailableFrom":"2027-01-03"}`)),
+		set("market row from a global admin", "idglobal", "{id:t-rev2}", s(`{"availability":"UNAVAILABLE","unavailableFrom":"2027-01-03"}`)),
 		set("reason not a string", "idkenya", "{id:t-rev-ke}", s(`{"availability":"UNAVAILABLE","unavailableFrom":"2027-01-04","unavailableReason":12}`)),
 		set("kenya row from the kenya admin", "idkenya", "{id:t-rev-ke}", s(`{"availability":"UNAVAILABLE","unavailableFrom":"2027-01-04","unavailableReason":"Travel"}`)),
 		set("self through the reviewer route", "idcountry", "{id:idcountry}", away),

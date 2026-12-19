@@ -542,6 +542,7 @@ func TestScopeMatrix(t *testing.T) {
 	f := newFixture(t)
 	inA := f.mustCreate(f.countryA, "In A", "geo-t-ina", square(-30, -40, 1))
 	inB := f.mustCreate(f.countryB, "In B", "geo-t-inb", square(-25, -40, 1))
+	inA2 := f.mustCreate(f.countryA, "In A two", "geo-t-ina2", square(-35, -40, 1))
 
 	list := func(s iam.Scope) []string {
 		r := f.call(s, f.actor, f.h.List, "GET", "", "", "")
@@ -549,29 +550,47 @@ func TestScopeMatrix(t *testing.T) {
 		_ = json.Unmarshal(r.Data, &body)
 		var ids []string
 		for _, a := range body.Items {
-			if a.ID == inA.ID || a.ID == inB.ID {
+			if a.ID == inA.ID || a.ID == inB.ID || a.ID == inA2.ID {
 				ids = append(ids, a.ID)
 			}
 		}
 		return ids
 	}
-	if got := list(iam.GlobalScope); len(got) != 2 {
-		t.Errorf("GLOBAL list sees %d of 2", len(got))
+	if got := list(iam.GlobalScope); len(got) != 3 {
+		t.Errorf("GLOBAL list sees %d of 3", len(got))
 	}
-	if got := list(iam.CountryScope(f.countryA)); len(got) != 1 || got[0] != inA.ID {
+	if got := list(iam.CountryScope(f.countryA)); len(got) != 2 {
 		t.Errorf("COUNTRY list: %v", got)
 	}
-	if got := list(iam.CityScope(f.cityA, f.countryA)); len(got) != 0 {
-		t.Errorf("CITY list (fail closed until slice 13): %v", got)
+	// MARKET (slice 13 decision 5): its own area only, never its country's others.
+	market := iam.MarketScope(inA.ID, f.countryA)
+	if got := list(market); len(got) != 1 || got[0] != inA.ID {
+		t.Errorf("MARKET list: %v", got)
+	}
+	if got := list(iam.NoScope); len(got) != 0 {
+		t.Errorf("no scope list: %v", got)
 	}
 
 	country := iam.CountryScope(f.countryA)
-	city := iam.CityScope(f.cityA, f.countryA)
 	if r := f.call(country, f.actor, f.h.Get, "GET", inA.ID, "", ""); r.Status != http.StatusOK {
 		t.Errorf("COUNTRY get own: %d", r.Status)
 	}
+	// MARKET reads its own area and its history, with no actions offered.
+	if r := f.call(market, f.actor, f.h.Get, "GET", inA.ID, "", ""); r.Status != http.StatusOK {
+		t.Errorf("MARKET get own: %d", r.Status)
+	} else {
+		var a Area
+		_ = json.Unmarshal(r.Data, &a)
+		if a.Actions == nil || *a.Actions != (Actions{}) {
+			t.Errorf("MARKET must be offered no action: %+v", a.Actions)
+		}
+	}
+	if r := f.call(market, f.actor, f.h.History, "GET", inA.ID, "", ""); r.Status != http.StatusOK {
+		t.Errorf("MARKET history own: %d", r.Status)
+	}
 	verB := fmt.Sprintf(`{"expectedUpdatedAt":%q,"reason":"x","name":"x","outletRegistrationEnabled":true,"boundaries":null}`, ver(inB))
 	verA := fmt.Sprintf(`{"expectedUpdatedAt":%q,"reason":"x","name":"x","outletRegistrationEnabled":true,"boundaries":null}`, ver(inA))
+	verA2 := fmt.Sprintf(`{"expectedUpdatedAt":%q,"reason":"x","name":"x","outletRegistrationEnabled":true,"boundaries":null}`, ver(inA2))
 	for _, c := range []struct {
 		name  string
 		scope iam.Scope
@@ -579,7 +598,8 @@ func TestScopeMatrix(t *testing.T) {
 		body  string
 	}{
 		{"COUNTRY, another country's area", country, inB.ID, verB},
-		{"CITY, its own country's area", city, inA.ID, verA},
+		{"MARKET, another area of its country", market, inA2.ID, verA2},
+		{"MARKET, another country's area", market, inB.ID, verB},
 		{"unknown id", iam.GlobalScope, "00000000-0000-0000-0000-000000000000", verA},
 	} {
 		for name, call := range map[string]func() result{
@@ -602,7 +622,27 @@ func TestScopeMatrix(t *testing.T) {
 	}
 	// Creating outside the scope: the country is "not found".
 	expectCode(t, "COUNTRY creates in another country", f.create(country, f.countryB, "X", "geo-t-x", ""), http.StatusNotFound, "NOT_FOUND")
-	expectCode(t, "CITY creates in its own country", f.create(city, f.countryA, "X", "geo-t-x", ""), http.StatusNotFound, "NOT_FOUND")
+	expectCode(t, "MARKET creates in its own country", f.create(market, f.countryA, "X", "geo-t-x", ""), http.StatusNotFound, "NOT_FOUND")
+	// MARKET never writes, not even its own area: every write path is the
+	// unknown-id 404 (the write loader covers countries only), and the row is
+	// unchanged.
+	for name, call := range map[string]func() result{
+		"update":    func() result { return f.call(market, f.actor, f.h.Update, "PATCH", inA.ID, "", verA) },
+		"boundary":  func() result { return f.call(market, f.actor, f.h.Boundary, "PUT", inA.ID, "", verA) },
+		"policy":    func() result { return f.call(market, f.actor, f.h.Policy, "PATCH", inA.ID, "", verA) },
+		"authorize": func() result { return f.call(market, f.actor, f.h.Authorize, "POST", inA.ID, "", verA) },
+		"retire":    func() result { return f.call(market, f.actor, f.h.Retire, "POST", inA.ID, "", verA) },
+		"delete": func() result {
+			return f.call(market, f.actor, f.h.Delete, "DELETE", inA.ID, "expectedUpdatedAt="+ver(inA), "")
+		},
+	} {
+		if r := call(); r.Status != http.StatusNotFound {
+			t.Errorf("MARKET %s of its own area: %d %s (want 404)", name, r.Status, r.Code)
+		}
+	}
+	if r := f.call(iam.GlobalScope, f.actor, f.h.Get, "GET", inA.ID, "", ""); !strings.Contains(string(r.Data), ver(inA)) {
+		t.Errorf("a MARKET write changed its area: %s", r.Data)
+	}
 	if r := f.create(country, f.countryA, "Mine", "geo-t-mine-a", square(-20, -40, 1)); r.Status != http.StatusCreated {
 		t.Errorf("COUNTRY creates in its own country: %d %s", r.Status, r.Code)
 	}
@@ -664,11 +704,74 @@ func TestOSMPreview(t *testing.T) {
 	}
 	expectCode(t, "country out of scope", f.call(iam.CountryScope(f.countryB), f.actor, f.h.OSMPreview, "GET", "", "countryId="+f.countryA+"&q=x", ""),
 		http.StatusNotFound, "NOT_FOUND")
-	expectCode(t, "CITY scope", f.call(iam.CityScope(f.cityA, f.countryA), f.actor, f.h.OSMPreview, "GET", "", "countryId="+f.countryA+"&q=x", ""),
+	expectCode(t, "MARKET scope", f.call(iam.MarketScope("geo-t-any-area", f.countryA), f.actor, f.h.OSMPreview, "GET", "", "countryId="+f.countryA+"&q=x", ""),
 		http.StatusNotFound, "NOT_FOUND")
 	expectCode(t, "no query", f.call(f.global(), f.actor, f.h.OSMPreview, "GET", "", "countryId="+f.countryA, ""),
 		http.StatusBadRequest, "VALIDATION_ERROR")
 	status = http.StatusServiceUnavailable
 	expectCode(t, "Nominatim down", f.call(f.global(), f.actor, f.h.OSMPreview, "GET", "", "countryId="+f.countryA+"&q=x", ""),
 		http.StatusBadGateway, "OSM_UNAVAILABLE")
+}
+
+// AreaNames is the admin session's MARKET label (slice 13): the operations
+// name by id, whatever the area's state; an unknown id is absent.
+func TestAreaNames(t *testing.T) {
+	f := newFixture(t)
+	a := f.mustCreate(f.countryA, "Names Ops", "geo-names-a", square(-30, -40, 0.1))
+	names, err := store.NewAreas(f.tx).AreaNames(context.Background(), []string{a.ID, "no-such-area"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(names) != 1 || names[a.ID] != "Names Ops" {
+		t.Fatalf("names = %v, want only %s → Names Ops", names, a.ID)
+	}
+}
+
+// canCreate on the area, zone and restriction lists is the create rule
+// itself (slice 13): the write key with a GLOBAL or COUNTRY scope. A MARKET
+// admin writes no geography whatever keys it holds; no key, no create.
+func TestListsSayWhetherTheViewerMayCreate(t *testing.T) {
+	f := newFixture(t)
+	a := f.mustCreate(f.countryA, "Create Ops", "geo-cancreate", square(-30, -40, 0.1))
+	zones := &ZoneHandlers{Store: store.NewZones(f.tx)}
+	restrictions := &RestrictionHandlers{Store: store.NewRestrictions(f.tx)}
+	canCreate := func(hf httpx.HandlerFunc, ctx context.Context) bool {
+		req := httptest.NewRequest("GET", "/api/admin/v1/geography/x", nil).WithContext(ctx)
+		rec := httptest.NewRecorder()
+		if err := hf(rec, req); err != nil {
+			t.Fatal(err)
+		}
+		var body struct {
+			Data struct{ CanCreate *bool }
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Data.CanCreate == nil {
+			t.Fatalf("no canCreate in %s", rec.Body.String())
+		}
+		return *body.Data.CanCreate
+	}
+	bg := context.Background()
+	for _, c := range []struct {
+		name  string
+		scope iam.Scope
+		want  bool
+	}{
+		{"GLOBAL", iam.GlobalScope, true},
+		{"COUNTRY", iam.CountryScope(f.countryA), true},
+		{"MARKET", iam.MarketScope(a.ID, f.countryA), false},
+		{"none", iam.NoScope, false},
+	} {
+		ctx := admintest.WithAdminPermissions(bg, f.actor, c.scope,
+			iam.PermSettingsGeographyWrite, iam.PermSettingsZonesWrite, iam.PermSettingsRestrictionsWrite)
+		for what, hf := range map[string]httpx.HandlerFunc{"areas": f.h.List, "zones": zones.ListZones, "restrictions": restrictions.ListRestrictions} {
+			if got := canCreate(hf, ctx); got != c.want {
+				t.Errorf("%s %s: canCreate %v, want %v", c.name, what, got, c.want)
+			}
+		}
+	}
+	noKeys := admintest.WithAdminPermissions(bg, f.actor, iam.GlobalScope)
+	for what, hf := range map[string]httpx.HandlerFunc{"areas": f.h.List, "zones": zones.ListZones, "restrictions": restrictions.ListRestrictions} {
+		if canCreate(hf, noKeys) {
+			t.Errorf("GLOBAL without the write key %s: canCreate true", what)
+		}
+	}
 }

@@ -12,7 +12,7 @@ import (
 // Geography slice 4: the country writes C4-C10 (docs/geography/02-plan.md).
 // Every outcome of each Express service, from the actors that decide it:
 // GLOBAL (the only scope that may write), COUNTRY in and out of the country,
-// CITY, an admin without settings:geography:write; validation failures,
+// MARKET, an admin without settings:geography:write; validation failures,
 // unknown refs (slug and uuid), every readiness transition, and repeats.
 //
 // Declared differences (each EXPECTED, checked, never ignored):
@@ -47,7 +47,7 @@ func (r *runner) countrySpecs() []adminSpec {
 		{name: "geoglobal", role: "operations_admin", scope: "GLOBAL", actor: true, grants: true},
 		{name: "geocountry", role: "operations_admin", scope: "COUNTRY", country: "READY", actor: true, grants: true},
 		{name: "geokenya", role: "operations_admin", scope: "COUNTRY", country: "KE", actor: true, grants: true},
-		{name: "geocity", role: "operations_admin", scope: "CITY", country: r.country, city: "A", actor: true, grants: true},
+		{name: "geomarket", role: "operations_admin", scope: "MARKET", country: r.country, area: "A", actor: true, grants: true},
 		{name: "georead", role: "merchant_ops", scope: "GLOBAL", actor: true, grants: true}, // no settings:geography:write
 	}
 }
@@ -240,7 +240,7 @@ func countrySteps() []step {
 		st = append(st,
 			patch(a+" COUNTRY in", "geocountry", ready, a, nil),
 			patch(a+" COUNTRY out", "geokenya", ready, a, nil),
-			patch(a+" CITY", "geocity", ready, a, nil),
+			patch(a+" MARKET", "geomarket", ready, a, nil),
 			patch(a+" COUNTRY unknown ref", "geocountry", "no-such-country", a, nil),
 			patch(a+" no write permission", "georead", ready, a, nil),
 			patch(a+" unknown slug", "geoglobal", "no-such-country", a, nil),
@@ -257,7 +257,7 @@ func countrySteps() []step {
 		policy("policy COUNTRY no body", "geocountry", ready, "", nil),
 		policy("policy COUNTRY missing", "geocountry", ready, "", s(`{}`)),
 		policy("policy COUNTRY valid", "geocountry", ready, "", s(`{"policy":"ALL"}`)),
-		policy("policy CITY invalid", "geocity", ready, "", s(`{"policy":"nope"}`)),
+		policy("policy MARKET invalid", "geomarket", ready, "", s(`{"policy":"nope"}`)),
 		policy("policy no write permission", "georead", ready, "", s(`{"policy":"ALL"}`)),
 		policy("policy no body", "geoglobal", ready, "", nil),
 		policy("policy empty JSON", "geoglobal", ready, "", s("")),

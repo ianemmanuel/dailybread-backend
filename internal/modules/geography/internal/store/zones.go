@@ -78,11 +78,9 @@ func zoneFrom(r sqlc.GetZoneRow) Zone {
 
 // List is every zone the scope sees, narrowed by f.
 func (z *Zones) List(ctx context.Context, s Scope, f ZoneFilter) ([]Zone, error) {
+	s = scopeArgs(s)
 	ids := s.CountryIDs
-	if ids == nil {
-		ids = []string{}
-	}
-	rows, err := z.q.ListZones(ctx, sqlc.ListZonesParams{ScopeGlobal: s.Global, ScopeCountryIds: ids,
+	rows, err := z.q.ListZones(ctx, sqlc.ListZonesParams{ScopeGlobal: s.Global, ScopeCountryIds: ids, ScopeAreaIds: s.AreaIDs,
 		AreaID: f.AreaID, CountryID: f.CountryID, State: f.State})
 	if err != nil {
 		return nil, err

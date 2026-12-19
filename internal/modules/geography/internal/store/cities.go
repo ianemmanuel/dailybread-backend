@@ -78,7 +78,7 @@ func (c *Cities) List(ctx context.Context, s Scope, f CityFilter) ([]City, int, 
 	sc := scopeArgs(s)
 	rows, err := c.q.CityList(ctx, sqlc.CityListParams{
 		CountryID: f.CountryID, Status: f.Status, Search: f.Search, ScopeGlobal: sc.Global,
-		ScopeCountryIds: sc.CountryIDs, ScopeCityIds: sc.CityIDs, Sort: f.Sort, Descending: f.Descending,
+		ScopeCountryIds: sc.CountryIDs, ScopeMarketCountryIds: sc.MarketCountryIDs, Sort: f.Sort, Descending: f.Descending,
 		Skip: int32(f.Skip), Take: int32(take),
 	})
 	if err != nil {
@@ -86,7 +86,7 @@ func (c *Cities) List(ctx context.Context, s Scope, f CityFilter) ([]City, int, 
 	}
 	total, err := c.q.CityCount(ctx, sqlc.CityCountParams{
 		CountryID: f.CountryID, Status: f.Status, Search: f.Search, ScopeGlobal: sc.Global,
-		ScopeCountryIds: sc.CountryIDs, ScopeCityIds: sc.CityIDs,
+		ScopeCountryIds: sc.CountryIDs, ScopeMarketCountryIds: sc.MarketCountryIDs,
 	})
 	if err != nil {
 		return nil, 0, err
@@ -107,8 +107,11 @@ func scopeArgs(s Scope) Scope {
 	if s.CountryIDs == nil {
 		s.CountryIDs = []string{}
 	}
-	if s.CityIDs == nil {
-		s.CityIDs = []string{}
+	if s.MarketCountryIDs == nil {
+		s.MarketCountryIDs = []string{}
+	}
+	if s.AreaIDs == nil {
+		s.AreaIDs = []string{}
 	}
 	return s
 }

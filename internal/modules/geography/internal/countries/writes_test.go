@@ -207,7 +207,7 @@ func (f *fixture) row() countryRow {
 
 func TestEveryWriteIsGlobalOnlyBeforeTheLookup(t *testing.T) {
 	f := newFixture(t)
-	for _, scope := range []iam.Scope{iam.CountryScope(f.country), iam.CountryScope("other"), iam.CityScope("c", f.country), iam.NoScope} {
+	for _, scope := range []iam.Scope{iam.CountryScope(f.country), iam.CountryScope("other"), iam.MarketScope("a", f.country), iam.NoScope} {
 		for _, action := range []string{"activate", "deactivate", "ready-for-merchants", "not-ready-for-merchants",
 			"ready-for-customers", "not-ready-for-customers"} {
 			for _, ref := range []string{f.slug, "no-such-country"} {

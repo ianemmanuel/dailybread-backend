@@ -64,6 +64,20 @@ type Areas struct {
 
 // NewAreas reads through db and writes through it when it can open a
 // transaction (a pool, or a transaction in tests).
+// AreaNames maps each id that names an area to its operations name; an id
+// with no area is absent.
+func (a *Areas) AreaNames(ctx context.Context, ids []string) (map[string]string, error) {
+	rows, err := a.q.AreaNames(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(rows))
+	for _, r := range rows {
+		out[r.ID] = r.Name
+	}
+	return out, nil
+}
+
 func NewAreas(db DB) *Areas {
 	a := &Areas{q: sqlc.New(db)}
 	if t, ok := db.(TxDB); ok {
@@ -93,11 +107,9 @@ func areaFrom(r sqlc.GetAreaRow) Area {
 
 // List is every area the scope sees, narrowed by f.
 func (a *Areas) List(ctx context.Context, s Scope, f AreaFilter) ([]Area, error) {
+	s = scopeArgs(s)
 	ids := s.CountryIDs
-	if ids == nil {
-		ids = []string{}
-	}
-	rows, err := a.q.ListAreas(ctx, sqlc.ListAreasParams{ScopeGlobal: s.Global, ScopeCountryIds: ids,
+	rows, err := a.q.ListAreas(ctx, sqlc.ListAreasParams{ScopeGlobal: s.Global, ScopeCountryIds: ids, ScopeAreaIds: s.AreaIDs,
 		CountryID: f.CountryID, State: f.State})
 	if err != nil {
 		return nil, err

@@ -21,7 +21,8 @@ package areas
 // Permissions (§7): reads settings:zones:read; create, edit, boundary,
 // retire and delete settings:zones:write; capabilities, activate and
 // deactivate settings:zones:set_capabilities. Scope is the area's country:
-// GLOBAL all, COUNTRY its own, CITY none; out of scope is 404.
+// GLOBAL all, COUNTRY its own, MARKET (read-only, §18) its own area's zones;
+// out of scope is 404.
 
 import (
 	"context"
@@ -116,7 +117,27 @@ func (h *ZoneHandlers) now() time.Time {
 	return time.Now().UTC().Truncate(time.Millisecond)
 }
 
-// load is the zone by id when the viewer's scope covers its area; 404 otherwise.
+// loadRead is load for the read routes: a MARKET viewer also reads the zones
+// of its own area.
+func (h *ZoneHandlers) loadRead(ctx context.Context, v viewer, id string) (store.Zone, error) {
+	if v.none || id == "" {
+		return store.Zone{}, errZoneNotFound
+	}
+	z, err := h.Store.Get(ctx, id)
+	if errors.Is(err, database.ErrNotFound) {
+		return store.Zone{}, errZoneNotFound
+	}
+	if err != nil {
+		return store.Zone{}, err
+	}
+	if !v.reads(z.CountryID, z.AreaID) {
+		return store.Zone{}, errZoneNotFound
+	}
+	return z, nil
+}
+
+// load is the zone by id when the viewer's scope covers its area's country;
+// 404 otherwise. The write paths use it, so a MARKET viewer never passes.
 func (h *ZoneHandlers) load(ctx context.Context, v viewer, id string) (store.Zone, error) {
 	if v.none || id == "" {
 		return store.Zone{}, errZoneNotFound
@@ -261,13 +282,17 @@ func (h *ZoneHandlers) ListZones(w http.ResponseWriter, r *http.Request) error {
 	return httpx.OK(w, struct {
 		Items []Zone `json:"items"`
 		Total int    `json:"total"`
-	}{items, len(items)})
+		// CanCreate: whether this viewer may create one at all (the write key and a
+		// GLOBAL or COUNTRY scope; a MARKET admin writes no geography, slice 13),
+		// so a client offers the action only when the write could succeed.
+		CanCreate bool `json:"canCreate"`
+	}{items, len(items), v.canWriteZones && !v.none && !v.market})
 }
 
 // GetZone serves GET …/operational-zones/{id}.
 func (h *ZoneHandlers) GetZone(w http.ResponseWriter, r *http.Request) error {
 	v := viewerOf(r)
-	z, err := h.load(r.Context(), v, r.PathValue("id"))
+	z, err := h.loadRead(r.Context(), v, r.PathValue("id"))
 	if err != nil {
 		return err
 	}
@@ -277,7 +302,7 @@ func (h *ZoneHandlers) GetZone(w http.ResponseWriter, r *http.Request) error {
 // ZoneHistory serves GET …/operational-zones/{id}/history, newest first.
 func (h *ZoneHandlers) ZoneHistory(w http.ResponseWriter, r *http.Request) error {
 	v := viewerOf(r)
-	z, err := h.load(r.Context(), v, r.PathValue("id"))
+	z, err := h.loadRead(r.Context(), v, r.PathValue("id"))
 	if err != nil {
 		return err
 	}

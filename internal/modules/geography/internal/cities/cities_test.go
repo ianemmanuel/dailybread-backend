@@ -272,40 +272,53 @@ func names(l listOut) []string {
 
 func TestScopeMatrixReads(t *testing.T) {
 	f := newFx(t)
-	global, countryA, cityAlpha := iam.GlobalScope, iam.CountryScope(f.countryA), iam.CityScope(f.alpha, f.countryA)
+	global, countryA := iam.GlobalScope, iam.CountryScope(f.countryA)
+	// A MARKET admin (slice 13 decision 5): the ACTIVE cities of its area's
+	// country, read-only, with no outlet aggregates. The area id plays no
+	// part here: a City is reference data, never a market.
+	market := iam.MarketScope("cities-test-area", f.countryA)
+	var delta string
+	if err := f.tx.QueryRow(context.Background(), `INSERT INTO "City" ("name", "countryId", "status")
+		VALUES ('Delta', $1, 'INACTIVE') RETURNING "id"`, f.countryA).Scan(&delta); err != nil {
+		t.Fatal(err)
+	}
 
-	// GLOBAL sees both countries' cities; COUNTRY its own country's; CITY its own city.
+	// GLOBAL sees both countries' cities; COUNTRY its own country's.
 	r := f.call(global, "list", "", "countryId="+f.countryA, "")
 	f.want(r, 200, "")
-	if got := names(decodeList(t, r)); strings.Join(got, ",") != "Alpha,Beta" {
+	if got := names(decodeList(t, r)); strings.Join(got, ",") != "Alpha,Beta,Delta" {
 		t.Fatalf("global country A: %v", got)
 	}
 	if got := names(decodeList(t, f.call(global, "list", "", "countryId="+f.countryB, ""))); strings.Join(got, ",") != "Gamma" {
 		t.Fatalf("global country B: %v", got)
 	}
-	if got := names(decodeList(t, f.call(countryA, "list", "", "", ""))); strings.Join(got, ",") != "Alpha,Beta" {
+	if got := names(decodeList(t, f.call(countryA, "list", "", "", ""))); strings.Join(got, ",") != "Alpha,Beta,Delta" {
 		t.Fatalf("country A admin, no filter: %v", got)
 	}
 	if got := names(decodeList(t, f.call(countryA, "list", "", "countryId="+f.countryB, ""))); len(got) != 0 {
 		t.Fatalf("country A admin must see nothing of B: %v", got)
 	}
-	l := decodeList(t, f.call(cityAlpha, "list", "", "", ""))
-	if strings.Join(names(l), ",") != "Alpha" || l.Total != 1 {
-		t.Fatalf("a CITY admin must see its own city only: %v total %d", names(l), l.Total)
+	l := decodeList(t, f.call(market, "list", "", "", ""))
+	if strings.Join(names(l), ",") != "Alpha,Beta" || l.Total != 2 {
+		t.Fatalf("a MARKET admin sees its country's ACTIVE cities only: %v total %d", names(l), l.Total)
 	}
-	if got := names(decodeList(t, f.call(cityAlpha, "list", "", "countryId="+f.countryA+"&search=beta", ""))); len(got) != 0 {
-		t.Fatalf("a CITY admin searching another city: %v", got)
+	if got := names(decodeList(t, f.call(market, "list", "", "countryId="+f.countryB, ""))); len(got) != 0 {
+		t.Fatalf("a MARKET admin must see nothing of another country: %v", got)
+	}
+	if got := names(decodeList(t, f.call(market, "list", "", "status=INACTIVE", ""))); len(got) != 0 {
+		t.Fatalf("a MARKET admin asking for inactive cities: %v", got)
 	}
 
 	// Get: in scope 200; out of scope or unknown 404 with identical bytes.
-	f.want(f.call(cityAlpha, "get", f.alpha, "", ""), 200, "")
+	f.want(f.call(market, "get", f.alpha, "", ""), 200, "")
 	f.want(f.call(countryA, "get", f.beta, "", ""), 200, "")
-	unknown := f.call(cityAlpha, "get", "00000000-0000-0000-0000-000000000000", "", "")
+	f.want(f.call(countryA, "get", delta, "", ""), 200, "")
+	unknown := f.call(market, "get", "00000000-0000-0000-0000-000000000000", "", "")
 	f.want(unknown, 404, "NOT_FOUND")
 	for _, c := range []struct {
 		scope iam.Scope
 		id    string
-	}{{cityAlpha, f.beta}, {cityAlpha, f.gamma}, {countryA, f.gamma}, {iam.NoScope, f.alpha}} {
+	}{{market, delta}, {market, f.gamma}, {countryA, f.gamma}, {iam.NoScope, f.alpha}} {
 		r := f.call(c.scope, "get", c.id, "", "")
 		f.want(r, 404, "NOT_FOUND")
 		if r.Raw != unknown.Raw {
@@ -316,19 +329,25 @@ func TestScopeMatrixReads(t *testing.T) {
 			f.want(f.call(c.scope, route, c.id, "", ""), 404, "NOT_FOUND")
 		}
 	}
-	// A CITY admin's snapshot and leaderboard are its own.
-	f.want(f.call(cityAlpha, "snapshot", f.alpha, "", ""), 200, "")
+	// Outlet aggregates are country-level figures: a MARKET admin gets none
+	// (its own country's city snapshot is 403, the leaderboard empty).
 	f.stubs.outlets[f.alpha], f.stubs.outlets[f.beta] = 2, 5
-	r = f.call(cityAlpha, "leaderboard", "", "countryId="+f.countryA, "")
+	f.want(f.call(market, "snapshot", f.alpha, "", ""), 403, "SCOPE_FORBIDDEN")
+	r = f.call(market, "leaderboard", "", "countryId="+f.countryA, "")
 	f.want(r, 200, "")
-	if strings.Contains(r.Raw, "Beta") || !strings.Contains(r.Raw, "Alpha") {
-		t.Fatalf("a CITY admin's leaderboard must hold its city only: %s", r.Raw)
+	if strings.TrimSpace(string(r.Data)) != "[]" {
+		t.Fatalf("a MARKET admin's leaderboard must be empty: %s", r.Raw)
+	}
+	f.want(f.call(countryA, "snapshot", f.alpha, "", ""), 200, "")
+	r = f.call(countryA, "leaderboard", "", "countryId="+f.countryA, "")
+	if !strings.Contains(r.Raw, "Beta") || !strings.Contains(r.Raw, "Alpha") {
+		t.Fatalf("a COUNTRY admin's leaderboard: %s", r.Raw)
 	}
 }
 
-func TestCityTierCannotWrite(t *testing.T) {
+func TestMarketTierCannotWrite(t *testing.T) {
 	f := newFx(t)
-	own, countryA := iam.CityScope(f.alpha, f.countryA), iam.CountryScope(f.countryA)
+	own, countryA := iam.MarketScope("cities-test-area", f.countryA), iam.CountryScope(f.countryA)
 	before := f.row(f.alpha)
 	body := `{"expectedUpdatedAt":"` + ts(f.alphaUpdatedAt) + `","name":"Renamed","reason":"x"}`
 
@@ -336,10 +355,10 @@ func TestCityTierCannotWrite(t *testing.T) {
 	f.want(f.call(own, "update", f.alpha, "", body), 403, "SCOPE_FORBIDDEN")
 	f.want(f.call(own, "deactivate", f.alpha, "", body), 403, "SCOPE_FORBIDDEN")
 	f.want(f.call(own, "activate", f.alpha, "", body), 403, "SCOPE_FORBIDDEN")
-	// Another city is simply not there for a CITY admin, writes included.
+	// Another country's city is simply not there for a MARKET admin, writes included.
 	unknown := f.call(own, "update", "00000000-0000-0000-0000-000000000000", "", body)
 	for _, route := range []string{"update", "activate", "deactivate"} {
-		r := f.call(own, route, f.beta, "", body)
+		r := f.call(own, route, f.gamma, "", body)
 		f.want(r, 404, "NOT_FOUND")
 		if r.Raw != unknown.Raw {
 			t.Fatalf("%s: out-of-scope 404 differs from unknown: %s vs %s", route, r.Raw, unknown.Raw)
@@ -348,7 +367,9 @@ func TestCityTierCannotWrite(t *testing.T) {
 	// A COUNTRY admin cannot write another country's city.
 	f.want(f.call(countryA, "update", f.gamma, "", body), 404, "NOT_FOUND")
 	f.want(f.call(countryA, "create", "", "", `{"countryId":"`+f.countryB+`","name":"Newtown"}`), 404, "NOT_FOUND")
-	f.want(f.call(iam.NoScope, "create", "", "", `{"countryId":"`+f.countryA+`","name":"Newtown"}`), 403, "SCOPE_FORBIDDEN")
+	// No valid scope (tier NONE since slice 13) is treated as an invalid
+	// assignment: nothing is there, 404, exactly as ScopeValid=false.
+	f.want(f.call(iam.NoScope, "create", "", "", `{"countryId":"`+f.countryA+`","name":"Newtown"}`), 404, "NOT_FOUND")
 
 	if after := f.row(f.alpha); after.Name != before.Name || !after.UpdatedAt.Equal(before.UpdatedAt) || after.Audits != 0 {
 		t.Fatalf("a refused write changed the city: %+v", after)
@@ -420,9 +441,9 @@ func TestCreateRefusesAnInactiveCountry(t *testing.T) {
 		t.Fatalf("a refused create left %d cities and %d audit rows", c, a)
 	}
 
-	// What still answers first: scope (a CITY tier is forbidden, a foreign
+	// What still answers first: scope (a MARKET tier is forbidden, a foreign
 	// country is the same 404 as an unknown one) and validation.
-	f.want(f.call(iam.CityScope(f.alpha, f.countryA), "create", "", "", body), 403, "SCOPE_FORBIDDEN")
+	f.want(f.call(iam.MarketScope("cities-test-area", f.countryA), "create", "", "", body), 403, "SCOPE_FORBIDDEN")
 	f.want(f.call(iam.CountryScope(f.countryA), "create", "", "", body), 404, "NOT_FOUND")
 	f.want(f.call(global, "create", "", "", `{"countryId":"`+f.countryOff+`","name":""}`), 400, "VALIDATION_ERROR")
 	f.want(f.call(global, "create", "", "", `{"countryId":"no-such-country","name":"Ghost"}`), 404, "NOT_FOUND")
@@ -805,5 +826,29 @@ func TestLegacyGeographyModelIsGone(t *testing.T) {
 	}
 	if !exists(`SELECT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'GeoStatus')`) {
 		t.Error("GeoStatus must stay (Country, City, tax rates)")
+	}
+}
+
+// canCreate on the list is the create rule (slice 13): the write key with a
+// GLOBAL or COUNTRY scope; a MARKET admin creates no city.
+func TestListSaysWhetherTheViewerMayCreate(t *testing.T) {
+	f := newFx(t)
+	for _, c := range []struct {
+		name  string
+		scope iam.Scope
+		want  bool
+	}{
+		{"GLOBAL", iam.GlobalScope, true},
+		{"COUNTRY", iam.CountryScope(f.countryA), true},
+		{"MARKET", iam.MarketScope("cities-test-area", f.countryA), false},
+	} {
+		r := f.call(c.scope, "list", "", "", "")
+		var body struct{ CanCreate *bool }
+		if err := json.Unmarshal(r.Data, &body); err != nil || body.CanCreate == nil {
+			t.Fatalf("%s: no canCreate in %s", c.name, r.Raw)
+		}
+		if *body.CanCreate != c.want {
+			t.Errorf("%s: canCreate %v, want %v", c.name, *body.CanCreate, c.want)
+		}
 	}
 }

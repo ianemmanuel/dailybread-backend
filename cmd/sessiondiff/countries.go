@@ -27,8 +27,11 @@ import (
 //	(a) G-5: a country outside the admin's scope. Express answers 403
 //	    SCOPE_FORBIDDEN; Go must answer 404 with the bytes of an unknown
 //	    country.
-//	(b) Decision 9: a CITY admin. Go must answer Express's bytes minus
-//	    `_count` (C1) or `checklist` (C3), and nothing else.
+//	(b) Retired by slice 13: it was decision 9's CITY admin. A MARKET admin
+//	    has no Express reference (Express never served MARKET country reads:
+//	    its scope gives a MARKET admin no country), so the market actor is
+//	    left out here; Go's MARKET country reads are proven by its own
+//	    database tests (geography/internal/countries, cities).
 //
 // (c) Country.updatedAt adds nothing: C3 already returned it (findUnique
 // returns every column) and C1/P7 never did.
@@ -313,12 +316,11 @@ func countryRouteName(path string) string {
 type countryVerdict string
 
 const (
-	verdictMatch   countryVerdict = "MATCH"
-	verdictScope   countryVerdict = "EXPECTED (a) out of scope → 404"
-	verdictCity    countryVerdict = "EXPECTED (b) CITY: identity only"
-	verdictDiff    countryVerdict = "DIFF"
-	cityActorName                 = "admin-city"
-	unknownCountry                = "/api/admin/v1/countries/no-such-country-"
+	verdictMatch    countryVerdict = "MATCH"
+	verdictScope    countryVerdict = "EXPECTED (a) out of scope → 404"
+	verdictDiff     countryVerdict = "DIFF"
+	marketActorName                = "admin-market"
+	unknownCountry                 = "/api/admin/v1/countries/no-such-country-"
 )
 
 // classify applies the two allowed differences, exactly.
@@ -331,26 +333,6 @@ func (r *runner) classify(actor, path string, es, gs int, eb, gb []byte) country
 		string(gb) == string(r.cx.notFound) {
 		return verdictScope
 	}
-	// (b): Express's bytes for a CITY admin minus the country-wide parts.
-	if actor == cityActorName && es == http.StatusOK && gs == http.StatusOK {
-		x, err1 := harness.ParseOrdered(eb)
-		y, err2 := harness.ParseOrdered(gb)
-		if err1 == nil && err2 == nil {
-			removed := 0
-			if data := child(x, "data"); data != nil {
-				if list := child(data, "countries"); list != nil {
-					for _, c := range list.Vals {
-						removed += drop(c, "_count")
-					}
-				} else {
-					removed += drop(data, "checklist")
-				}
-			}
-			if removed > 0 && len(harness.DiffNodes("$", x, y)) == 0 {
-				return verdictCity
-			}
-		}
-	}
 	return verdictDiff
 }
 
@@ -360,32 +342,6 @@ func errorCode(b []byte) string {
 	}
 	_ = json.Unmarshal(b, &e)
 	return e.Code
-}
-
-func child(n *harness.Node, key string) *harness.Node {
-	if n == nil || n.Kind != "object" {
-		return nil
-	}
-	for i, k := range n.Keys {
-		if k == key {
-			return n.Vals[i]
-		}
-	}
-	return nil
-}
-
-func drop(n *harness.Node, key string) int {
-	if n == nil || n.Kind != "object" {
-		return 0
-	}
-	for i, k := range n.Keys {
-		if k == key {
-			n.Keys = append(n.Keys[:i], n.Keys[i+1:]...)
-			n.Vals = append(n.Vals[:i], n.Vals[i+1:]...)
-			return 1
-		}
-	}
-	return 0
 }
 
 // allReadinessReasons is FinancialReadinessReason (@repo/types enums/finance.ts).
@@ -402,7 +358,7 @@ var allReadinessReasons = []string{
 // per route. It fails on any DIFF, on a fixture that does not reach its
 // intended state, and on a readiness reason no fixture produced.
 func (r *runner) compareCountries(ctx context.Context) (bool, error) {
-	type tally struct{ match, scope, city, diff int }
+	type tally struct{ match, scope, diff int }
 	byRoute := map[string]*tally{}
 	ok := true
 	n := 0
@@ -468,9 +424,6 @@ func (r *runner) compareCountries(ctx context.Context) (bool, error) {
 				continue
 			case verdictScope:
 				t.scope++
-				continue
-			case verdictCity:
-				t.city++
 				continue
 			}
 			ok = false
@@ -548,6 +501,9 @@ func (r *runner) compareCountries(ctx context.Context) (bool, error) {
 
 	adminPaths := r.countryRequests()
 	for _, c := range adminCases {
+		if c.name == marketActorName { // (b): no Express reference
+			continue
+		}
 		if err := run(c.name, adminPaths, tokens(c)); err != nil {
 			return false, err
 		}
@@ -566,13 +522,13 @@ func (r *runner) compareCountries(ctx context.Context) (bool, error) {
 		names = append(names, k)
 	}
 	sort.Strings(names)
-	r.logf("%-24s %6s %13s %13s %6s", "COUNTRY ROUTE", "MATCH", "EXPECTED (a)", "EXPECTED (b)", "DIFF")
+	r.logf("%-24s %6s %13s %6s", "COUNTRY ROUTE", "MATCH", "EXPECTED (a)", "DIFF")
 	for _, k := range names {
 		t := byRoute[k]
-		r.logf("%-24s %6d %13d %13d %6d", k, t.match, t.scope, t.city, t.diff)
+		r.logf("%-24s %6d %13d %6d", k, t.match, t.scope, t.diff)
 	}
 	r.logf("  (a) G-5: out of scope answers 404, the bytes of an unknown country, where Express answered 403 SCOPE_FORBIDDEN")
-	r.logf("  (b) decision 9: a CITY admin gets Express's bytes without _count (C1) / checklist (C3)")
+	r.logf("  (b) %s is not compared: Express has no MARKET country reads (slice 13)", marketActorName)
 	r.logf("  %d admin actors × %d requests, anonymous × %d, %d merchant actors × %d",
 		len(adminCases), len(adminPaths), 3+len(metaRequests), len(merchantCases), len(metaRequests))
 

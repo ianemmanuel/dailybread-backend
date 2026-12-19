@@ -17,7 +17,8 @@ package areas
 // There is no DELETE: restrictions are never deleted (§4.3). Permissions
 // (§7, decision 14): reads settings:restrictions:read; create, modify and
 // lift settings:restrictions:write. Scope is the restriction's country:
-// GLOBAL all, COUNTRY its own, CITY none; out of scope is 404. There is no
+// GLOBAL all, COUNTRY its own, MARKET (read-only, §18) those targeting its
+// area or one of its zones, never an own-boundary one; out of scope is 404. There is no
 // approval step (decision 15).
 //
 // State is derived from the clock and the row; nothing runs when a
@@ -264,7 +265,32 @@ func (h *RestrictionHandlers) now() time.Time {
 	return time.Now().UTC().Truncate(time.Millisecond)
 }
 
-// load is the restriction by id when the viewer's scope covers its country; 404 otherwise.
+// loadRead is load for the read routes: a MARKET viewer also reads a
+// restriction targeting its own area or one of that area's zones (never an
+// own-boundary restriction).
+func (h *RestrictionHandlers) loadRead(ctx context.Context, v viewer, id string) (store.Restriction, error) {
+	if v.none || id == "" {
+		return store.Restriction{}, errRestrictionNotFound
+	}
+	r, err := h.Store.Get(ctx, id)
+	if errors.Is(err, database.ErrNotFound) {
+		return store.Restriction{}, errRestrictionNotFound
+	}
+	if err != nil {
+		return store.Restriction{}, err
+	}
+	area := r.AreaID
+	if area == "" {
+		area = r.ZoneAreaID
+	}
+	if !v.reads(r.CountryID, area) {
+		return store.Restriction{}, errRestrictionNotFound
+	}
+	return r, nil
+}
+
+// load is the restriction by id when the viewer's scope covers its country;
+// 404 otherwise. The write paths use it, so a MARKET viewer never passes.
 func (h *RestrictionHandlers) load(ctx context.Context, v viewer, id string) (store.Restriction, error) {
 	if v.none || id == "" {
 		return store.Restriction{}, errRestrictionNotFound
@@ -314,13 +340,17 @@ func (h *RestrictionHandlers) ListRestrictions(w http.ResponseWriter, r *http.Re
 	return httpx.OK(w, struct {
 		Items []GeographicRestriction `json:"items"`
 		Total int                     `json:"total"`
-	}{items, len(items)})
+		// CanCreate: whether this viewer may create one at all (the write key and a
+		// GLOBAL or COUNTRY scope; a MARKET admin writes no geography, slice 13),
+		// so a client offers the action only when the write could succeed.
+		CanCreate bool `json:"canCreate"`
+	}{items, len(items), v.canWriteRestrictions && !v.none && !v.market})
 }
 
 // GetRestriction serves GET …/restrictions/{id}.
 func (h *RestrictionHandlers) GetRestriction(w http.ResponseWriter, r *http.Request) error {
 	v := viewerOf(r)
-	row, err := h.load(r.Context(), v, r.PathValue("id"))
+	row, err := h.loadRead(r.Context(), v, r.PathValue("id"))
 	if err != nil {
 		return err
 	}
@@ -330,7 +360,7 @@ func (h *RestrictionHandlers) GetRestriction(w http.ResponseWriter, r *http.Requ
 // RestrictionHistory serves GET …/restrictions/{id}/history, newest first.
 func (h *RestrictionHandlers) RestrictionHistory(w http.ResponseWriter, r *http.Request) error {
 	v := viewerOf(r)
-	row, err := h.load(r.Context(), v, r.PathValue("id"))
+	row, err := h.loadRead(r.Context(), v, r.PathValue("id"))
 	if err != nil {
 		return err
 	}

@@ -98,15 +98,15 @@ func (r *runner) grant(adminID, grantor, roleID string, keys []string) error {
 	return nil
 }
 
-func (r *runner) scope(adminID, tier, country, city string) error {
-	var c, ci any
+func (r *runner) scope(adminID, tier, country, area string) error {
+	var c, a any
 	if country != "" {
 		c = country
 	}
-	if city != "" {
-		ci = city
+	if area != "" {
+		a = area
 	}
-	_, err := r.ins("AdminUserScope", []string{"adminUserId", "scopeType", "countryId", "cityId"}, adminID, tier, c, ci)
+	_, err := r.ins("AdminUserScope", []string{"adminUserId", "scopeType", "countryId", "marketplaceAreaId"}, adminID, tier, c, a)
 	return err
 }
 
@@ -178,7 +178,7 @@ func (r *runner) identity() error {
 	grantor := r.countryAdmin
 	type targetSpec struct {
 		name, role, status  string
-		tier, country, city string
+		tier, country, area string
 		// minutes after base. No two are equal: Postgres orders rows that tie
 		// on the ORDER BY key by where they sit in the heap, and Express's own
 		// lastSeenAt write moves the actor's row on every request, so tied
@@ -194,24 +194,24 @@ func (r *runner) identity() error {
 	specs := []targetSpec{
 		{name: "t-pending", role: "merchant_ops", status: "pending", tier: "COUNTRY", country: xc, created: 1, setup: "PENDING", opened: 1,
 			extra: map[string]any{"employeeId": "EMP-T1", "middleName": "M"}},
-		{name: "t-invited-expired", role: "merchant_ops", status: "invited", tier: "CITY", country: xc, city: r.cityA, created: 2, setup: "PENDING", opened: 2,
+		{name: "t-invited-expired", role: "merchant_ops", status: "invited", tier: "MARKET", country: xc, area: r.areaA, created: 2, setup: "PENDING", opened: 2,
 			extra: map[string]any{"invitationExpiresAt": ts(-60), "invitationSentCount": 2, "invitationSentAt": ts(-90), "invitationSentById": grantor, "createdById": grantor}},
 		{name: "t-active-finance", role: "finance", status: "active", tier: "COUNTRY", country: xc, created: 3, setup: "COMPLETED", opened: 3,
 			grants: []string{"pool", "merchants:accounts:ban", "@marker"},
 			extra:  map[string]any{"reviewAvailability": "UNAVAILABLE", "unavailableFrom": ts(0), "unavailableUntil": ts(600), "unavailableReason": "Leave", "isActive": true}},
-		{name: "t-suspended-care", role: "customer_care", status: "suspended", tier: "CITY", country: xc, city: r.cityB, created: 4, setup: "PENDING", opened: 4},
+		{name: "t-suspended-care", role: "customer_care", status: "suspended", tier: "MARKET", country: xc, area: r.areaB, created: 4, setup: "PENDING", opened: 4},
 		{name: "t-deactivated", role: "merchant_ops", status: "deactivated", tier: "COUNTRY", country: xc, created: 5, setup: "CANCELLED", opened: 5, grants: []string{"pool"},
 			extra: map[string]any{"deactivatedAt": ts(30), "deactivationReason": "Left"}},
 		{name: "t-no-role", status: "active", tier: "COUNTRY", country: xc, created: 14, setup: "PENDING", opened: 13, extra: map[string]any{"isActive": true}},
 		{name: "t-no-scope", role: "merchant_ops", status: "active", created: 6, setup: "PENDING", opened: 6, extra: map[string]any{"isActive": true}},
 		{name: "t-super", role: "super_admin", status: "active", tier: "GLOBAL", created: 7, setup: "PENDING", opened: 7, extra: map[string]any{"isActive": true}},
 		{name: "t-kenya", role: "merchant_ops", status: "active", tier: "COUNTRY", country: ke, created: 8, setup: "PENDING", opened: 8, extra: map[string]any{"isActive": true}},
-		{name: "t-inactive-city", role: "merchant_ops", status: "active", tier: "CITY", country: xc, city: r.cityC, created: 9, setup: "PENDING", opened: 9, extra: map[string]any{"isActive": true}},
+		{name: "t-draft-market", role: "merchant_ops", status: "active", tier: "MARKET", country: xc, area: r.areaC, created: 9, setup: "PENDING", opened: 9, extra: map[string]any{"isActive": true}},
 		{name: "t-global-invited", role: "merchant_ops", status: "invited", tier: "GLOBAL", created: 10, setup: "PENDING", opened: 10},
 		{name: "t-identity", role: "identity_admin", status: "active", tier: "COUNTRY", country: xc, created: 11, setup: "PENDING", opened: 11, grants: []string{permRead},
 			extra: map[string]any{"isActive": true}},
-		{name: "t-identity-city", role: "identity_admin", status: "active", tier: "CITY", country: xc, city: r.cityA, created: 12, extra: map[string]any{"isActive": true}},
-		{name: "t-finance-city", role: "finance", status: "active", tier: "CITY", country: xc, city: r.cityA, created: 13, setup: "PENDING", opened: 12,
+		{name: "t-identity-market", role: "identity_admin", status: "active", tier: "MARKET", country: xc, area: r.areaA, created: 12, extra: map[string]any{"isActive": true}},
+		{name: "t-finance-market", role: "finance", status: "active", tier: "MARKET", country: xc, area: r.areaA, created: 13, setup: "PENDING", opened: 12,
 			grants: []string{"finance:discounts:read"}, extra: map[string]any{"isActive": true}},
 	}
 	for _, s := range specs {
@@ -234,7 +234,7 @@ func (r *runner) identity() error {
 		}
 		ix.targets = append(ix.targets, id)
 		if s.tier != "" {
-			if err := r.scope(id, s.tier, s.country, s.city); err != nil {
+			if err := r.scope(id, s.tier, s.country, s.area); err != nil {
 				return err
 			}
 		}

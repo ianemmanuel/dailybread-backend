@@ -15,9 +15,9 @@ import (
 // ported from admin.reviewerAvailability.{controller,service}.ts. Not identity
 // management, but it writes AdminUser, so it moves with 8F-2. Its scope rule
 // is its own (not targetInScope): a non-GLOBAL actor reaches an admin with a
-// COUNTRY scope row in one of its countries or a CITY row in one of its
-// cities. A CITY actor's countries hold its city's country, so it reaches the
-// COUNTRY admins of that country, as in Express.
+// COUNTRY scope row in one of its countries or a MARKET row in one of its
+// areas. A MARKET actor has no country (slice 13): it reaches only the admins
+// of its own market, never the COUNTRY admins of the area's country.
 
 var (
 	errAdminNotFound = httpx.NewError(http.StatusNotFound, "NOT_FOUND", "Admin not found")
@@ -33,9 +33,9 @@ func scopeOf(r *http.Request) admin.Scope {
 }
 
 // reviewerScopeSQL is the service's `scopes: { some: { OR: [COUNTRY in
-// countryIds, CITY in cityIds] } }`, on the admin id in column idCol.
+// countryIds, MARKET in marketplaceAreaIds] } }`, on the admin id in column idCol.
 const reviewerScopeSQL = ` IN (SELECT s."adminUserId" FROM "AdminUserScope" s
-	WHERE ((s."scopeType" = 'COUNTRY' AND s."countryId" = ANY($%d)) OR (s."scopeType" = 'CITY' AND s."cityId" = ANY($%d)))
+	WHERE ((s."scopeType" = 'COUNTRY' AND s."countryId" = ANY($%d)) OR (s."scopeType" = 'MARKET' AND s."marketplaceAreaId" = ANY($%d)))
 	AND s."adminUserId" IS NOT NULL)`
 
 // availabilityFor is applyAvailabilityChange's own lookup (404 "Admin not
@@ -87,7 +87,7 @@ func (h *Writes) ReviewerAvailability(w http.ResponseWriter, r *http.Request) er
 	ctx, targetID := r.Context(), r.PathValue("adminUserId")
 	if sc := scopeOf(r); !sc.IsGlobal() {
 		inScope, err := exists(ctx, h.DB, `SELECT 1 WHERE $1::text`+fmt.Sprintf(reviewerScopeSQL, 2, 3),
-			targetID, nonNil(sc.CountryIDs()), nonNil(sc.CityIDs()))
+			targetID, nonNil(sc.CountryIDs()), nonNil(sc.MarketplaceAreaIDs()))
 		if err != nil {
 			return err
 		}
@@ -130,7 +130,7 @@ func (h *Reviewers) Unavailable(w http.ResponseWriter, r *http.Request) error {
 	var args []any
 	if sc := scopeOf(r); !sc.IsGlobal() {
 		sql += ` AND "id"` + fmt.Sprintf(reviewerScopeSQL, 1, 2)
-		args = append(args, nonNil(sc.CountryIDs()), nonNil(sc.CityIDs()))
+		args = append(args, nonNil(sc.CountryIDs()), nonNil(sc.MarketplaceAreaIDs()))
 	}
 	rows, err := h.Writes.DB.Query(ctx, sql+` ORDER BY "unavailableFrom" ASC`, args...)
 	if err != nil {

@@ -31,7 +31,7 @@ type (
 // false for any other realm's actor.
 func AdminAuthorityOf(a *Actor) (*AdminAuthority, bool) { return admin.Of(a) }
 
-// Admin scope: one row per admin, GLOBAL, COUNTRY or CITY.
+// Admin scope: one row per admin, GLOBAL, COUNTRY or MARKET (slice 13).
 type (
 	Scope              = admin.Scope
 	ScopeArgs          = admin.ScopeArgs
@@ -43,12 +43,13 @@ type (
 const (
 	TierGlobal  = admin.TierGlobal
 	TierCountry = admin.TierCountry
-	TierCity    = admin.TierCity
+	TierMarket  = admin.TierMarket
+	TierNone    = admin.TierNone
 
 	ScopeNoRole            = admin.ScopeNoRole
 	ScopeMalformed         = admin.ScopeMalformed
 	ScopeNotAllowedForRole = admin.ScopeNotAllowedForRole
-	ScopeCityInactive      = admin.ScopeCityInactive
+	ScopeMarketInactive    = admin.ScopeMarketInactive
 )
 
 // NoScope covers nothing; GlobalScope covers everything.
@@ -60,8 +61,8 @@ var (
 // CountryScope covers one country.
 func CountryScope(countryID string) Scope { return admin.CountryScope(countryID) }
 
-// CityScope covers one city of one country.
-func CityScope(cityID, countryID string) Scope { return admin.CityScope(cityID, countryID) }
+// MarketScope covers one marketplace area; countryID is the area's own.
+func MarketScope(areaID, countryID string) Scope { return admin.MarketScope(areaID, countryID) }
 
 // Permissions.
 type (
@@ -138,6 +139,7 @@ type (
 type SessionContributors struct {
 	MerchantNav MerchantNavFlags
 	MealNav     MealNavFlags
+	Markets     MarketNames
 	Merchant    MerchantSessions
 	Customer    CustomerSessions
 }
@@ -145,6 +147,7 @@ type SessionContributors struct {
 type (
 	MerchantNavFlags  = admin.MerchantNavFlags
 	MealNavFlags      = admin.MealNavFlags
+	MarketNames       = admin.MarketNames
 	ReviewerCaseload  = admin.ReviewerCaseload
 	MerchantSessions  = merchant.Sessions
 	MerchantLifecycle = merchant.Lifecycle

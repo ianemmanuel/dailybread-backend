@@ -6,8 +6,9 @@
 -- is never selected, and every query here has a database test.
 
 -- name: ListAreas :many
--- scope_global, or the area's country in scope_country_ids. country_id and
--- state narrow further ('' = any). state is derived from the timestamps.
+-- scope_global, or the area's country in scope_country_ids, or the area in
+-- scope_area_ids (a MARKET scope, read-only; slice 13). country_id and state
+-- narrow further ('' = any). state is derived from the timestamps.
 SELECT a."id", a."countryId", c."name" AS "countryName", c."code" AS "countryCode",
        a."name", a."publicName", a."slug", a."timezone", a."boundaries",
        a."outletRegistrationEnabled", a."externalPlatformDeliveryEnabled", a."externalMerchantDeliveryEnabled",
@@ -15,7 +16,7 @@ SELECT a."id", a."countryId", c."name" AS "countryName", c."code" AS "countryCod
        a."createdAt", a."updatedAt"
 FROM "MarketplaceArea" a
 JOIN "Country" c ON c."id" = a."countryId"
-WHERE (@scope_global::boolean OR a."countryId" = ANY(@scope_country_ids::text[]))
+WHERE (@scope_global::boolean OR a."countryId" = ANY(@scope_country_ids::text[]) OR a."id" = ANY(@scope_area_ids::text[]))
   AND (@country_id::text = '' OR a."countryId" = @country_id::text)
   AND (@state::text = ''
        OR (@state::text = 'DRAFT' AND a."authorizedAt" IS NULL AND a."retiredAt" IS NULL)
@@ -32,6 +33,11 @@ SELECT a."id", a."countryId", c."name" AS "countryName", c."code" AS "countryCod
 FROM "MarketplaceArea" a
 JOIN "Country" c ON c."id" = a."countryId"
 WHERE a."id" = @id;
+
+-- The operations name of each area, for the admin session's MARKET label
+-- (slice 13). A label only: authorization reads its own three facts (IAM).
+-- name: AreaNames :many
+SELECT "id", "name" FROM "MarketplaceArea" WHERE "id" = ANY(@ids::text[]);
 
 -- name: GetAreaCountry :one
 SELECT "id", "name", "code" FROM "Country" WHERE "id" = @id;

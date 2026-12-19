@@ -94,11 +94,9 @@ func restrictionFrom(r sqlc.GetRestrictionRow) Restriction {
 
 // List is every restriction the scope sees, narrowed by f.
 func (s *Restrictions) List(ctx context.Context, sc Scope, f RestrictionFilter) ([]Restriction, error) {
+	sc = scopeArgs(sc)
 	ids := sc.CountryIDs
-	if ids == nil {
-		ids = []string{}
-	}
-	rows, err := s.q.ListRestrictions(ctx, sqlc.ListRestrictionsParams{ScopeGlobal: sc.Global, ScopeCountryIds: ids,
+	rows, err := s.q.ListRestrictions(ctx, sqlc.ListRestrictionsParams{ScopeGlobal: sc.Global, ScopeCountryIds: ids, ScopeAreaIds: sc.AreaIDs,
 		CountryID: f.CountryID, TargetKind: f.TargetKind, AreaID: f.AreaID, ZoneID: f.ZoneID, State: f.State, Now: ts(f.Now)})
 	if err != nil {
 		return nil, err

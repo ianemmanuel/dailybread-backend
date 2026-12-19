@@ -61,7 +61,7 @@ func loadManifest(path string) (*manifest, error) {
 
 // fixtureTables are the only dev-database tables a run may write.
 var fixtureTables = map[string]bool{
-	"Country": true, "City": true, "AdminUser": true, "AdminUserScope": true,
+	"Country": true, "City": true, "MarketplaceArea": true, "AdminUser": true, "AdminUserScope": true,
 	"AdminUserPermission": true, "AdminPermissionSetup": true,
 	"AuditLog": true, // only the admin_user.activated rows of the run's own actors
 	// 8F-2d: open applications assigned to fixture reviewers (A3's caseload).

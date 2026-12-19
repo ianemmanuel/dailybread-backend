@@ -251,7 +251,7 @@ Refusal codes are stable identifiers. A restriction's `reason` and `category` ar
 | `DocumentTypeConfig.cityId` | Unchanged: municipal rules follow the municipality | Compliance |
 | `MarketSignal` | Dropped from Geography (decision 13). Pre-launch interest gathering (spec §6.1) moves to a future growth/marketing module | writes stop in slice 9; dropped in slice 12 |
 | `MealEscalation.cityId/countryId` | Unchanged columns (locality of the outlet) | Meals; revisit in slice 13 |
-| `AdminUserScope.cityId` | §7 | IAM; slice 13 |
+| `AdminUserScope.cityId` | §7: replaced by `marketplaceAreaId` (MARKET tier) | IAM; slice 13 (§18) |
 | Country launch checklist "has a city" | "has an authorized MarketplaceArea" (decision 11) | slice 11 |
 
 **00-recon D conflicts:** 1 City = market = boundary → split (§2.3, §2.4). 2 Region name → Region retired. 3 permissive boundaryless city → §5.1. 4 ladder → §3. 5 delivery reach on Outlet → stays out of Geography (§5.2). 6 `Outlet.zoneId` → derived. 7 admin tiers → §7. 8 "Atlas primary ORM" → read as: Atlas owns the schema, Go queries with sqlc, Express with Prisma; no ORM is introduced.
@@ -266,7 +266,6 @@ Refusal codes are stable identifiers. A restriction's `reason` and `category` ar
 | `/internal/v1/geography/registration-eligibility` | §5.1 for one country and point |
 | `/internal/v1/geography/point-policy` | batch of points: placement, effective capabilities, whether a customer there may order |
 | `/internal/v1/geography/delivery-policy` | one destination against a batch of outlet points (§5.2, §5.3) |
-| `/internal/v1/geography/area-shapes` (slice 13) | shapes for a MARKET scope (§7) |
 
 - A new `internal` route group, authenticated by its own shared secret (`INTERNAL_API_SECRET`, at least 32 characters, compared in constant time). Not `INTERNAL_PROXY_SECRET`, which the Next.js apps hold. Unset secret = every internal route refuses.
 - Never routed by the gateway; Express calls the Go backend directly.
@@ -279,13 +278,11 @@ Refusal codes are stable identifiers. A restriction's `reason` and `category` ar
 **Decision:** a `MARKET` tier **replaces** `CITY`: GLOBAL / COUNTRY / MARKET, with `AdminUserScope.marketplaceAreaId` (decision 8). Operations are run per market, and a city is now only an address label, so scoping people to it would leave "who runs this market" unanswerable.
 
 - Rows that belong to geography filter by `marketplaceAreaId` directly.
-- Rows that only have a point (outlets, and what hangs off them) are filtered by the **owning module**: it asks Geography for the scope's area shapes and applies `ST_Covers` to its own columns in its own SQL. No module joins another's table.
-- A MARKET admin's country comes from the area. A retired area fails closed (`SCOPE_MARKET_INACTIVE`).
-- IAM records the change in an amendment to Go ADR-0002; it is built in slice 13, after areas exist.
+- Rows that only have a point (outlets, and what hangs off them) are filtered by the **owning module** with Geography's **point-policy placement**, the same placement a customer's point gets (§13): a row is in a MARKET scope when its point is placed in the admin's area. *Superseded by slice 13 decision 3:* the area-shapes endpoint planned here (shapes + `ST_Covers` in the owning module) is not built; no module but Geography runs PostGIS, Express included.
+- A MARKET admin's country comes from the area. A draft or retired area fails closed (`SCOPE_MARKET_INACTIVE`).
+- IAM records the change in an amendment to Go ADR-0002 (§7 there); built in slice 13 (§18).
 
-**Until then:** areas, zones and restrictions are managed by GLOBAL and COUNTRY scopes only; a CITY scope sees none of them (fail closed). Out-of-scope ids are 404 (G-5). City reads are narrowed to the admin's own city, which closes G-1..G-4 on everything Go serves.
-
-A CITY admin reading **their own country** gets the identity fields and their own city, with no country-wide counts or launch checklist (decision 9).
+**Before slice 13** areas, zones and restrictions were managed by GLOBAL and COUNTRY scopes only and a CITY scope saw none of them; a CITY admin reading their own country got its identity fields and their own city (decision 9). §18 records what a MARKET scope reads instead. Out-of-scope ids are 404 (G-5).
 
 **Permissions** (Go catalog): `settings:geography:read/write` for country, city and area; `settings:zones:read/write` for zones; new `settings:zones:set_capabilities` (activation and flags) replaces `settings:zones:set_level`, which is removed with Express's zone routes; new `settings:restrictions:read/write` (decision 14). `settings:zones:receive_alert` stays for the later consumer.
 
@@ -321,7 +318,6 @@ func (m *Module) Markets(ctx) ([]Market, error)
 func (m *Module) MarketBySlug(ctx, slug string) (Market, error)
 func (m *Module) Countries(ctx, ids []string) ([]Country, error)
 func (m *Module) Cities(ctx, ids []string) ([]City, error)
-func (m *Module) AreaShapes(ctx, areaIDs []string) (json.RawMessage, error) // GeoJSON, for §7
 ```
 
 `at` is explicit so a scheduled order is judged at its delivery time. Capability and restriction answers are not cached: a restriction must take effect when saved. `OperatingCities`, `ResolveAtPoint` and the ray-casting port (`internal/geo`) are removed when their last caller moves (D3).
@@ -478,3 +474,20 @@ Authorized 2026-12-17 with decisions D0–D3 of the slice prompt. The old City/Z
 - **Express removed:** the 13 legacy routes (Y14–Y18, the zone and market-signal routes, M1), their controllers, services, the market-signal placement, the zone notification service and its email template; `@repo/geo` (its distance arithmetic moved to `lib/delivery/distance.ts`, unchanged); `City.slug` from the finance city list; `areaName` from the meals listing detail (D2; no Geography call replaces it).
 - **Tests.** `TestLegacyGeographyModelIsGone` (the exact `City` columns; `Zone`, `MarketSignal`, `Outlet.zoneId` and the four enums absent) replaces `TestGoNeverWritesLegacyColumns`.
 - **Deployment order.** Old code fails against the new schema (it selects dropped columns); new code works against the old one. So both new builds are deployed first and the migration is applied after, behind a fresh `pg_dump`.
+
+## 18. Admin MARKET scope, as built (slice 13)
+
+Decisions locked 2026-12-19 (the slice prompt's decisions 1–6). IAM's side is Go ADR-0002 §7.
+
+- **Migration** `20261219120000_admin_market_scope` (hand-written: Atlas refuses to drop an enum value). A guard refuses it, changing nothing, while any `AdminUserScope` row is CITY or has a `cityId`: each such admin is reassigned by a person first, never mapped from a City to an area (decision 1). Then `CITY` is renamed `MARKET` in place, `cityId` is dropped, and `marketplaceAreaId` is added with the shape CHECK and the composite foreign key `("marketplaceAreaId","countryId")` → `MarketplaceArea ("id","countryId")` (`ON DELETE RESTRICT`), over the new unique index `MarketplaceArea_id_countryId_key` (decision 2). Deployment: stop the backends that write admin scopes, apply, start the new builds (old code reads `cityId`).
+- **Assignment** (IAM, decision 2): only an authorized, non-retired area; a COUNTRY actor only an area of its country (else 404 `MARKET_NOT_FOUND`). Express may read the area's `countryId`, `authorizedAt` and `retiredAt` to revalidate a MARKET scope on each request (`docs/table-ownership.md`).
+- **Geography reads for a MARKET admin** (decision 5), all read-only:
+  - **Areas:** its own area (list, get, history). **Zones:** its area's zones. **Restrictions:** those targeting its area or one of its zones; an own-boundary restriction of its country is not shown. Every write path (create, update, boundary, policy, authorize, retire, delete; the zone and restriction writes) loads through the country-only check, so a MARKET admin's write is the unknown-id 404, its own area included, and no action is offered. `outlets-outside` is 404 (an outlet outside every area is in no market).
+  - **Location check:** a point is shown only when it is placed in its own area; anywhere else is the viewer's empty result (§13 rules). Its restrictions section lists only the restrictions on its area and zones; an own-boundary restriction still shapes the outcome.
+  - **Countries:** C1/C3 show its area's country's identity fields, no `_count`, no `checklist`, and the country's ACTIVE cities only. **Cities:** the ACTIVE cities of that country; create, update, activate and deactivate are 403 `SCOPE_FORBIDDEN`; the leaderboard is empty and the snapshot 403 (outlet counts are country-level figures). No country write (C4–C10 stay GLOBAL-only).
+  - A City never grants a MARKET admin anything: it is reference data.
+  - **Create actions** (amended 2026-12-20): the area, zone, restriction and city lists return `canCreate`, the create rule itself (the write key and a GLOBAL or COUNTRY scope), so the ERP offers "New area", "New zone", "New restriction" and "Add City" only when the write could succeed. A MARKET admin holding a write key gets `false`.
+  - **Session label** (amended 2026-12-20): a valid MARKET session carries `scope.market` `{id, name}` (the area's operations name), answered by this module through IAM's `MarketNames` contributor (ADR-0002 §7); a label only.
+- **Point-only records** (decision 3): an outlet, and what hangs off it (listings, meal moderation and escalations, whose market is derived from the outlet at read time, decision 6), is in a MARKET scope when Geography's point policy places the outlet's point in the admin's area. Express asks through `lib/geography/client.ts` and filters before it pages.
+- **Records with no point** (decision 4): merchant accounts, applications, compliance cases, appeals, payout accounts, country catalogs and configuration are not reachable by a MARKET admin in this slice; a country id never widens a MARKET scope. Merchant visibility through its outlets is a recorded future feature (`DailyBread/docs/architecture/deferred.md`).
+- **Tests.** `scope_test.go` (MARKET matrix, `NoScope` tier `NONE`, never country-wide), `directory_test.go` (authorized, draft and retired areas), `identity/policy_test.go` (containment, nil ids fail closed), `session_test.go` (MARKET bytes), and the geography handler tests for areas, zones, restrictions, outside, cities, countries and the check.

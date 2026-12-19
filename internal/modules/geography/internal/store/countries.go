@@ -28,11 +28,16 @@ func NewCountries(db DB) *Countries {
 	return c
 }
 
-// Scope is iam.ScopeArgs, restated so the store does not import IAM.
+// Scope is an admin scope as query arguments, restated so the store does not
+// import IAM. CountryIDs is a COUNTRY scope's country. A MARKET scope sets
+// AreaIDs (its area: the area, its zones and their restrictions, read-only)
+// and MarketCountryIDs (its area's country: that country's identity fields
+// and ACTIVE cities only, slice 13 decision 5); never CountryIDs.
 type Scope struct {
-	Global     bool
-	CountryIDs []string
-	CityIDs    []string
+	Global           bool
+	CountryIDs       []string
+	MarketCountryIDs []string
+	AreaIDs          []string
 }
 
 // PageQuery is C1's filters and window. Take may be negative (Prisma then
@@ -59,18 +64,19 @@ func text(p *string) pgtype.Text {
 
 // Page is C1's rows, in name order, and the total of the filter.
 func (c *Countries) Page(ctx context.Context, q PageQuery) ([]CountryRow, int, error) {
+	q.Scope = scopeArgs(q.Scope)
 	var rows []CountryRow
 	var err error
 	if q.Take >= 0 {
 		rows, err = c.q.CountryPage(ctx, sqlc.CountryPageParams{
 			Status: text(q.Status), Search: text(q.Search), ScopeGlobal: q.Scope.Global,
-			ScopeCountryIds: q.Scope.CountryIDs, ScopeCityIds: q.Scope.CityIDs, Skip: q.Skip, Take: q.Take,
+			ScopeCountryIds: q.Scope.CountryIDs, ScopeMarketCountryIds: q.Scope.MarketCountryIDs, Skip: q.Skip, Take: q.Take,
 		})
 	} else {
 		var back []sqlc.CountryPageFromEndRow
 		back, err = c.q.CountryPageFromEnd(ctx, sqlc.CountryPageFromEndParams{
 			Status: text(q.Status), Search: text(q.Search), ScopeGlobal: q.Scope.Global,
-			ScopeCountryIds: q.Scope.CountryIDs, ScopeCityIds: q.Scope.CityIDs, Skip: q.Skip, Take: -q.Take,
+			ScopeCountryIds: q.Scope.CountryIDs, ScopeMarketCountryIds: q.Scope.MarketCountryIDs, Skip: q.Skip, Take: -q.Take,
 		})
 		for i := len(back) - 1; i >= 0; i-- {
 			rows = append(rows, CountryRow(back[i]))
@@ -81,7 +87,7 @@ func (c *Countries) Page(ctx context.Context, q PageQuery) ([]CountryRow, int, e
 	}
 	total, err := c.q.CountryCount(ctx, sqlc.CountryCountParams{
 		Status: text(q.Status), Search: text(q.Search), ScopeGlobal: q.Scope.Global,
-		ScopeCountryIds: q.Scope.CountryIDs, ScopeCityIds: q.Scope.CityIDs,
+		ScopeCountryIds: q.Scope.CountryIDs, ScopeMarketCountryIds: q.Scope.MarketCountryIDs,
 	})
 	return rows, int(total), err
 }
@@ -126,8 +132,9 @@ func (c *Countries) AuthorizedAreaCounts(ctx context.Context, countryIDs []strin
 // ByRef is one country by id (byID) or slug, inside the scope;
 // database.ErrNotFound for unknown and out of scope alike.
 func (c *Countries) ByRef(ctx context.Context, ref string, byID bool, s Scope) (CountryDetailRow, error) {
+	s = scopeArgs(s)
 	row, err := c.q.CountryByRef(ctx, sqlc.CountryByRefParams{
-		ByID: byID, Ref: ref, ScopeGlobal: s.Global, ScopeCountryIds: s.CountryIDs, ScopeCityIds: s.CityIDs,
+		ByID: byID, Ref: ref, ScopeGlobal: s.Global, ScopeCountryIds: s.CountryIDs, ScopeMarketCountryIds: s.MarketCountryIDs,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return row, database.ErrNotFound
@@ -135,13 +142,10 @@ func (c *Countries) ByRef(ctx context.Context, ref string, byID bool, s Scope) (
 	return row, err
 }
 
-// Cities is a country's cities in name order; onlyCityIDs narrows them when
-// not empty.
-func (c *Countries) Cities(ctx context.Context, countryID string, onlyCityIDs []string) ([]CityRow, error) {
-	if onlyCityIDs == nil {
-		onlyCityIDs = []string{}
-	}
-	return c.q.CountryCities(ctx, sqlc.CountryCitiesParams{CountryID: countryID, OnlyCityIds: onlyCityIDs})
+// Cities is a country's cities in name order; only the ACTIVE ones when
+// onlyActive (a MARKET viewer).
+func (c *Countries) Cities(ctx context.Context, countryID string, onlyActive bool) ([]CityRow, error) {
+	return c.q.CountryCities(ctx, sqlc.CountryCitiesParams{CountryID: countryID, OnlyActive: onlyActive})
 }
 
 // Onboarding is P7's rows: the ACTIVE countries among countryIDs, by name.

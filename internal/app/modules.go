@@ -71,6 +71,7 @@ func newModules(d Deps) modules {
 		Sessions: iam.SessionContributors{
 			MerchantNav: m.merchant,
 			MealNav:     m.meals,
+			Markets:     m.geography,
 			Merchant:    m.merchant,
 			Customer:    m.customer,
 		},

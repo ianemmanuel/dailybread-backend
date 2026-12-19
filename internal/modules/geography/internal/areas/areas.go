@@ -13,9 +13,10 @@
 //	DELETE /api/admin/v1/geography/marketplace-areas/{id}            Delete (a draft; ?expectedUpdatedAt=)
 //	GET    /api/admin/v1/geography/marketplace-areas/{id}/history    History
 //
-// Scope (ADR-0003 §7, until slice 13): GLOBAL sees every area, COUNTRY its
-// country's, CITY none (fail closed). Out of scope is 404, the same bytes as
-// an unknown id.
+// Scope (ADR-0003 §7, §18): GLOBAL sees every area, COUNTRY its country's,
+// MARKET its own area only and read-only (list, get, history; every write
+// path loads through covers(), which never covers a MARKET viewer). Out of
+// scope is 404, the same bytes as an unknown id.
 //
 // Every write is one transaction: the change, its GeographyRevision, its
 // AuditLog row and (for the actions §9 lists) its outbox event. Every write
@@ -31,6 +32,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata" // IANA zones on every host (Windows has none)
@@ -129,9 +131,14 @@ func (h *Handlers) now() time.Time {
 // ---- scope ------------------------------------------------------------------
 
 type viewer struct {
-	id       string
-	scope    store.Scope
-	none     bool // a CITY scope (or anything but GLOBAL/COUNTRY) sees no area
+	id    string
+	scope store.Scope
+	none  bool // an invalid scope sees no area
+	// market is a MARKET scope (slice 13 decision 5): it READS its own area,
+	// that area's zones and their restrictions (scope.AreaIDs), through the
+	// read loaders only. covers() — the write paths' check — never covers
+	// it, and its write flags are false, so it writes nothing.
+	market   bool
 	canWrite bool
 	// Zones (slice 6): settings:zones:write, and settings:zones:set_capabilities
 	// (activation and the capability flags, ADR-0003 §7).
@@ -155,10 +162,41 @@ func viewerOf(r *http.Request) viewer {
 		v.scope = store.Scope{Global: true}
 	case iam.TierCountry:
 		v.scope = store.Scope{CountryIDs: au.Scope.CountryIDs()}
+	case iam.TierMarket:
+		v = viewer{id: a.ID, market: true, scope: store.Scope{AreaIDs: au.Scope.MarketplaceAreaIDs()}}
 	default:
 		v.none = true
 	}
 	return v
+}
+
+// reads reports whether the viewer may READ a record of countryID in
+// marketplace area areaID: covers() for GLOBAL and COUNTRY, the own area for
+// MARKET. Never used on a write path.
+func (v viewer) reads(countryID, areaID string) bool {
+	if v.covers(countryID) {
+		return true
+	}
+	return v.market && areaID != "" && slices.Contains(v.scope.AreaIDs, areaID)
+}
+
+// loadRead is load for the read routes (get, history): a MARKET viewer also
+// reads its own area. 404 otherwise.
+func (h *Handlers) loadRead(ctx context.Context, v viewer, id string) (store.Area, error) {
+	if v.none || id == "" {
+		return store.Area{}, errAreaNotFound
+	}
+	a, err := h.Store.Get(ctx, id)
+	if errors.Is(err, database.ErrNotFound) {
+		return store.Area{}, errAreaNotFound
+	}
+	if err != nil {
+		return store.Area{}, err
+	}
+	if !v.reads(a.CountryID, a.ID) {
+		return store.Area{}, errAreaNotFound
+	}
+	return a, nil
 }
 
 func (v viewer) covers(countryID string) bool {
@@ -176,7 +214,8 @@ func (v viewer) covers(countryID string) bool {
 	return false
 }
 
-// load is the area by id when the viewer's scope covers it; 404 otherwise.
+// load is the area by id when the viewer's scope covers its country; 404
+// otherwise. The write paths use it, so a MARKET viewer never passes.
 func (h *Handlers) load(ctx context.Context, v viewer, id string) (store.Area, error) {
 	if v.none || id == "" {
 		return store.Area{}, errAreaNotFound
@@ -325,13 +364,17 @@ func (h *Handlers) List(w http.ResponseWriter, r *http.Request) error {
 	return httpx.OK(w, struct {
 		Items []Area `json:"items"`
 		Total int    `json:"total"`
-	}{items, len(items)})
+		// CanCreate: whether this viewer may create one at all (the write key and a
+		// GLOBAL or COUNTRY scope; a MARKET admin writes no geography, slice 13),
+		// so a client offers the action only when the write could succeed.
+		CanCreate bool `json:"canCreate"`
+	}{items, len(items), v.canWrite && !v.none && !v.market})
 }
 
 // Get serves GET …/marketplace-areas/{id}.
 func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 	v := viewerOf(r)
-	a, err := h.load(r.Context(), v, r.PathValue("id"))
+	a, err := h.loadRead(r.Context(), v, r.PathValue("id"))
 	if err != nil {
 		return err
 	}
@@ -357,7 +400,7 @@ type revisionActor struct {
 // History serves GET …/marketplace-areas/{id}/history, newest first.
 func (h *Handlers) History(w http.ResponseWriter, r *http.Request) error {
 	v := viewerOf(r)
-	a, err := h.load(r.Context(), v, r.PathValue("id"))
+	a, err := h.loadRead(r.Context(), v, r.PathValue("id"))
 	if err != nil {
 		return err
 	}

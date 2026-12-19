@@ -570,6 +570,8 @@ func TestZoneScopeMatrix(t *testing.T) {
 	aB := f.authorize(f.mustCreate(f.countryB, "Zone scope B", "geo-z-scope-b", square(-25, -40, 1)))
 	zA := f.mustZone(aA.ID, "In A", square(-29.9, -39.9, 0.2))
 	zB := f.mustZone(aB.ID, "In B", square(-24.9, -39.9, 0.2))
+	aA2 := f.authorize(f.mustCreate(f.countryA, "Zone scope A two", "geo-z-scope-a2", square(-35, -40, 1)))
+	zA2 := f.mustZone(aA2.ID, "In A two", square(-34.9, -39.9, 0.2))
 
 	list := func(s iam.Scope) []string {
 		r := f.zcall(s, f.z.ListZones, "GET", "", "", "")
@@ -577,24 +579,37 @@ func TestZoneScopeMatrix(t *testing.T) {
 		_ = json.Unmarshal(r.Data, &body)
 		var ids []string
 		for _, z := range body.Items {
-			if z.ID == zA.ID || z.ID == zB.ID {
+			if z.ID == zA.ID || z.ID == zB.ID || z.ID == zA2.ID {
 				ids = append(ids, z.ID)
 			}
 		}
 		return ids
 	}
-	if got := list(iam.GlobalScope); len(got) != 2 {
-		t.Errorf("GLOBAL list sees %d of 2", len(got))
+	if got := list(iam.GlobalScope); len(got) != 3 {
+		t.Errorf("GLOBAL list sees %d of 3", len(got))
 	}
-	if got := list(iam.CountryScope(f.countryA)); len(got) != 1 || got[0] != zA.ID {
+	if got := list(iam.CountryScope(f.countryA)); len(got) != 2 {
 		t.Errorf("COUNTRY list: %v", got)
 	}
-	if got := list(iam.CityScope(f.cityA, f.countryA)); len(got) != 0 {
-		t.Errorf("CITY list (fail closed until slice 13): %v", got)
+	// MARKET (slice 13 decision 5): the zones of its own area only.
+	country, market := iam.CountryScope(f.countryA), iam.MarketScope(aA.ID, f.countryA)
+	if got := list(market); len(got) != 1 || got[0] != zA.ID {
+		t.Errorf("MARKET list: %v", got)
 	}
-	country, city := iam.CountryScope(f.countryA), iam.CityScope(f.cityA, f.countryA)
 	if r := f.zcall(country, f.z.GetZone, "GET", zA.ID, "", ""); r.Status != http.StatusOK {
 		t.Errorf("COUNTRY get own: %d", r.Status)
+	}
+	for name, hf := range map[string]httpx.HandlerFunc{"get": f.z.GetZone, "history": f.z.ZoneHistory} {
+		if r := f.zcall(market, hf, "GET", zA.ID, "", ""); r.Status != http.StatusOK {
+			t.Errorf("MARKET %s of its own zone: %d", name, r.Status)
+		}
+	}
+	if r := f.zcall(market, f.z.GetZone, "GET", zA.ID, "", ""); r.Status == http.StatusOK {
+		var z Zone
+		_ = json.Unmarshal(r.Data, &z)
+		if z.Actions == nil || *z.Actions != (ZoneActions{}) {
+			t.Errorf("MARKET must be offered no zone action: %+v", z.Actions)
+		}
 	}
 	bodyFor := func(z Zone) string {
 		return fmt.Sprintf(`{"expectedUpdatedAt":%q,"reason":"x","name":"x","orderingEnabled":true,"boundaries":null}`, zver(z))
@@ -606,7 +621,8 @@ func TestZoneScopeMatrix(t *testing.T) {
 		body  string
 	}{
 		{"COUNTRY, another country's zone", country, zB.ID, bodyFor(zB)},
-		{"CITY, its own country's zone", city, zA.ID, bodyFor(zA)},
+		{"MARKET, another area's zone in its country", market, zA2.ID, bodyFor(zA2)},
+		{"MARKET, another country's zone", market, zB.ID, bodyFor(zB)},
 		{"unknown id", iam.GlobalScope, "00000000-0000-0000-0000-000000000000", bodyFor(zA)},
 	} {
 		for name, call := range map[string]func() result{
@@ -632,11 +648,28 @@ func TestZoneScopeMatrix(t *testing.T) {
 	unknown := f.createZone(iam.GlobalScope, "00000000-0000-0000-0000-000000000000", "X", nil)
 	for name, r := range map[string]result{
 		"COUNTRY creates in another country's area": f.createZone(country, aB.ID, "X", nil),
-		"CITY creates in its own country's area":    f.createZone(city, aA.ID, "X", nil),
+		"MARKET creates in its own area":            f.createZone(market, aA.ID, "X", nil),
 	} {
 		expectCode(t, name, r, http.StatusNotFound, "NOT_FOUND")
 		if r.Message != unknown.Message {
 			t.Errorf("%s: %q differs from the unknown-area refusal %q", name, r.Message, unknown.Message)
+		}
+	}
+	// MARKET writes nothing on its own zone: the unknown-id 404 on every path.
+	own := bodyFor(zA)
+	for name, call := range map[string]func() result{
+		"update":       func() result { return f.zcall(market, f.z.UpdateZone, "PATCH", zA.ID, "", own) },
+		"boundary":     func() result { return f.zcall(market, f.z.ZoneBoundary, "PUT", zA.ID, "", own) },
+		"capabilities": func() result { return f.zcall(market, f.z.ZoneCapabilities, "PATCH", zA.ID, "", own) },
+		"activate":     func() result { return f.zcall(market, f.z.ActivateZone, "POST", zA.ID, "", own) },
+		"deactivate":   func() result { return f.zcall(market, f.z.DeactivateZone, "POST", zA.ID, "", own) },
+		"retire":       func() result { return f.zcall(market, f.z.RetireZone, "POST", zA.ID, "", own) },
+		"delete": func() result {
+			return f.zcall(market, f.z.DeleteZone, "DELETE", zA.ID, "expectedUpdatedAt="+zver(zA), "")
+		},
+	} {
+		if r := call(); r.Status != http.StatusNotFound {
+			t.Errorf("MARKET %s of its own zone: %d %s (want 404)", name, r.Status, r.Code)
 		}
 	}
 	if r := f.createZone(country, aA.ID, "Mine", nil); r.Status != http.StatusCreated {

@@ -33,7 +33,15 @@ type tcase struct {
 	// when Express refuses first, Go then answers 200, and Express, asked
 	// again, returns Go's bytes from the row Go created.
 	provisions bool
+	// goOnly: the exact bytes Go adds that Express never sends (slice 13: a
+	// MARKET session's scope.market, because Express may not read an area's
+	// name). The case requires them in Go's body exactly once and never in
+	// Express's, removes them, and compares the rest byte for byte.
+	goOnly string
 }
+
+// areaAName is the fixture area of the MARKET admin case, as Go's session names it.
+const areaAName = "Diffton Ops"
 
 type runner struct {
 	ctx     context.Context
@@ -48,14 +56,14 @@ type runner struct {
 	http    *http.Client
 
 	// shared fixture ids
-	country, cityA, cityB, cityC, kenya string
-	areaA, areaB, areaC                 string // the customer's markets (MarketplaceAreas)
-	merchantType, docType               string
-	payMethod                           string
-	countryAdmin                        string
-	flagMerchant, suspendedMerchant     string
-	ix                                  *identityFixtures
-	cx                                  *countryFixtures
+	country, cityA, kenya           string
+	areaA, areaB, areaC             string // the customer's markets (MarketplaceAreas); also the MARKET admin scopes
+	merchantType, docType           string
+	payMethod                       string
+	countryAdmin                    string
+	flagMerchant, suspendedMerchant string
+	ix                              *identityFixtures
+	cx                              *countryFixtures
 }
 
 var paths = map[harness.Realm]string{
@@ -118,15 +126,6 @@ func (r *runner) geography() error {
 		r.country, "Diffton", "ACTIVE"); err != nil {
 		return err
 	}
-	if r.cityB, err = r.ins("City", []string{"countryId", "name", "status"},
-		r.country, "Ashby", "ACTIVE"); err != nil {
-		return err
-	}
-	// INACTIVE: never operating; an admin scoped to it has an invalid scope.
-	if r.cityC, err = r.ins("City", []string{"countryId", "name", "status"},
-		r.country, "Closedham", "INACTIVE"); err != nil {
-		return err
-	}
 	var taken int
 	if err := r.fx.db.QueryRow(r.ctx, `SELECT count(*) FROM "MarketplaceArea"
 		WHERE "retiredAt" IS NULL AND (
@@ -139,7 +138,7 @@ func (r *runner) geography() error {
 		return fmt.Errorf("a marketplace area of the dev database already covers the fixture ground; move the fixtures")
 	}
 	area, err := r.ins("MarketplaceArea", []string{"countryId", "name", "publicName", "slug", "timezone", "boundaries", "authorizedAt"},
-		r.country, "Diffton Ops", "Diffton", "diffton-area-"+m, "Africa/Nairobi", areaA, at("2026-11-01T00:00:00Z"))
+		r.country, areaAName, "Diffton", "diffton-area-"+m, "Africa/Nairobi", areaA, at("2026-11-01T00:00:00Z"))
 	if err != nil {
 		return err
 	}
@@ -149,6 +148,7 @@ func (r *runner) geography() error {
 		return err
 	}
 	// A draft: not listed, so a customer's row for it is never offered.
+	// A draft area is also the invalid MARKET scope of the admin cases.
 	if r.areaC, err = r.ins("MarketplaceArea", []string{"countryId", "name", "publicName", "slug", "timezone"},
 		r.country, "Closedham Ops", "Closedham", "closedham-area-"+m, "Africa/Nairobi"); err != nil {
 		return err
@@ -193,7 +193,7 @@ func (r *runner) geography() error {
 
 type adminSpec struct {
 	name, role        string // role "" = no role
-	scope, scopeCity  string // GLOBAL | COUNTRY | CITY | "" (none)
+	scope, scopeArea  string // GLOBAL | COUNTRY | MARKET | "" (none)
 	scopeCountry      string
 	middle            any
 	link, suspendLate bool
@@ -217,8 +217,8 @@ func (r *runner) admins() error {
 		{name: "admin-global", role: "super_admin", scope: "GLOBAL", middle: "Q", link: true},
 		{name: "admin-country", role: "merchant_ops", scope: "COUNTRY", scopeCountry: r.country, link: true},
 		{name: "admin-country-quiet", role: "merchant_ops", scope: "COUNTRY", scopeCountry: r.kenya, link: true},
-		{name: "admin-city", role: "merchant_ops", scope: "CITY", scopeCountry: r.country, scopeCity: r.cityA, link: true},
-		{name: "admin-city-inactive", role: "merchant_ops", scope: "CITY", scopeCountry: r.country, scopeCity: r.cityC, link: true},
+		{name: "admin-market", role: "merchant_ops", scope: "MARKET", scopeCountry: r.country, scopeArea: r.areaA, link: true},
+		{name: "admin-market-draft", role: "merchant_ops", scope: "MARKET", scopeCountry: r.country, scopeArea: r.areaC, link: true},
 		{name: "admin-no-role", scope: "COUNTRY", scopeCountry: r.country, link: true},
 		{name: "admin-no-scope", role: "merchant_ops", link: true},
 		{name: "admin-suspended", role: "merchant_ops", scope: "COUNTRY", scopeCountry: r.country, link: true, suspendLate: true},
@@ -261,14 +261,14 @@ func (r *runner) admins() error {
 			}
 		}
 		if s.scope != "" {
-			var country, city any
+			var country, area any
 			if s.scopeCountry != "" {
 				country = s.scopeCountry
 			}
-			if s.scopeCity != "" {
-				city = s.scopeCity
+			if s.scopeArea != "" {
+				area = s.scopeArea
 			}
-			if _, err := r.ins("AdminUserScope", []string{"adminUserId", "scopeType", "countryId", "cityId"}, id, s.scope, country, city); err != nil {
+			if _, err := r.ins("AdminUserScope", []string{"adminUserId", "scopeType", "countryId", "marketplaceAreaId"}, id, s.scope, country, area); err != nil {
 				return err
 			}
 		}
@@ -287,6 +287,9 @@ func (r *runner) admins() error {
 		}
 		if s.name == "admin-country" {
 			r.countryAdmin = id
+		}
+		if s.name == "admin-market" {
+			c.goOnly = `,"market":{"id":"` + r.areaA + `","name":"` + areaAName + `"}`
 		}
 	}
 	return nil
@@ -580,6 +583,12 @@ func (r *runner) compare(c *tcase) outcome {
 	o.what = describe(string(c.realm), eb)
 	if c.provisions {
 		return r.compareProvisioned(c, o, get, eb, gb)
+	}
+	if c.goOnly != "" {
+		if n := strings.Count(string(gb), c.goOnly); n != 1 || strings.Contains(string(eb), c.goOnly) {
+			o.diffs = append(o.diffs, fmt.Sprintf("go-only field: %d in go (want 1), in express %v (want false)", n, strings.Contains(string(eb), c.goOnly)))
+		}
+		gb = []byte(strings.Replace(string(gb), c.goOnly, "", 1))
 	}
 	if o.expStatus != o.goStatus {
 		o.diffs = append(o.diffs, fmt.Sprintf("status %d vs %d", o.expStatus, o.goStatus))

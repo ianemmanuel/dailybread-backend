@@ -5,12 +5,16 @@ package policy
 // answer for the viewer.
 //
 // Order: the route's settings:geography:read gate (403, before the point is
-// read); a CITY scope (or anything but GLOBAL/COUNTRY) is 404 for every
-// request, before validation; then validation (400); then evaluation.
+// read); anything but a valid GLOBAL, COUNTRY or MARKET scope is 404 for
+// every request, before validation; then validation (400); then evaluation.
 //
 // Scope: GLOBAL sees every placement. A COUNTRY admin sees a point only when
 // its placement area (the lowest id on a shared edge, exactly as the
-// internal answers) is in their country. Otherwise the answer is the EMPTY
+// internal answers) is in their country; a MARKET admin only when that area
+// is its own (slice 13 decision 5), and its restrictions section then lists
+// only the restrictions on that area and its zones, as the restrictions list
+// does (an own-boundary restriction still shapes the outcome, never shown).
+// Otherwise the answer is the EMPTY
 // result: the same bytes as for ground with no area at all, for the same
 // admin and `at`. Nothing in it depends on what lies there, so it reveals no
 // other country's area, zone, country, configuration or restriction. The
@@ -43,11 +47,13 @@ var errCheckNotFound = httpx.NewError(http.StatusNotFound, "NOT_FOUND", "Not fou
 type checkViewer struct {
 	global        bool
 	countries     []string
+	areas         []string // a MARKET scope's area (slice 13 decision 5)
 	zones, restrs bool
 }
 
-// viewerOf is the admin's view; ok is false for a CITY scope or anything
-// that is not a valid GLOBAL or COUNTRY scope (fail closed).
+// viewerOf is the admin's view; ok is false for anything that is not a valid
+// GLOBAL, COUNTRY or MARKET scope (fail closed). A MARKET admin sees a point
+// only when it is placed in its own area; anywhere else is the empty result.
 func viewerOf(r *http.Request) (checkViewer, bool) {
 	a, _ := iam.ActorFrom(r.Context())
 	au, ok := iam.AdminAuthorityOf(a)
@@ -64,6 +70,11 @@ func viewerOf(r *http.Request) (checkViewer, bool) {
 		if len(v.countries) == 0 {
 			return checkViewer{}, false
 		}
+	case iam.TierMarket:
+		v.areas = au.Scope.MarketplaceAreaIDs()
+		if len(v.areas) == 0 {
+			return checkViewer{}, false
+		}
 	default:
 		return checkViewer{}, false
 	}
@@ -74,7 +85,7 @@ func (v checkViewer) sees(f store.Facts) bool {
 	if f.Area == nil {
 		return false
 	}
-	return v.global || slices.Contains(v.countries, f.Area.CountryID)
+	return v.global || slices.Contains(v.countries, f.Area.CountryID) || slices.Contains(v.areas, f.Area.ID)
 }
 
 // CheckResult is the admin check's data. Field order is fixed, so two empty
@@ -200,6 +211,9 @@ func project(v checkViewer, f store.Facts, at time.Time) CheckResult {
 		rs := []CheckRestriction{}
 		if visible {
 			for _, x := range f.Restrictions {
+				if v.areas != nil && x.TargetKind == "BOUNDARY" {
+					continue
+				}
 				c := CheckRestriction{ID: x.ID, TargetKind: x.TargetKind, TargetID: orNull(x.TargetID),
 					Category: x.Category, Reason: x.Reason, StartsAt: httpx.Time(x.StartsAt)}
 				c.Effects.BlocksRegistration, c.Effects.BlocksOrdering = x.BlocksRegistration, x.BlocksOrdering

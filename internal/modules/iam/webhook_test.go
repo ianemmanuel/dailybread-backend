@@ -179,7 +179,7 @@ func newHookWorld(t *testing.T) *hookWorld {
 	w.m = iam.New(realms, iam.Deps{
 		Directory: iam.NewPostgresDirectory(tx), DB: tx, ClerkAPIURL: w.clerk.server.URL, Tenants: fakeTenants{},
 		HTTPClient: &http.Client{Timeout: time.Second},
-		Sessions:   iam.SessionContributors{MerchantNav: nav, MealNav: nav, Merchant: fakeLifecycle{}, Customer: fakeCustomer{}},
+		Sessions:   iam.SessionContributors{MerchantNav: nav, MealNav: nav, Markets: nav, Merchant: fakeLifecycle{}, Customer: fakeCustomer{}},
 	})
 	authns := w.m.Authenticators()
 	rt := httpx.NewRouter()

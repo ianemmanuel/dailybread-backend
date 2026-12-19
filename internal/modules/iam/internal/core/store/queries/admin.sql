@@ -32,12 +32,19 @@ WHERE "adminUserId" = $1;
 SELECT "id", "key", "isActive" FROM "AdminPermission" WHERE "id" = ANY(@ids::text[]);
 
 -- name: AdminScopeRows :many
-SELECT "id", "adminUserId", "scopeType", "countryId", "cityId"
+SELECT "id", "adminUserId", "scopeType", "countryId", "marketplaceAreaId"
 FROM "AdminUserScope"
 WHERE "adminUserId" = $1;
 
--- name: CitiesByID :many
-SELECT "id", "countryId", "status" FROM "City" WHERE "id" = ANY(@ids::text[]);
+-- The three facts of a MARKET scope's area that authorization needs (Go
+-- ADR-0002 §2.4, slice 13): its country and whether it is authorized and not
+-- retired. Read on every request, as Express reads the same three; nothing
+-- else of Geography's table is read here.
+-- name: ScopeAreasByID :many
+SELECT "id", "countryId",
+       ("authorizedAt" IS NOT NULL)::boolean AS "authorized",
+       ("retiredAt" IS NOT NULL)::boolean AS "retired"
+FROM "MarketplaceArea" WHERE "id" = ANY(@ids::text[]);
 
 -- name: ActivePermissionKeys :many
 SELECT "key" FROM "AdminPermission" WHERE "isActive" ORDER BY "key";

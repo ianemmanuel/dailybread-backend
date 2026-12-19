@@ -21,12 +21,12 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
 
-// ResolvedScope is one well-formed scope; a CITY scope's country is the
-// city's own. JSON in Express's key order (summaryOf's "scope").
+// ResolvedScope is one well-formed scope; a MARKET scope's country is the
+// area's own (slice 13). JSON in summaryOf's "scope" key order.
 type ResolvedScope struct {
-	Tier      admin.Tier `json:"tier"`
-	CountryID *string    `json:"countryId"`
-	CityID    *string    `json:"cityId"`
+	Tier              admin.Tier `json:"tier"`
+	CountryID         *string    `json:"countryId"`
+	MarketplaceAreaID *string    `json:"marketplaceAreaId"`
 }
 
 // keySet is a set of permission keys.
@@ -85,25 +85,37 @@ func scopeFrom(s admin.Scope, valid bool) *ResolvedScope {
 	if s.IsGlobal() {
 		return &ResolvedScope{Tier: admin.TierGlobal}
 	}
-	countries, cities := s.CountryIDs(), s.CityIDs()
+	countries, areas := s.CountryIDs(), s.MarketplaceAreaIDs()
 	if s.Tier() == admin.TierCountry && len(countries) > 0 {
 		return &ResolvedScope{Tier: admin.TierCountry, CountryID: ptr(countries[0])}
 	}
-	if s.Tier() == admin.TierCity && len(countries) > 0 && len(cities) > 0 {
-		return &ResolvedScope{Tier: admin.TierCity, CountryID: ptr(countries[0]), CityID: ptr(cities[0])}
+	if country := s.MarketCountryID(); s.Tier() == admin.TierMarket && country != "" && len(areas) > 0 {
+		return &ResolvedScope{Tier: admin.TierMarket, CountryID: ptr(country), MarketplaceAreaID: ptr(areas[0])}
 	}
 	return nil
 }
 
-// scopeContains: does outer cover inner (inclusive)?
+// scopeContains: does outer cover inner (inclusive)? Every tier is named; an
+// unknown tier, or a missing id, contains nothing (two nil ids never match).
 func scopeContains(outer, inner ResolvedScope) bool {
 	switch outer.Tier {
 	case admin.TierGlobal:
 		return true
 	case admin.TierCountry:
-		return inner.Tier != admin.TierGlobal && sameID(inner.CountryID, outer.CountryID)
+		return (inner.Tier == admin.TierCountry || inner.Tier == admin.TierMarket) &&
+			presentAndEqual(inner.CountryID, outer.CountryID)
+	case admin.TierMarket:
+		return inner.Tier == admin.TierMarket && presentAndEqual(inner.MarketplaceAreaID, outer.MarketplaceAreaID)
 	}
-	return inner.Tier == admin.TierCity && sameID(inner.CityID, outer.CityID)
+	return false
+}
+
+// presentAndEqual: both ids set and equal.
+func presentAndEqual(a, b *string) bool { return a != nil && b != nil && *a != "" && *a == *b }
+
+// mayProvision: the tiers that provision and delegate (GLOBAL, COUNTRY).
+func mayProvision(s *ResolvedScope) bool {
+	return s != nil && (s.Tier == admin.TierGlobal || s.Tier == admin.TierCountry)
 }
 
 // poolCovers: the actor's pool holds every key of the target's non-empty pool.
@@ -149,7 +161,7 @@ func roleScopeDescription(role string) string {
 	case roleSuperAdmin:
 		return "Super admin is always globally scoped."
 	case "identity_admin":
-		return "Identity administrators provision staff and are never city-scoped."
+		return "Identity administrators provision staff and are never market-scoped."
 	}
 	return "Any scope the provisioning administrator's own scope covers."
 }
@@ -181,17 +193,17 @@ func assertAssignableRoleAndScope(role string, scope ResolvedScope) error {
 
 // sameScope: the same tier and ids.
 func sameScope(a, b ResolvedScope) bool {
-	return a.Tier == b.Tier && sameID(a.CountryID, b.CountryID) && sameID(a.CityID, b.CityID)
+	return a.Tier == b.Tier && sameID(a.CountryID, b.CountryID) && sameID(a.MarketplaceAreaID, b.MarketplaceAreaID)
 }
 
 // assertCanProvision: a provisioner holds key and is GLOBAL or COUNTRY
-// scoped; a CITY (or scope-less) admin never provisions. Returns the
+// scoped; a MARKET (or scope-less) admin never provisions. Returns the
 // actor's scope.
 func assertCanProvision(a Actor, key admin.PermissionKey) (ResolvedScope, error) {
 	if err := assertActorHolds(a, key); err != nil {
 		return ResolvedScope{}, err
 	}
-	if a.Scope == nil || a.Scope.Tier == admin.TierCity {
+	if !mayProvision(a.Scope) {
 		return ResolvedScope{}, forbid("Only globally- or country-scoped administrators can provision administrators", "PROVISIONER_SCOPE_REQUIRED")
 	}
 	return *a.Scope, nil
@@ -216,8 +228,8 @@ func assertCanManageTarget(a Actor, t Target) error {
 	if a.ID == t.ID {
 		return forbid("You cannot manage your own administrator account", "SELF_ACTION_FORBIDDEN")
 	}
-	if a.Scope == nil || a.Scope.Tier == admin.TierCity {
-		return forbid("City-scoped administrators cannot manage other administrators", "PROVISIONER_SCOPE_REQUIRED")
+	if !mayProvision(a.Scope) {
+		return forbid("Market-scoped administrators cannot manage other administrators", "PROVISIONER_SCOPE_REQUIRED")
 	}
 	if !targetInScope(a.Scope, t.Scope) {
 		return errUserNotFound
@@ -237,8 +249,8 @@ func assertCanAssignTo(a Actor, t Target, targetPool keySet, mode Mode) error {
 	if a.ID == t.ID {
 		return forbid("You cannot change your own permissions", "SELF_ACTION_FORBIDDEN")
 	}
-	if a.Scope == nil || a.Scope.Tier == admin.TierCity {
-		return forbid("City-scoped administrators cannot assign permissions", "GRANTOR_SCOPE_REQUIRED")
+	if !mayProvision(a.Scope) {
+		return forbid("Market-scoped administrators cannot assign permissions", "GRANTOR_SCOPE_REQUIRED")
 	}
 	// Out of scope is 404, decided before any refusal that describes the
 	// target (its role, its pool), as in assertCanManageTarget (§8 #18).
@@ -343,13 +355,15 @@ type candidate struct {
 	Scope *ResolvedScope
 }
 
-// isDepartmentPlacement: a GLOBAL target's GLOBAL leads; a COUNTRY or CITY
-// target's COUNTRY leads in that country. CITY delegates never qualify.
+// isDepartmentPlacement: a GLOBAL target's GLOBAL leads; a COUNTRY or MARKET
+// target's COUNTRY leads in that (the area's) country. MARKET delegates never
+// qualify.
 func isDepartmentPlacement(delegate, target ResolvedScope) bool {
 	if target.Tier == admin.TierGlobal {
 		return delegate.Tier == admin.TierGlobal
 	}
-	return delegate.Tier == admin.TierCountry && sameID(delegate.CountryID, target.CountryID)
+	return (target.Tier == admin.TierCountry || target.Tier == admin.TierMarket) &&
+		delegate.Tier == admin.TierCountry && presentAndEqual(delegate.CountryID, target.CountryID)
 }
 
 func isDepartmentDelegate(c candidate, t Target) bool {

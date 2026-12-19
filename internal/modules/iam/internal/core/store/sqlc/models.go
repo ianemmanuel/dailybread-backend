@@ -16,7 +16,7 @@ type AdminScopeType string
 const (
 	AdminScopeTypeGLOBAL  AdminScopeType = "GLOBAL"
 	AdminScopeTypeCOUNTRY AdminScopeType = "COUNTRY"
-	AdminScopeTypeCITY    AdminScopeType = "CITY"
+	AdminScopeTypeMARKET  AdminScopeType = "MARKET"
 )
 
 func (e *AdminScopeType) Scan(src interface{}) error {
@@ -185,48 +185,6 @@ func (ns NullConsumerStatus) Value() (driver.Value, error) {
 	return string(ns.ConsumerStatus), nil
 }
 
-type GeoStatus string
-
-const (
-	GeoStatusACTIVE   GeoStatus = "ACTIVE"
-	GeoStatusINACTIVE GeoStatus = "INACTIVE"
-)
-
-func (e *GeoStatus) Scan(src interface{}) error {
-	switch s := src.(type) {
-	case []byte:
-		*e = GeoStatus(s)
-	case string:
-		*e = GeoStatus(s)
-	default:
-		return fmt.Errorf("unsupported scan type for GeoStatus: %T", src)
-	}
-	return nil
-}
-
-type NullGeoStatus struct {
-	GeoStatus GeoStatus
-	Valid     bool // Valid is true if GeoStatus is not NULL
-}
-
-// Scan implements the Scanner interface.
-func (ns *NullGeoStatus) Scan(value interface{}) error {
-	if value == nil {
-		ns.GeoStatus, ns.Valid = "", false
-		return nil
-	}
-	ns.Valid = true
-	return ns.GeoStatus.Scan(value)
-}
-
-// Value implements the driver Valuer interface.
-func (ns NullGeoStatus) Value() (driver.Value, error) {
-	if !ns.Valid {
-		return nil, nil
-	}
-	return string(ns.GeoStatus), nil
-}
-
 type AdminUserPermission struct {
 	ID           string
 	AdminUserId  string
@@ -236,9 +194,9 @@ type AdminUserPermission struct {
 }
 
 type AdminUserScope struct {
-	ID          string
-	AdminUserId string
-	ScopeType   AdminScopeType
-	CountryId   pgtype.Text
-	CityId      pgtype.Text
+	ID                string
+	AdminUserId       string
+	ScopeType         AdminScopeType
+	CountryId         pgtype.Text
+	MarketplaceAreaId pgtype.Text
 }

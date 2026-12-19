@@ -15,10 +15,12 @@
 // There is no delete: the City is referenced by outlets, document types and
 // admin scopes (several of them ON DELETE CASCADE).
 //
-// Scope (decision D1 of slice 11, ADR-0003 §7): GLOBAL sees every city,
-// COUNTRY its country's, CITY its own city only. GLOBAL and COUNTRY write; a
-// CITY admin cannot (403 SCOPE_FORBIDDEN for its own city). A city outside the
-// scope is 404, the same bytes as an unknown id.
+// Scope (decision D1 of slice 11, ADR-0003 §7; slice 13 decision 5): GLOBAL
+// sees every city, COUNTRY its country's, MARKET the ACTIVE cities of its
+// area's country (a City is reference data and grants nothing). GLOBAL and
+// COUNTRY write; a MARKET admin cannot (403 SCOPE_FORBIDDEN for a city it
+// reads) and gets no outlet aggregates (leaderboard, snapshot). A city outside
+// the scope is 404, the same bytes as an unknown id.
 //
 // Every write is one transaction: the City change and its AuditLog row. Every
 // write but create is conditional on the expectedUpdatedAt the client read (409
@@ -105,24 +107,40 @@ func viewerOf(r *http.Request) viewer {
 		return viewer{none: true}
 	}
 	args := au.Scope.Args()
-	return viewer{id: a.ID, tier: au.Scope.Tier(), canWrite: au.Permissions.Has(iam.PermSettingsGeographyWrite),
-		scope: store.Scope{Global: args.Global, CountryIDs: args.CountryIDs, CityIDs: args.CityIDs}}
+	s := store.Scope{Global: args.Global, CountryIDs: args.CountryIDs}
+	switch au.Scope.Tier() {
+	case iam.TierGlobal, iam.TierCountry:
+	case iam.TierMarket:
+		s.MarketCountryIDs = []string{au.Scope.MarketCountryID()}
+	default:
+		return viewer{none: true}
+	}
+	return viewer{id: a.ID, tier: au.Scope.Tier(), canWrite: au.Permissions.Has(iam.PermSettingsGeographyWrite), scope: s}
 }
 
 // covers reports whether the city is inside the scope: GLOBAL all, COUNTRY its
-// country's, CITY its own city.
+// country's, MARKET its area's country's ACTIVE cities (as the list query).
 func (v viewer) covers(c store.City) bool {
 	switch {
 	case v.none:
 		return false
 	case v.scope.Global:
 		return true
+	case slices.Contains(v.scope.CountryIDs, c.CountryID):
+		return true
 	}
-	return slices.Contains(v.scope.CityIDs, c.ID) || slices.Contains(v.scope.CountryIDs, c.CountryID)
+	return slices.Contains(v.scope.MarketCountryIDs, c.CountryID) && c.Status == StatusActive
+}
+
+// aggregates reports whether the viewer may read outlet counts per city:
+// GLOBAL or COUNTRY. They are country-level figures, not records of one
+// market (slice 13 decision 4).
+func (v viewer) aggregates() bool {
+	return !v.none && (v.tier == iam.TierGlobal || v.tier == iam.TierCountry)
 }
 
 // writes reports whether the viewer's tier may write a city at all: GLOBAL or
-// COUNTRY (D1). A CITY admin reads its own city only. The route policy has
+// COUNTRY (D1). A MARKET admin only reads. The route policy has
 // already required settings:geography:write; canWrite only shapes the actions
 // the response offers.
 func (v viewer) writes() bool {
@@ -158,8 +176,8 @@ func (h *Handlers) load(ctx context.Context, v viewer, id string) (store.City, e
 	return c, nil
 }
 
-// loadForWrite is load, then the write gate: a CITY admin (or one without
-// settings:geography:write) may not write even its own city.
+// loadForWrite is load, then the write gate: a MARKET admin (or one without
+// settings:geography:write) may not write even a city it reads.
 func (h *Handlers) loadForWrite(ctx context.Context, v viewer, id string) (store.City, error) {
 	c, err := h.load(ctx, v, id)
 	if err != nil {
@@ -266,6 +284,10 @@ type listResult struct {
 	Page       int    `json:"page"`
 	PageSize   int    `json:"pageSize"`
 	TotalPages int    `json:"totalPages"`
+	// CanCreate: whether this viewer may create one at all (the write key and a
+	// GLOBAL or COUNTRY scope; a MARKET admin writes no geography, slice 13),
+	// so a client offers the action only when the write could succeed.
+	CanCreate bool `json:"canCreate"`
 }
 
 // List serves GET …/cities. Sorting by outletCount needs Merchant Management's
@@ -301,7 +323,8 @@ func (h *Handlers) List(w http.ResponseWriter, r *http.Request) error {
 	if utf8.RuneCountInString(search) > maxName {
 		search = string([]rune(search)[:maxName])
 	}
-	res := listResult{Items: []City{}, Page: page, PageSize: pageSize}
+	res := listResult{Items: []City{}, Page: page, PageSize: pageSize,
+		CanCreate: v.canWrite && (v.tier == iam.TierGlobal || v.tier == iam.TierCountry)}
 	if v.none {
 		return httpx.OK(w, res)
 	}
@@ -391,7 +414,7 @@ func (h *Handlers) Leaderboard(w http.ResponseWriter, r *http.Request) error {
 		return httpx.Validation(httpx.FieldError{Field: "countryId", Message: "countryId is required"})
 	}
 	out := []LeaderboardEntry{}
-	if v.none {
+	if !v.aggregates() {
 		return httpx.OK(w, out)
 	}
 	ctx := r.Context()
@@ -429,6 +452,9 @@ func (h *Handlers) Snapshot(w http.ResponseWriter, r *http.Request) error {
 	c, err := h.load(ctx, v, r.PathValue("id"))
 	if err != nil {
 		return err
+	}
+	if !v.aggregates() {
+		return errScopeForbidden
 	}
 	byStatus, err := h.Outlets.OutletStatusCountsForCity(ctx, c.ID)
 	if err != nil {

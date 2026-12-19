@@ -228,14 +228,18 @@ func parsePermissionKeys(raw any, present bool) ([]string, error) {
 // ---- requested scope -----------------------------------------------------------
 
 // resolveRequestedScope turns a request's scopes into one validated scope:
-// shape first (assertSingleScopeShape), then the rows it names. A CITY's
-// country is the city's own; a supplied one that disagrees is refused.
-func resolveRequestedScope(ctx context.Context, db store.DB, requested any, present bool) (ResolvedScope, error) {
+// shape first (assertSingleScopeShape), then the rows it names. A MARKET's
+// country is the area's own; a supplied one that disagrees is refused. Only
+// an authorized, non-retired area may be assigned (slice 13 decision 2). An
+// area outside the actor's scope (another country's, for a COUNTRY actor) is
+// the same 404 as an unknown one, so the write cannot probe for areas.
+// City is not a scope: a request naming a cityId is refused, never dropped.
+func resolveRequestedScope(ctx context.Context, db store.DB, actor ResolvedScope, requested any, present bool) (ResolvedScope, error) {
 	arr, isArr := requested.([]any)
 	if !present || requested == nil || (isArr && len(arr) == 0) {
-		return ResolvedScope{}, badRequest("SCOPE_REQUIRED", "Choose the administrator's scope: global, one country, or one city")
+		return ResolvedScope{}, badRequest("SCOPE_REQUIRED", "Choose the administrator's scope: global, one country, or one market")
 	}
-	singleRequired := badRequest("SINGLE_SCOPE_REQUIRED", "An admin has exactly one scope: global, one country, or one city")
+	singleRequired := badRequest("SINGLE_SCOPE_REQUIRED", "An admin has exactly one scope: global, one country, or one market")
 	if !isArr {
 		return ResolvedScope{}, singleRequired
 	}
@@ -258,32 +262,35 @@ func resolveRequestedScope(ctx context.Context, db store.DB, requested any, pres
 		return v, ok
 	}
 	country, hasCountry := field("countryId")
-	city, hasCity := field("cityId")
+	area, hasArea := field("marketplaceAreaId")
 	shape := func(msg string) error { return badRequest("INVALID_SCOPE_SHAPE", msg) }
+	if city, hasCity := field("cityId"); truthy(city, hasCity) {
+		return ResolvedScope{}, shape("A city is not an administrator scope: choose a market")
+	}
 	st, _ := field("scopeType")
 	var tier admin.Tier
 	switch st {
 	case "GLOBAL":
-		if truthy(country, hasCountry) || truthy(city, hasCity) {
-			return ResolvedScope{}, shape("A global scope names no country or city")
+		if truthy(country, hasCountry) || truthy(area, hasArea) {
+			return ResolvedScope{}, shape("A global scope names no country or market")
 		}
 		return ResolvedScope{Tier: admin.TierGlobal}, nil
 	case "COUNTRY":
-		if !truthy(country, hasCountry) || truthy(city, hasCity) {
-			return ResolvedScope{}, shape("A country scope names exactly one country and no city")
+		if !truthy(country, hasCountry) || truthy(area, hasArea) {
+			return ResolvedScope{}, shape("A country scope names exactly one country and no market")
 		}
-		tier, hasCity = admin.TierCountry, false
-	case "CITY":
-		if !truthy(city, hasCity) {
-			return ResolvedScope{}, shape("A city scope names exactly one city")
+		tier, hasArea = admin.TierCountry, false
+	case "MARKET":
+		if !truthy(area, hasArea) {
+			return ResolvedScope{}, shape("A market scope names exactly one market")
 		}
-		tier, hasCountry = admin.TierCity, truthy(country, hasCountry) // a falsy country is dropped
+		tier, hasCountry = admin.TierMarket, truthy(country, hasCountry) // a falsy country is dropped
 	default:
 		return ResolvedScope{}, shape("Unknown scope type")
 	}
 	countryID, okCountry := country.(string)
-	cityID, okCity := city.(string)
-	if (hasCountry && !okCountry) || (hasCity && !okCity) {
+	areaID, okArea := area.(string)
+	if (hasCountry && !okCountry) || (hasArea && !okArea) {
 		return ResolvedScope{}, shape("Scope ids must be strings")
 	}
 
@@ -298,42 +305,56 @@ func resolveRequestedScope(ctx context.Context, db store.DB, requested any, pres
 		}
 		return ResolvedScope{Tier: admin.TierCountry, CountryID: &id}, nil
 	}
-	var id, cityCountry, status string
-	err := db.QueryRow(ctx, `SELECT "id", "countryId", "status"::text FROM "City" WHERE "id" = $1`, cityID).Scan(&id, &cityCountry, &status)
+	notFound := httpx.NewError(http.StatusNotFound, "MARKET_NOT_FOUND", "Market not found")
+	var id, areaCountry string
+	var authorized, retired bool
+	err := db.QueryRow(ctx, `SELECT "id", "countryId", "authorizedAt" IS NOT NULL, "retiredAt" IS NOT NULL
+		FROM "MarketplaceArea" WHERE "id" = $1`, areaID).Scan(&id, &areaCountry, &authorized, &retired)
 	if isNoRows(err) {
-		return ResolvedScope{}, httpx.NewError(http.StatusNotFound, "CITY_NOT_FOUND", "City not found")
+		return ResolvedScope{}, notFound
 	}
 	if err != nil {
 		return ResolvedScope{}, err
 	}
-	if hasCountry && countryID != cityCountry {
-		return ResolvedScope{}, badRequest("COUNTRY_MISMATCH", "That city is not in that country")
+	switch actor.Tier {
+	case admin.TierGlobal:
+	case admin.TierCountry:
+		if !presentAndEqual(actor.CountryID, &areaCountry) {
+			return ResolvedScope{}, notFound
+		}
+	default:
+		return ResolvedScope{}, notFound
 	}
-	if status != "ACTIVE" {
-		return ResolvedScope{}, badRequest("CITY_INACTIVE", "That city is not active")
+	if hasCountry && countryID != areaCountry {
+		return ResolvedScope{}, badRequest("COUNTRY_MISMATCH", "That market is not in that country")
 	}
-	return ResolvedScope{Tier: admin.TierCity, CountryID: &cityCountry, CityID: &id}, nil
+	if !authorized || retired {
+		return ResolvedScope{}, badRequest("MARKET_INACTIVE", "Only an authorized, non-retired market can be assigned")
+	}
+	return ResolvedScope{Tier: admin.TierMarket, CountryID: &areaCountry, MarketplaceAreaID: &id}, nil
 }
 
-// scopeAudit is scopeForAudit: {scopeType, countryId, cityId}, or null.
+// scopeAudit is scopeForAudit: {scopeType, countryId, marketplaceAreaId}, or
+// null. Audit rows written before slice 13 carry {…, cityId} and "CITY";
+// they are history and are never rewritten.
 type scopeAudit struct {
-	ScopeType admin.Tier `json:"scopeType"`
-	CountryID *string    `json:"countryId"`
-	CityID    *string    `json:"cityId"`
+	ScopeType         admin.Tier `json:"scopeType"`
+	CountryID         *string    `json:"countryId"`
+	MarketplaceAreaID *string    `json:"marketplaceAreaId"`
 }
 
 func scopeForAudit(s *ResolvedScope) *scopeAudit {
 	if s == nil {
 		return nil
 	}
-	return &scopeAudit{ScopeType: s.Tier, CountryID: s.CountryID, CityID: s.CityID}
+	return &scopeAudit{ScopeType: s.Tier, CountryID: s.CountryID, MarketplaceAreaID: s.MarketplaceAreaID}
 }
 
-// rawScopes is target.scopes.map(s => ({ scopeType, countryId, cityId })).
+// rawScopes is target.scopes.map(s => ({ scopeType, countryId, marketplaceAreaId })).
 func (s *subject) rawScopes() []scopeAudit {
 	out := []scopeAudit{}
 	for _, r := range s.g.scopes[s.u.ID] {
-		out = append(out, scopeAudit{ScopeType: admin.Tier(r.ScopeType), CountryID: r.CountryID, CityID: r.CityID})
+		out = append(out, scopeAudit{ScopeType: admin.Tier(r.ScopeType), CountryID: r.CountryID, MarketplaceAreaID: r.MarketplaceAreaID})
 	}
 	return out
 }
@@ -347,8 +368,8 @@ func replaceScope(ctx context.Context, db store.DB, adminUserID string, s Resolv
 }
 
 func insertScope(ctx context.Context, db store.DB, adminUserID string, s ResolvedScope) error {
-	_, err := db.Exec(ctx, `INSERT INTO "AdminUserScope" ("adminUserId", "scopeType", "countryId", "cityId")
-		VALUES ($1, $2::text::"AdminScopeType", $3, $4)`, adminUserID, string(s.Tier), s.CountryID, s.CityID)
+	_, err := db.Exec(ctx, `INSERT INTO "AdminUserScope" ("adminUserId", "scopeType", "countryId", "marketplaceAreaId")
+		VALUES ($1, $2::text::"AdminScopeType", $3, $4)`, adminUserID, string(s.Tier), s.CountryID, s.MarketplaceAreaID)
 	return err
 }
 

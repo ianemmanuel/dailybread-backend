@@ -6,7 +6,8 @@
 -- selected, and every query here has a database test.
 
 -- name: ListZones :many
--- scope_global, or the zone's area's country in scope_country_ids.
+-- scope_global, or the zone's area's country in scope_country_ids, or its
+-- area in scope_area_ids (a MARKET scope, read-only; slice 13).
 -- area_id, country_id and state narrow further ('' = any).
 SELECT z."id", z."marketplaceAreaId", a."name" AS "areaName", a."countryId", c."name" AS "countryName", c."code" AS "countryCode",
        z."name", z."publicName", z."boundaries",
@@ -17,7 +18,7 @@ SELECT z."id", z."marketplaceAreaId", a."name" AS "areaName", a."countryId", c."
 FROM "OperationalZone" z
 JOIN "MarketplaceArea" a ON a."id" = z."marketplaceAreaId"
 JOIN "Country" c ON c."id" = a."countryId"
-WHERE (@scope_global::boolean OR a."countryId" = ANY(@scope_country_ids::text[]))
+WHERE (@scope_global::boolean OR a."countryId" = ANY(@scope_country_ids::text[]) OR z."marketplaceAreaId" = ANY(@scope_area_ids::text[]))
   AND (@area_id::text = '' OR z."marketplaceAreaId" = @area_id::text)
   AND (@country_id::text = '' OR a."countryId" = @country_id::text)
   AND (@state::text = ''

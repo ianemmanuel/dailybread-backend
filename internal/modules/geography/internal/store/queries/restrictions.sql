@@ -11,7 +11,10 @@
 -- Spatial work stays in SQL (ADR-0004); the raw geometry is never selected.
 
 -- name: ListRestrictions :many
--- scope_global, or the restriction's country in scope_country_ids. state
+-- scope_global, or the restriction's country in scope_country_ids, or (a
+-- MARKET scope, read-only; slice 13) a restriction targeting an area in
+-- scope_area_ids or a zone of one; an own-boundary restriction is never in a
+-- MARKET scope. state
 -- ('' = any), country_id, target_kind ('BOUNDARY' | 'MARKETPLACE_AREA' |
 -- 'OPERATIONAL_ZONE'), area_id (the area as target, or as the area of a
 -- zone target) and zone_id narrow further.
@@ -29,7 +32,8 @@ LEFT JOIN "MarketplaceArea" ta ON ta."id" = r."marketplaceAreaId"
 LEFT JOIN "MarketplaceArea" a ON a."id" = r."marketplaceAreaId"
 LEFT JOIN "OperationalZone" z ON z."id" = r."operationalZoneId"
 LEFT JOIN "MarketplaceArea" za ON za."id" = z."marketplaceAreaId"
-WHERE (@scope_global::boolean OR r."countryId" = ANY(@scope_country_ids::text[]))
+WHERE (@scope_global::boolean OR r."countryId" = ANY(@scope_country_ids::text[])
+       OR r."marketplaceAreaId" = ANY(@scope_area_ids::text[]) OR z."marketplaceAreaId" = ANY(@scope_area_ids::text[]))
   AND (@country_id::text = '' OR r."countryId" = @country_id::text)
   AND (@target_kind::text = ''
        OR (@target_kind::text = 'BOUNDARY' AND r."boundaries" IS NOT NULL)

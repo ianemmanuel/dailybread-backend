@@ -39,7 +39,7 @@ WHERE (@country_id::text = '' OR c."countryId" = @country_id::text)
   AND (@search::text = '' OR position(lower(@search::text) in lower(c."name")) > 0)
   AND (@scope_global::boolean
        OR c."countryId" = ANY(@scope_country_ids::text[])
-       OR c."id" = ANY(@scope_city_ids::text[]))
+       OR (c."countryId" = ANY(@scope_market_country_ids::text[]) AND c."status" = 'ACTIVE'))
 ORDER BY
   (CASE WHEN @sort::text = 'status' AND @descending::boolean = false THEN c."status"::text END) ASC,
   (CASE WHEN @sort::text = 'status' AND @descending::boolean = true THEN c."status"::text END) DESC,
@@ -56,7 +56,7 @@ WHERE (@country_id::text = '' OR c."countryId" = @country_id::text)
   AND (@search::text = '' OR position(lower(@search::text) in lower(c."name")) > 0)
   AND (@scope_global::boolean
        OR c."countryId" = ANY(@scope_country_ids::text[])
-       OR c."id" = ANY(@scope_city_ids::text[]));
+       OR (c."countryId" = ANY(@scope_market_country_ids::text[]) AND c."status" = 'ACTIVE'));
 
 -- name: CityByID :one
 SELECT c."id", c."countryId", co."name" AS "countryName", co."code" AS "countryCode", co."slug" AS "countrySlug",

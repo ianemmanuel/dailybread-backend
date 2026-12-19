@@ -55,15 +55,21 @@ func TestEffectivePermissions(t *testing.T) {
 		{"invited gets nothing", admin(func(a *Record) { a.Status = "invited" }), nil},
 		{"no scope gets nothing", admin(func(a *Record) { a.Scopes = nil }), nil},
 		{"two scopes get nothing", admin(func(a *Record) { a.Scopes = []ScopeRow{kenya, nairobi} }), nil},
-		{"identity_admin at CITY gets nothing", admin(func(a *Record) {
+		{"identity_admin at MARKET gets nothing", admin(func(a *Record) {
 			a.RoleName = "identity_admin"
 			a.Scopes = []ScopeRow{nairobi}
 		}), nil},
-		{"a city switched off gets nothing", admin(func(a *Record) {
+		{"a retired market gets nothing", admin(func(a *Record) {
 			r := nairobi
-			r.CityStatus = "INACTIVE"
+			r.AreaRetired = true
 			a.Scopes = []ScopeRow{r}
 		}), nil},
+		{"a draft market gets nothing", admin(func(a *Record) {
+			r := nairobi
+			r.AreaAuthorized = false
+			a.Scopes = []ScopeRow{r}
+		}), nil},
+		{"a market keeps its grants", admin(func(a *Record) { a.Scopes = []ScopeRow{nairobi} }), []PermissionKey{mealsRead, mealsMod}},
 		{"duplicates are removed, grant order kept", admin(func(a *Record) {
 			a.Grants = []PermissionRow{perm(mealsMod, true), perm(mealsRead, true), perm(mealsMod, true)}
 		}), []PermissionKey{mealsMod, mealsRead}},

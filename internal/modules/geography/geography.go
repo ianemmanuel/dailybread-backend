@@ -182,6 +182,7 @@ type Module struct {
 	merchants *merchantgeo.Handlers
 	customers *customergeo.Handlers
 	outside   *areas.OutsideHandlers
+	names     *store.Areas
 }
 
 // New returns the module over db (a pool, or a transaction in tests). The
@@ -210,6 +211,7 @@ func New(db store.DB, d Deps) *Module {
 			Outlets: d.OutletLocations},
 		zones:    &areas.ZoneHandlers{Store: store.NewZones(db), Outbox: d.Outbox},
 		restrict: &areas.RestrictionHandlers{Store: store.NewRestrictions(db), Outbox: d.Outbox},
+		names:    store.NewAreas(db),
 	}
 }
 
@@ -256,7 +258,7 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 // registerCityRoutes adds the city routes (slice 11; inside the gateway's
 // /api/admin/v1/geography prefix, so no Caddy change). Reads need
 // settings:geography:read; every write settings:geography:write, and the
-// handlers refuse a CITY admin's write (decision D1).
+// handlers refuse a MARKET admin's write (decision D1, slice 13).
 func (m *Module) registerCityRoutes(r httpx.Routes) {
 	read := iam.Permission(iam.PermSettingsGeographyRead)
 	write := iam.Permission(iam.PermSettingsGeographyWrite)
@@ -391,3 +393,11 @@ type ListedMarket = customergeo.ListedMarket
 func (m *Module) ListedMarkets(ctx context.Context) ([]ListedMarket, error) {
 	return m.customers.ListedMarkets(ctx)
 }
+
+// MarketNames answers the admin session's MARKET label (iam.MarketNames):
+// each area's operations name, by id. Read-only.
+func (m *Module) MarketNames(ctx context.Context, ids []string) (map[string]string, error) {
+	return m.names.AreaNames(ctx, ids)
+}
+
+var _ iam.MarketNames = (*Module)(nil)
