@@ -367,7 +367,9 @@ func TestMarketTierCannotWrite(t *testing.T) {
 	// A COUNTRY admin cannot write another country's city.
 	f.want(f.call(countryA, "update", f.gamma, "", body), 404, "NOT_FOUND")
 	f.want(f.call(countryA, "create", "", "", `{"countryId":"`+f.countryB+`","name":"Newtown"}`), 404, "NOT_FOUND")
-	f.want(f.call(iam.NoScope, "create", "", "", `{"countryId":"`+f.countryA+`","name":"Newtown"}`), 403, "SCOPE_FORBIDDEN")
+	// No valid scope (tier NONE since slice 13) is treated as an invalid
+	// assignment: nothing is there, 404, exactly as ScopeValid=false.
+	f.want(f.call(iam.NoScope, "create", "", "", `{"countryId":"`+f.countryA+`","name":"Newtown"}`), 404, "NOT_FOUND")
 
 	if after := f.row(f.alpha); after.Name != before.Name || !after.UpdatedAt.Equal(before.UpdatedAt) || after.Audits != 0 {
 		t.Fatalf("a refused write changed the city: %+v", after)
