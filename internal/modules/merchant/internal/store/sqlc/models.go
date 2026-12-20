@@ -7,6 +7,8 @@ package sqlc
 import (
 	"database/sql/driver"
 	"fmt"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type MerchantApplicationStatus string
@@ -377,6 +379,50 @@ func (ns NullProfileOverrideMode) Value() (driver.Value, error) {
 	return string(ns.ProfileOverrideMode), nil
 }
 
+type ProfileReviewStatus string
+
+const (
+	ProfileReviewStatusAUTOAPPROVED     ProfileReviewStatus = "AUTO_APPROVED"
+	ProfileReviewStatusFLAGGED          ProfileReviewStatus = "FLAGGED"
+	ProfileReviewStatusMANUALLYAPPROVED ProfileReviewStatus = "MANUALLY_APPROVED"
+	ProfileReviewStatusMANUALLYREJECTED ProfileReviewStatus = "MANUALLY_REJECTED"
+)
+
+func (e *ProfileReviewStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ProfileReviewStatus(s)
+	case string:
+		*e = ProfileReviewStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ProfileReviewStatus: %T", src)
+	}
+	return nil
+}
+
+type NullProfileReviewStatus struct {
+	ProfileReviewStatus ProfileReviewStatus
+	Valid               bool // Valid is true if ProfileReviewStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullProfileReviewStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.ProfileReviewStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ProfileReviewStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullProfileReviewStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ProfileReviewStatus), nil
+}
+
 type SuspensionSource string
 
 const (
@@ -417,4 +463,40 @@ func (ns NullSuspensionSource) Value() (driver.Value, error) {
 		return nil, nil
 	}
 	return string(ns.SuspensionSource), nil
+}
+
+type MerchantProfile struct {
+	ID                  string
+	MerchantAccountId   string
+	DisplayName         string
+	Tagline             pgtype.Text
+	Description         pgtype.Text
+	Story               pgtype.Text
+	LogoStorageKey      pgtype.Text
+	CoverStorageKey     pgtype.Text
+	PublicEmail         pgtype.Text
+	PublicPhone         pgtype.Text
+	Website             pgtype.Text
+	SocialLinks         []byte
+	PrimaryCuisineId    pgtype.Text
+	FoundedYear         pgtype.Int4
+	TotalReviews        int32
+	AverageRating       float64
+	IsVerifiedBadge     bool
+	IsTopRated          bool
+	IsCommunityFavorite bool
+	IsPublished         bool
+	IsFeatured          bool
+	VideoUrls           []string
+	CreatedAt           pgtype.Timestamp
+	UpdatedAt           pgtype.Timestamp
+	PublishedAt         pgtype.Timestamp
+	ReviewStatus        ProfileReviewStatus
+	FlagReasons         []string
+	FlaggedAt           pgtype.Timestamp
+	ReviewedAt          pgtype.Timestamp
+	ReviewedByAdminId   pgtype.Text
+	RejectionReason     pgtype.Text
+	StaleNotifiedAt     pgtype.Timestamp
+	FlagDetails         []byte
 }

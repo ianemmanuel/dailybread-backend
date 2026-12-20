@@ -71,6 +71,7 @@ type Module struct {
 	merchants *merchants.Handlers
 	lifecycle *outlets.Lifecycle
 	profiles  *profiles.Handlers
+	profile   *profiles.MerchantHandlers
 }
 
 // New returns the module over db (a pool, or a transaction in tests).
@@ -93,6 +94,7 @@ func New(db store.TxDB, d Deps) *Module {
 		merchants: &merchants.Handlers{Store: st, Sessions: sessions},
 		lifecycle: &outlets.Lifecycle{Store: st},
 		profiles:  &profiles.Handlers{Store: st},
+		profile:   &profiles.MerchantHandlers{Store: st, Live: sessions},
 	}
 }
 
@@ -103,6 +105,13 @@ func (m *Module) UseEmailVerifier(v EmailVerifier) { m.members.Verifier = v }
 // UseGeography sets the point-policy source (Geography, built after this
 // module because it reads Merchant's outlets).
 func (m *Module) UseGeography(g OutletGeography) { m.lifecycle.Geography = g }
+
+// ObjectStore is the platform object storage the profile's images use.
+type ObjectStore = profiles.ObjectStore
+
+// UseObjectStore sets the image storage (nil or disabled: uploads answer 503
+// STORAGE_NOT_CONFIGURED; everything else keeps working).
+func (m *Module) UseObjectStore(o ObjectStore) { m.profile.Objects = o }
 
 // Name implements app.Module.
 func (*Module) Name() string { return "merchant" }
@@ -121,6 +130,24 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	// The invitee has no merchant yet: any signed-in, unbanned principal.
 	r.Merchant.Handle("POST /api/merchant/v1/invitations/preview", iam.MerchantNotBanned(), m.members.Preview)
 	r.Merchant.Handle("POST /api/merchant/v1/invitations/accept", iam.MerchantNotBanned(), m.members.Accept)
+
+	// The merchant's public profile (PLAN 1.7), on Express's paths: reads need
+	// merchant.profile.read, every change merchant.profile.manage.
+	pr, pm := g.Permission(access.MerchantProfileRead), g.Permission(access.MerchantProfileManage)
+	r.Merchant.Handle("GET /api/merchant/v1/profile", pr, m.profile.Get)
+	r.Merchant.Handle("PUT /api/merchant/v1/profile", pm, m.profile.Put)
+	r.Merchant.Handle("GET /api/merchant/v1/profile/go-live-status", pr, m.profile.GoLiveStatus)
+	r.Merchant.Handle("GET /api/merchant/v1/profile/food-tags", pr, m.profile.FoodTags)
+	r.Merchant.Handle("GET /api/merchant/v1/profile/business-categories", pr, m.profile.BusinessCategories)
+	r.Merchant.Handle("POST /api/merchant/v1/profile/media/presign", pm, m.profile.PresignMedia)
+	r.Merchant.Handle("DELETE /api/merchant/v1/profile/media", pm, m.profile.DiscardMedia)
+	r.Merchant.Handle("POST /api/merchant/v1/profile/publish", pm, m.profile.Publish)
+	r.Merchant.Handle("POST /api/merchant/v1/profile/unpublish", pm, m.profile.Unpublish)
+	// The ERP's profile moderation: the decision is Merchant's (single writer
+	// of reviewStatus); the list, detail and export reads stay Express's.
+	pmod := iam.Permission(iam.PermMerchantsProfilesModerate)
+	r.Admin.Handle("POST /api/admin/v1/merchants/profiles/{merchantId}/approve", pmod, m.profile.Approve)
+	r.Admin.Handle("POST /api/admin/v1/merchants/profiles/{merchantId}/reject", pmod, m.profile.Reject)
 
 	// An outlet's profile overrides (PLAN 1.9): new routes. Reading needs
 	// outlets.read, writing outlets.profile.manage (MERCHANT_ADMIN); an outlet

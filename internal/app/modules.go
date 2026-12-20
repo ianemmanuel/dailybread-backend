@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/objectstore"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance"
@@ -91,6 +92,12 @@ func newModules(d Deps) modules {
 	m.merchant.UseEmailVerifier(m.iam)
 	// Geography answers what an outlet's point permits (manual activation).
 	m.merchant.UseGeography(outletGeography{m.geography})
+	// The platform's private bucket serves the profile's images; disabled
+	// (R2_* unset) it answers 503 STORAGE_NOT_CONFIGURED on upload only.
+	if o := d.Config.ObjectStore; o.Enabled {
+		m.merchant.UseObjectStore(objectstore.New(objectstore.Config{Endpoint: o.Endpoint, AccessKeyID: o.AccessKeyID,
+			SecretAccessKey: o.SecretAccessKey, Bucket: o.Bucket, UploadExpiry: o.UploadExpiry, ViewExpiry: o.ViewExpiry}))
+	}
 	return m
 }
 

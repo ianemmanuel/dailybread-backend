@@ -18,10 +18,14 @@ const (
 	TopicMerchantChanged = "merchant.merchant.changed"
 	TopicOutletChanged   = "merchant.outlet.changed"
 	TopicMemberChanged   = "merchant.member.changed"
+	// TopicProfileFlagged: a profile that moderation sent to review. Go owns the
+	// decision; admin fan-out (in-app, email) is still Express's, read from this
+	// topic's outbox rows: a MIGRATION BRIDGE (merchant PLAN 1.7).
+	TopicProfileFlagged = "merchant.profile.flagged"
 )
 
 // Topics lists them, for registration.
-var Topics = []string{TopicMerchantChanged, TopicOutletChanged, TopicMemberChanged}
+var Topics = []string{TopicMerchantChanged, TopicOutletChanged, TopicMemberChanged, TopicProfileFlagged}
 
 // MerchantChanged is TopicMerchantChanged's payload. Action is one of
 // suspended, reinstated, banned, legal_entity_linked, legal_entity_unlinked,
@@ -62,4 +66,15 @@ func Register(o *outbox.Outbox) {
 	for _, t := range Topics {
 		o.Handle(t, Acknowledge)
 	}
+}
+
+// ProfileFlagged is TopicProfileFlagged's payload: what the admin fan-out needs.
+type ProfileFlagged struct {
+	ProfileID    string `json:"profileId"`
+	MerchantID   string `json:"merchantId"`
+	MerchantName string `json:"merchantName"`
+	CountryID    string `json:"countryId"`
+	DisplayName  string `json:"displayName"`
+	Flags        any    `json:"flags"`   // [{field, reason, match?}]
+	Context      string `json:"context"` // created | updated
 }
