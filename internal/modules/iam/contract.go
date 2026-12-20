@@ -78,6 +78,7 @@ const (
 	PermMerchantsProfilesModerate    = admin.PermMerchantsProfilesModerate
 	PermMerchantsMealsModerate       = admin.PermMerchantsMealsModerate
 	PermMerchantsAccountsRead        = admin.PermMerchantsAccountsRead
+	PermMerchantsAccountsExport      = admin.PermMerchantsAccountsExport
 	PermMerchantsAccountsSuspend     = admin.PermMerchantsAccountsSuspend
 	PermMerchantsAccountsReinstate   = admin.PermMerchantsAccountsReinstate
 	PermMerchantsAccountsBan         = admin.PermMerchantsAccountsBan

@@ -183,6 +183,12 @@ func lifecycleState(applicationStatus, accountStatus string, hasAccount bool) st
 	}
 }
 
+// GoLive is getMerchantGoLiveStatus for a merchant (the ERP's account page
+// shows the same answer the merchant's session does).
+func (c *Contributor) GoLive(ctx context.Context, merchantID string) (GoLiveStatus, error) {
+	return c.goLiveStatus(ctx, merchantID)
+}
+
 func (c *Contributor) goLiveStatus(ctx context.Context, merchantID string) (GoLiveStatus, error) {
 	verified, err := c.q.VerifiedPayoutAccountCount(ctx, merchantID)
 	if err != nil {

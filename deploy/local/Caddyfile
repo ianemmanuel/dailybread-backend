@@ -110,6 +110,15 @@
 	handle @goMerchantTeam {
 		reverse_proxy {$GO_UPSTREAM}
 	}
+	# The account directory reads (list, export, one account; PLAN 1.6). Deeper
+	# paths (/accounts/{id}/operations, commission, payouts) stay in Express.
+	@goMerchantDirectory {
+		method GET
+		path_regexp ^/api/admin/v1/merchants/accounts(/export|/[^/]+)?/?$
+	}
+	handle @goMerchantDirectory {
+		reverse_proxy {$GO_UPSTREAM}
+	}
 	@goMerchantLifecycle {
 		path_regexp ^/api/admin/v1/merchants/(accounts/[^/]+/(suspend|reinstate|ban|unban|legal-entity)|outlets/[^/]+/(suspend|reinstate|ban|unban|decommission|activate))/?$
 	}

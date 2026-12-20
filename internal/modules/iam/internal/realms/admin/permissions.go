@@ -21,6 +21,7 @@ const (
 	PermMerchantsReviewersManageAvailability PermissionKey = "merchants:reviewers:manage_availability"
 	// Merchant Management Part 1: the merchant and outlet lifecycle in Go.
 	PermMerchantsAccountsRead        PermissionKey = "merchants:accounts:read"
+	PermMerchantsAccountsExport      PermissionKey = "merchants:accounts:export"
 	PermMerchantsAccountsSuspend     PermissionKey = "merchants:accounts:suspend"
 	PermMerchantsAccountsReinstate   PermissionKey = "merchants:accounts:reinstate"
 	PermMerchantsAccountsBan         PermissionKey = "merchants:accounts:ban"
@@ -70,6 +71,7 @@ var GoPermissionKeys = []PermissionKey{
 	PermMerchantsMealsModerate,
 	PermMerchantsReviewersManageAvailability,
 	PermMerchantsAccountsRead,
+	PermMerchantsAccountsExport,
 	PermMerchantsAccountsSuspend,
 	PermMerchantsAccountsReinstate,
 	PermMerchantsAccountsBan,

@@ -79,15 +79,16 @@ func New(db store.TxDB, d Deps) *Module {
 		out = d.Outbox
 	}
 	st := store.New(db, out)
+	sessions := session.New(db)
 	return &Module{
 		store:     st,
 		gate:      access.Gate{Merchants: access.StoreStatus{Store: st}},
 		tenants:   &access.Tenants{Store: st},
-		sessions:  session.New(db),
+		sessions:  sessions,
 		countries: store.NewCountries(db),
 		outlets:   store.NewOutlets(db),
 		members:   &members.Handlers{Store: st, Mail: d.Mail, AppURL: d.MerchantAppURL},
-		merchants: &merchants.Handlers{Store: st},
+		merchants: &merchants.Handlers{Store: st, Sessions: sessions},
 		lifecycle: &outlets.Lifecycle{Store: st},
 	}
 }
@@ -120,6 +121,11 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 
 	// The merchant lifecycle in the ERP (PLAN 1.6), on Express's paths.
 	acc := "/api/admin/v1/merchants/accounts/{id}"
+	// The directory (reads): list, export and one account. The export route is
+	// registered with its literal path, which wins over {id}.
+	r.Admin.Handle("GET /api/admin/v1/merchants/accounts", iam.Permission(iam.PermMerchantsAccountsRead), m.merchants.List)
+	r.Admin.Handle("GET /api/admin/v1/merchants/accounts/export", iam.Permission(iam.PermMerchantsAccountsExport), m.merchants.Export)
+	r.Admin.Handle("GET /api/admin/v1/merchants/accounts/{id}", iam.Permission(iam.PermMerchantsAccountsRead), m.merchants.Get)
 	r.Admin.Handle("POST "+acc+"/suspend", iam.Permission(iam.PermMerchantsAccountsSuspend), m.merchants.Suspend)
 	r.Admin.Handle("POST "+acc+"/reinstate", iam.Permission(iam.PermMerchantsAccountsReinstate), m.merchants.Reinstate)
 	r.Admin.Handle("POST "+acc+"/ban", iam.Permission(iam.PermMerchantsAccountsBan), m.merchants.Ban)

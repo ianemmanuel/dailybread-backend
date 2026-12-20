@@ -23,6 +23,7 @@ import (
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/events"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/session"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
@@ -50,7 +51,9 @@ var (
 // Handlers serves the ERP's merchant lifecycle routes.
 type Handlers struct {
 	Store *store.Store
-	Now   func() time.Time
+	// Sessions answers the go-live status the account page shows.
+	Sessions *session.Contributor
+	Now      func() time.Time
 }
 
 func (h *Handlers) now() time.Time {
