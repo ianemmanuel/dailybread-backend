@@ -42,8 +42,26 @@ CREATE TYPE "OutletReviewStatus" AS ENUM ('AUTO_APPROVED', 'FLAGGED', 'MANUALLY_
 CREATE TYPE "BatchZoneStatus" AS ENUM ('PENDING', 'ACTIVE', 'COMPLETED', 'CANCELLED');
 -- Create enum type "MealPlanSubscriptionStatus"
 CREATE TYPE "MealPlanSubscriptionStatus" AS ENUM ('ACTIVE', 'CANCELLED', 'PAUSED');
+-- Create enum type "OutletStatus"
+-- The outlet lifecycle (architecture §2.3).
+CREATE TYPE "OutletStatus" AS ENUM ('PENDING_ACTIVATION', 'ACTIVE', 'SUSPENDED', 'DECOMMISSIONED');
+-- Create enum type "MerchantRole"
+-- The three fixed merchant roles (merchant PLAN G.0). No custom roles.
+CREATE TYPE "MerchantRole" AS ENUM ('MERCHANT_ADMIN', 'OUTLET_MANAGER', 'STAFF');
+-- Create enum type "MerchantMemberStatus"
+CREATE TYPE "MerchantMemberStatus" AS ENUM ('INVITED', 'ACTIVE', 'REMOVED');
+-- Create enum type "OutletScopeType"
+CREATE TYPE "OutletScopeType" AS ENUM ('ALL', 'RESTRICTED');
+-- Create enum type "MerchantInvitationStatus"
+-- Expiry is derived from "expiresAt", never stored.
+CREATE TYPE "MerchantInvitationStatus" AS ENUM ('PENDING', 'ACCEPTED', 'REVOKED');
+-- Create enum type "SuspensionSource"
+CREATE TYPE "SuspensionSource" AS ENUM ('PLATFORM', 'COMPLIANCE');
+-- Create enum type "ProfileOverrideMode"
+-- An outlet's override of an inherited merchant value; no row = INHERIT.
+CREATE TYPE "ProfileOverrideMode" AS ENUM ('ADD', 'EXCLUDE');
 -- Create enum type "MerchantStatus"
-CREATE TYPE "MerchantStatus" AS ENUM ('ACTIVE', 'SUSPENDED');
+CREATE TYPE "MerchantStatus" AS ENUM ('ACTIVE', 'SUSPENDED', 'BANNED');
 -- Create enum type "AdminReviewAvailability"
 CREATE TYPE "AdminReviewAvailability" AS ENUM ('AVAILABLE', 'UNAVAILABLE');
 -- Create enum type "DocumentComplianceSeverity"
@@ -132,7 +150,7 @@ CREATE UNIQUE INDEX "AdminRole_name_key" ON "AdminRole" ("name");
 -- Create "AuditLogArchive" table
 CREATE TABLE "AuditLogArchive" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
-  "adminUserId" text NOT NULL,
+  "adminUserId" text NULL,
   "action" text NOT NULL,
   "entityType" text NOT NULL,
   "entityId" text NULL,
@@ -140,7 +158,10 @@ CREATE TABLE "AuditLogArchive" (
   "metadata" jsonb NULL,
   "createdAt" timestamp(3) NOT NULL,
   "archivedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY ("id")
+  "merchantUserId" text NULL,
+  PRIMARY KEY ("id"),
+  -- Hand-written (ADR-0006 §6): at most one actor; neither is a system action.
+  CONSTRAINT "AuditLogArchive_one_actor_check" CHECK (num_nonnulls("adminUserId", "merchantUserId") <= 1)
 );
 -- Create index "AuditLogArchive_action_createdAt_idx" to table: "AuditLogArchive"
 CREATE INDEX "AuditLogArchive_action_createdAt_idx" ON "AuditLogArchive" ("action", "createdAt");
@@ -419,8 +440,12 @@ CREATE TABLE "AuditLog" (
   "changes" jsonb NULL,
   "metadata" jsonb NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  -- The acting merchant user, for writes a merchant makes (merchant PLAN I-1).
+  "merchantUserId" text NULL,
   PRIMARY KEY ("id"),
-  CONSTRAINT "AuditLog_adminUserId_fkey" FOREIGN KEY ("adminUserId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+  CONSTRAINT "AuditLog_adminUserId_fkey" FOREIGN KEY ("adminUserId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  -- Hand-written (ADR-0006 §6): at most one actor; neither is a system action.
+  CONSTRAINT "AuditLog_one_actor_check" CHECK (num_nonnulls("adminUserId", "merchantUserId") <= 1)
 );
 -- Create index "AuditLog_action_createdAt_idx" to table: "AuditLog"
 CREATE INDEX "AuditLog_action_createdAt_idx" ON "AuditLog" ("action", "createdAt");
@@ -430,6 +455,8 @@ CREATE INDEX "AuditLog_adminUserId_createdAt_idx" ON "AuditLog" ("adminUserId", 
 CREATE INDEX "AuditLog_createdAt_idx" ON "AuditLog" ("createdAt");
 -- Create index "AuditLog_entityType_entityId_idx" to table: "AuditLog"
 CREATE INDEX "AuditLog_entityType_entityId_idx" ON "AuditLog" ("entityType", "entityId");
+-- Create index "AuditLog_merchantUserId_createdAt_idx" to table: "AuditLog"
+CREATE INDEX "AuditLog_merchantUserId_createdAt_idx" ON "AuditLog" ("merchantUserId", "createdAt");
 -- Create "ConsumerAccount" table
 CREATE TABLE "ConsumerAccount" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -875,6 +902,91 @@ CREATE INDEX "MerchantApplication_countryId_idx" ON "MerchantApplication" ("coun
 CREATE INDEX "MerchantApplication_status_idx" ON "MerchantApplication" ("status");
 -- Create index "MerchantApplication_userId_key" to table: "MerchantApplication"
 CREATE UNIQUE INDEX "MerchantApplication_userId_key" ON "MerchantApplication" ("userId");
+-- Create "LegalEntity" table
+-- The legal person behind one or more merchants (architecture §2.2). The
+-- per-jurisdiction registration and tax numbers are unique here, not per
+-- merchant: two brands of one company are separate merchants of one entity.
+CREATE TABLE "LegalEntity" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "legalName" text NOT NULL,
+  "jurisdictionCountryId" text NOT NULL,
+  "registrationNumber" text NULL,
+  "taxRegistrationNumber" text NULL,
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "LegalEntity_jurisdictionCountryId_fkey" FOREIGN KEY ("jurisdictionCountryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "LegalEntity_createdByAdminId_fkey" FOREIGN KEY ("createdByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+);
+-- Create index "LegalEntity_jurisdictionCountryId_registrationNumber_key" to table: "LegalEntity"
+CREATE UNIQUE INDEX "LegalEntity_jurisdictionCountryId_registrationNumber_key" ON "LegalEntity" ("jurisdictionCountryId", "registrationNumber");
+-- Create index "LegalEntity_jurisdictionCountryId_taxRegistrationNumber_key" to table: "LegalEntity"
+CREATE UNIQUE INDEX "LegalEntity_jurisdictionCountryId_taxRegistrationNumber_key" ON "LegalEntity" ("jurisdictionCountryId", "taxRegistrationNumber");
+-- Create "OperatingFormat" table
+-- How an outlet trades (architecture §3, §5.2, §6), e.g. restaurant, cloud
+-- kitchen, home kitchen. ERP-managed reference data, enabled per country.
+CREATE TABLE "OperatingFormat" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "code" text NOT NULL,
+  "name" text NOT NULL,
+  "description" text NULL,
+  "status" "TaxonomyStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "OperatingFormat_createdByAdminId_fkey" FOREIGN KEY ("createdByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+);
+-- Create index "OperatingFormat_code_key" to table: "OperatingFormat"
+CREATE UNIQUE INDEX "OperatingFormat_code_key" ON "OperatingFormat" ("code");
+-- Create "OperatingFormatCountry" table
+CREATE TABLE "OperatingFormatCountry" (
+  "operatingFormatId" text NOT NULL,
+  "countryId" text NOT NULL,
+  "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("operatingFormatId", "countryId"),
+  CONSTRAINT "OperatingFormatCountry_operatingFormatId_fkey" FOREIGN KEY ("operatingFormatId") REFERENCES "OperatingFormat" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OperatingFormatCountry_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create index "OperatingFormatCountry_countryId_idx" to table: "OperatingFormatCountry"
+CREATE INDEX "OperatingFormatCountry_countryId_idx" ON "OperatingFormatCountry" ("countryId");
+-- Create "BusinessCategory" table
+-- A customer-facing discovery category (architecture §3), separate from the
+-- business type (MerchantType) and dietary tags. ERP-managed, enabled per
+-- country; merchants choose them, outlets may override (PLAN G-6).
+CREATE TABLE "BusinessCategory" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "code" text NOT NULL,
+  "name" text NOT NULL,
+  "slug" text NOT NULL,
+  "description" text NULL,
+  "status" "TaxonomyStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "BusinessCategory_createdByAdminId_fkey" FOREIGN KEY ("createdByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+);
+-- Create index "BusinessCategory_code_key" to table: "BusinessCategory"
+CREATE UNIQUE INDEX "BusinessCategory_code_key" ON "BusinessCategory" ("code");
+-- Create index "BusinessCategory_slug_key" to table: "BusinessCategory"
+CREATE UNIQUE INDEX "BusinessCategory_slug_key" ON "BusinessCategory" ("slug");
+-- Create "BusinessCategoryCountry" table
+CREATE TABLE "BusinessCategoryCountry" (
+  "businessCategoryId" text NOT NULL,
+  "countryId" text NOT NULL,
+  "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("businessCategoryId", "countryId"),
+  CONSTRAINT "BusinessCategoryCountry_businessCategoryId_fkey" FOREIGN KEY ("businessCategoryId") REFERENCES "BusinessCategory" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "BusinessCategoryCountry_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create index "BusinessCategoryCountry_countryId_idx" to table: "BusinessCategoryCountry"
+CREATE INDEX "BusinessCategoryCountry_countryId_idx" ON "BusinessCategoryCountry" ("countryId");
 -- Create "MerchantAccount" table
 CREATE TABLE "MerchantAccount" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -912,11 +1024,21 @@ CREATE TABLE "MerchantAccount" (
   "payoutHoldReason" text NULL,
   "payoutHoldStatus" "PayoutHoldStatus" NOT NULL DEFAULT 'NONE',
   "commissionRateBps" integer NULL,
+  -- The legal entity behind the merchant (architecture §2.2); NULL until the
+  -- ERP links one. Several merchants (one per country or brand) may share it.
+  "legalEntityId" text NULL,
+  -- Set when the merchant is banned (terminal, architecture §2.1).
+  "bannedAt" timestamp(3) NULL,
+  "banReason" text NULL,
   PRIMARY KEY ("id"),
   CONSTRAINT "MerchantAccount_applicationId_fkey" FOREIGN KEY ("applicationId") REFERENCES "MerchantApplication" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "MerchantAccount_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "MerchantAccount_merchantTypeId_fkey" FOREIGN KEY ("merchantTypeId") REFERENCES "MerchantType" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT "MerchantAccount_userId_fkey" FOREIGN KEY ("userId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+  CONSTRAINT "MerchantAccount_userId_fkey" FOREIGN KEY ("userId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "MerchantAccount_legalEntityId_fkey" FOREIGN KEY ("legalEntityId") REFERENCES "LegalEntity" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  -- Hand-written (ADR-0006 §6): BANNED carries its time. Compared as text:
+  -- the migration that adds the enum value cannot use it as a value.
+  CONSTRAINT "MerchantAccount_banned_check" CHECK ((("status")::text = 'BANNED') = ("bannedAt" IS NOT NULL))
 );
 -- Create index "MerchantAccount_applicationId_key" to table: "MerchantAccount"
 CREATE UNIQUE INDEX "MerchantAccount_applicationId_key" ON "MerchantAccount" ("applicationId");
@@ -926,8 +1048,6 @@ CREATE INDEX "MerchantAccount_businessEmail_idx" ON "MerchantAccount" ("business
 CREATE UNIQUE INDEX "MerchantAccount_businessEmail_key" ON "MerchantAccount" ("businessEmail");
 -- Create index "MerchantAccount_businessPhone_countryId_key" to table: "MerchantAccount"
 CREATE UNIQUE INDEX "MerchantAccount_businessPhone_countryId_key" ON "MerchantAccount" ("businessPhone", "countryId");
--- Create index "MerchantAccount_companyRegNumber_countryId_key" to table: "MerchantAccount"
-CREATE UNIQUE INDEX "MerchantAccount_companyRegNumber_countryId_key" ON "MerchantAccount" ("companyRegNumber", "countryId");
 -- Create index "MerchantAccount_countryId_idx" to table: "MerchantAccount"
 CREATE INDEX "MerchantAccount_countryId_idx" ON "MerchantAccount" ("countryId");
 -- Create index "MerchantAccount_countryId_status_idx" to table: "MerchantAccount"
@@ -938,8 +1058,8 @@ CREATE INDEX "MerchantAccount_createdAt_idx" ON "MerchantAccount" ("createdAt");
 CREATE INDEX "MerchantAccount_deletedAt_idx" ON "MerchantAccount" ("deletedAt");
 -- Create index "MerchantAccount_status_idx" to table: "MerchantAccount"
 CREATE INDEX "MerchantAccount_status_idx" ON "MerchantAccount" ("status");
--- Create index "MerchantAccount_taxRegistrationNumber_countryId_key" to table: "MerchantAccount"
-CREATE UNIQUE INDEX "MerchantAccount_taxRegistrationNumber_countryId_key" ON "MerchantAccount" ("taxRegistrationNumber", "countryId");
+-- Create index "MerchantAccount_legalEntityId_idx" to table: "MerchantAccount"
+CREATE INDEX "MerchantAccount_legalEntityId_idx" ON "MerchantAccount" ("legalEntityId");
 -- Create index "MerchantAccount_userId_idx" to table: "MerchantAccount"
 CREATE INDEX "MerchantAccount_userId_idx" ON "MerchantAccount" ("userId");
 -- Create index "MerchantAccount_userId_key" to table: "MerchantAccount"
@@ -1111,9 +1231,29 @@ CREATE TABLE "Outlet" (
   "clearanceUpdatedAt" timestamp(3) NULL,
   "deliveryFeeMinor" integer NULL,
   "minimumOrderMinor" integer NULL,
+  -- The outlet lifecycle (architecture §2.3), written by the Go merchant
+  -- module only. SUSPENDED while any OutletSuspension is active (PLAN I-4).
+  -- "adminStatus" is reduced to Express compliance's interim marker (ACTIVE /
+  -- SUSPENDED_COMPLIANCE) until Compliance moves to Go (PLAN G-1(b)).
+  "status" "OutletStatus" NOT NULL DEFAULT 'PENDING_ACTIVATION',
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "activatedAt" timestamp(3) NULL,
+  "activatedByAdminId" text NULL,
+  "decommissionedAt" timestamp(3) NULL,
+  "decommissionReason" text NULL,
+  "decommissionedByAdminId" text NULL,
+  -- The outlet's operating format (architecture §3, §6); NULL until the
+  -- outlet application asks for it (Part 2).
+  "operatingFormatId" text NULL,
   PRIMARY KEY ("id"),
   CONSTRAINT "Outlet_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT "Outlet_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  -- An outlet is never deleted with its merchant: lifecycle ends it.
+  CONSTRAINT "Outlet_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "Outlet_operatingFormatId_fkey" FOREIGN KEY ("operatingFormatId") REFERENCES "OperatingFormat" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "Outlet_activatedByAdminId_fkey" FOREIGN KEY ("activatedByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "Outlet_decommissionedByAdminId_fkey" FOREIGN KEY ("decommissionedByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  -- Hand-written (ADR-0006 §6): DECOMMISSIONED carries its time and reason.
+  CONSTRAINT "Outlet_decommissioned_check" CHECK (("status" = 'DECOMMISSIONED'::"OutletStatus") = ("decommissionedAt" IS NOT NULL AND "decommissionReason" IS NOT NULL))
 );
 -- Create index "Outlet_adminStatus_idx" to table: "Outlet"
 CREATE INDEX "Outlet_adminStatus_idx" ON "Outlet" ("adminStatus");
@@ -1125,6 +1265,11 @@ CREATE INDEX "Outlet_clearanceStatus_idx" ON "Outlet" ("clearanceStatus");
 CREATE INDEX "Outlet_latitude_longitude_idx" ON "Outlet" ("latitude", "longitude");
 -- Create index "Outlet_merchantId_idx" to table: "Outlet"
 CREATE INDEX "Outlet_merchantId_idx" ON "Outlet" ("merchantId");
+-- Create index "Outlet_id_merchantId_key" to table: "Outlet"
+-- The target of composite FKs that keep an outlet reference inside its merchant.
+CREATE UNIQUE INDEX "Outlet_id_merchantId_key" ON "Outlet" ("id", "merchantId");
+-- Create index "Outlet_status_idx" to table: "Outlet"
+CREATE INDEX "Outlet_status_idx" ON "Outlet" ("status");
 -- Create index "Outlet_merchantId_name_key" to table: "Outlet"
 CREATE UNIQUE INDEX "Outlet_merchantId_name_key" ON "Outlet" ("merchantId", "name");
 -- Create index "Outlet_slug_idx" to table: "Outlet"
@@ -2224,3 +2369,209 @@ CREATE INDEX "GeographicRestriction_marketplaceAreaId_idx" ON "GeographicRestric
 CREATE INDEX "GeographicRestriction_operationalZoneId_idx" ON "GeographicRestriction" ("operationalZoneId");
 -- Create index "GeographicRestriction_geom_idx" to table: "GeographicRestriction"
 CREATE INDEX "GeographicRestriction_geom_idx" ON "GeographicRestriction" USING GIST ("geom");
+-- ─── Merchant Management, Part 1 (docs/merchant/PLAN.md) ────────────────────
+-- Create "MerchantMember" table
+-- A person's membership of a merchant (architecture §2.4). Keyed by IAM's
+-- MerchantUser (PLAN G-2); an INVITED member has no identity until it
+-- accepts. The member row holds the current role and outlet scope.
+CREATE TABLE "MerchantMember" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "merchantId" text NOT NULL,
+  "merchantUserId" text NULL,
+  "role" "MerchantRole" NOT NULL,
+  "status" "MerchantMemberStatus" NOT NULL,
+  "outletScope" "OutletScopeType" NOT NULL,
+  "joinedAt" timestamp(3) NULL,
+  "removedAt" timestamp(3) NULL,
+  "removedByMerchantUserId" text NULL,
+  "removedByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MerchantMember_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantMember_merchantUserId_fkey" FOREIGN KEY ("merchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantMember_removedByMerchantUserId_fkey" FOREIGN KEY ("removedByMerchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "MerchantMember_removedByAdminId_fkey" FOREIGN KEY ("removedByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  -- Hand-written (ADR-0006 §6). A MERCHANT_ADMIN always covers every outlet.
+  CONSTRAINT "MerchantMember_admin_scope_check" CHECK ("role" <> 'MERCHANT_ADMIN'::"MerchantRole" OR "outletScope" = 'ALL'::"OutletScopeType"),
+  -- INVITED has no identity yet; ACTIVE has one and a join time; REMOVED a removal time.
+  CONSTRAINT "MerchantMember_status_check" CHECK (
+    ("status" = 'INVITED'::"MerchantMemberStatus" AND "merchantUserId" IS NULL AND "removedAt" IS NULL)
+    OR ("status" = 'ACTIVE'::"MerchantMemberStatus" AND "merchantUserId" IS NOT NULL AND "joinedAt" IS NOT NULL AND "removedAt" IS NULL)
+    OR ("status" = 'REMOVED'::"MerchantMemberStatus" AND "removedAt" IS NOT NULL))
+);
+-- Create index "MerchantMember_id_merchantId_key" to table: "MerchantMember"
+CREATE UNIQUE INDEX "MerchantMember_id_merchantId_key" ON "MerchantMember" ("id", "merchantId");
+-- Create index "MerchantMember_merchantId_status_idx" to table: "MerchantMember"
+CREATE INDEX "MerchantMember_merchantId_status_idx" ON "MerchantMember" ("merchantId", "status");
+-- Create index "MerchantMember_merchantUserId_active_key" to table: "MerchantMember"
+-- Hand-written (ADR-0006 §6): one ACTIVE membership per person (architecture §2.4).
+CREATE UNIQUE INDEX "MerchantMember_merchantUserId_active_key" ON "MerchantMember" ("merchantUserId") WHERE ("status" = 'ACTIVE'::"MerchantMemberStatus");
+-- Create index "MerchantMember_merchantId_merchantUserId_key" to table: "MerchantMember"
+-- Hand-written (ADR-0006 §6): a person is a merchant's member once, while not REMOVED.
+CREATE UNIQUE INDEX "MerchantMember_merchantId_merchantUserId_key" ON "MerchantMember" ("merchantId", "merchantUserId") WHERE ("status" <> 'REMOVED'::"MerchantMemberStatus");
+-- Create "MerchantMemberOutlet" table
+-- The outlets a RESTRICTED member covers. The composite FKs keep both the
+-- member and the outlet inside one merchant.
+CREATE TABLE "MerchantMemberOutlet" (
+  "memberId" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "outletId" text NOT NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("memberId", "outletId"),
+  CONSTRAINT "MerchantMemberOutlet_memberId_merchantId_fkey" FOREIGN KEY ("memberId", "merchantId") REFERENCES "MerchantMember" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MerchantMemberOutlet_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create index "MerchantMemberOutlet_outletId_idx" to table: "MerchantMemberOutlet"
+CREATE INDEX "MerchantMemberOutlet_outletId_idx" ON "MerchantMemberOutlet" ("outletId");
+-- Create "MerchantInvitation" table
+-- One offer of membership (PLAN I-5): what was offered, to which email, by
+-- whom. Immutable but for its status: a change is a revoke and a reissue.
+-- Only the token's SHA-256 is stored.
+CREATE TABLE "MerchantInvitation" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "merchantId" text NOT NULL,
+  "memberId" text NOT NULL,
+  "email" text NOT NULL,
+  "role" "MerchantRole" NOT NULL,
+  "outletScope" "OutletScopeType" NOT NULL,
+  "tokenHash" text NOT NULL,
+  "expiresAt" timestamp(3) NOT NULL,
+  "status" "MerchantInvitationStatus" NOT NULL DEFAULT 'PENDING',
+  "invitedByMerchantUserId" text NOT NULL,
+  "acceptedAt" timestamp(3) NULL,
+  "acceptedByMerchantUserId" text NULL,
+  "revokedAt" timestamp(3) NULL,
+  "revokedByMerchantUserId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MerchantInvitation_memberId_merchantId_fkey" FOREIGN KEY ("memberId", "merchantId") REFERENCES "MerchantMember" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantInvitation_invitedByMerchantUserId_fkey" FOREIGN KEY ("invitedByMerchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantInvitation_acceptedByMerchantUserId_fkey" FOREIGN KEY ("acceptedByMerchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantInvitation_revokedByMerchantUserId_fkey" FOREIGN KEY ("revokedByMerchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "MerchantInvitation_email_lower_check" CHECK ("email" = lower("email")),
+  CONSTRAINT "MerchantInvitation_admin_scope_check" CHECK ("role" <> 'MERCHANT_ADMIN'::"MerchantRole" OR "outletScope" = 'ALL'::"OutletScopeType"),
+  CONSTRAINT "MerchantInvitation_status_check" CHECK (
+    ("status" = 'PENDING'::"MerchantInvitationStatus" AND "acceptedAt" IS NULL AND "revokedAt" IS NULL)
+    OR ("status" = 'ACCEPTED'::"MerchantInvitationStatus" AND "acceptedAt" IS NOT NULL AND "acceptedByMerchantUserId" IS NOT NULL)
+    OR ("status" = 'REVOKED'::"MerchantInvitationStatus" AND "revokedAt" IS NOT NULL))
+);
+-- Create index "MerchantInvitation_tokenHash_key" to table: "MerchantInvitation"
+CREATE UNIQUE INDEX "MerchantInvitation_tokenHash_key" ON "MerchantInvitation" ("tokenHash");
+-- Create index "MerchantInvitation_memberId_idx" to table: "MerchantInvitation"
+CREATE INDEX "MerchantInvitation_memberId_idx" ON "MerchantInvitation" ("memberId");
+-- Create index "MerchantInvitation_merchantId_email_pending_key" to table: "MerchantInvitation"
+-- Hand-written (ADR-0006 §6): one open invitation per email per merchant.
+CREATE UNIQUE INDEX "MerchantInvitation_merchantId_email_pending_key" ON "MerchantInvitation" ("merchantId", "email") WHERE ("status" = 'PENDING'::"MerchantInvitationStatus");
+-- Create "MerchantInvitationOutlet" table
+CREATE TABLE "MerchantInvitationOutlet" (
+  "invitationId" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "outletId" text NOT NULL,
+  PRIMARY KEY ("invitationId", "outletId"),
+  CONSTRAINT "MerchantInvitationOutlet_invitationId_fkey" FOREIGN KEY ("invitationId") REFERENCES "MerchantInvitation" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MerchantInvitationOutlet_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create "MerchantSuspension" table
+-- One suspension of a merchant (PLAN I-4). The merchant is SUSPENDED while
+-- any is active: not lifted, and not past its end. Lifting one source never
+-- lifts another.
+CREATE TABLE "MerchantSuspension" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "merchantId" text NOT NULL,
+  "source" "SuspensionSource" NOT NULL,
+  "reason" text NOT NULL,
+  "startsAt" timestamp(3) NOT NULL,
+  "endsAt" timestamp(3) NULL,
+  "createdByAdminId" text NULL,
+  "liftedAt" timestamp(3) NULL,
+  "liftedByAdminId" text NULL,
+  "liftReason" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MerchantSuspension_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantSuspension_createdByAdminId_fkey" FOREIGN KEY ("createdByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "MerchantSuspension_liftedByAdminId_fkey" FOREIGN KEY ("liftedByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "MerchantSuspension_period_check" CHECK ("endsAt" IS NULL OR "endsAt" > "startsAt")
+);
+-- Create index "MerchantSuspension_merchantId_open_idx" to table: "MerchantSuspension"
+CREATE INDEX "MerchantSuspension_merchantId_open_idx" ON "MerchantSuspension" ("merchantId") WHERE ("liftedAt" IS NULL);
+-- Create "OutletSuspension" table
+-- One suspension of an outlet (PLAN I-4), as MerchantSuspension.
+CREATE TABLE "OutletSuspension" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "outletId" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "source" "SuspensionSource" NOT NULL,
+  "reason" text NOT NULL,
+  "startsAt" timestamp(3) NOT NULL,
+  "endsAt" timestamp(3) NULL,
+  "createdByAdminId" text NULL,
+  "liftedAt" timestamp(3) NULL,
+  "liftedByAdminId" text NULL,
+  "liftReason" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "OutletSuspension_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OutletSuspension_createdByAdminId_fkey" FOREIGN KEY ("createdByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "OutletSuspension_liftedByAdminId_fkey" FOREIGN KEY ("liftedByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "OutletSuspension_period_check" CHECK ("endsAt" IS NULL OR "endsAt" > "startsAt")
+);
+-- Create index "OutletSuspension_outletId_open_idx" to table: "OutletSuspension"
+CREATE INDEX "OutletSuspension_outletId_open_idx" ON "OutletSuspension" ("outletId") WHERE ("liftedAt" IS NULL);
+-- Create "MerchantProfileBusinessCategory" table
+CREATE TABLE "MerchantProfileBusinessCategory" (
+  "merchantProfileId" text NOT NULL,
+  "businessCategoryId" text NOT NULL,
+  PRIMARY KEY ("merchantProfileId", "businessCategoryId"),
+  CONSTRAINT "MerchantProfileBusinessCategory_merchantProfileId_fkey" FOREIGN KEY ("merchantProfileId") REFERENCES "MerchantProfile" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MerchantProfileBusinessCategory_businessCategoryId_fkey" FOREIGN KEY ("businessCategoryId") REFERENCES "BusinessCategory" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create index "MerchantProfileBusinessCategory_businessCategoryId_idx" to table: "MerchantProfileBusinessCategory"
+CREATE INDEX "MerchantProfileBusinessCategory_businessCategoryId_idx" ON "MerchantProfileBusinessCategory" ("businessCategoryId");
+-- Create "OutletProfile" table
+-- An outlet's overrides of its merchant's profile (architecture §3): a NULL
+-- field inherits the merchant's value.
+CREATE TABLE "OutletProfile" (
+  "outletId" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "displayName" text NULL,
+  "tagline" text NULL,
+  "description" text NULL,
+  "publicEmail" text NULL,
+  "publicPhone" text NULL,
+  "logoStorageKey" text NULL,
+  "coverStorageKey" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("outletId"),
+  CONSTRAINT "OutletProfile_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create "OutletProfileBusinessCategory" table
+-- ADD a category the merchant lacks, or EXCLUDE one it has; no row inherits.
+CREATE TABLE "OutletProfileBusinessCategory" (
+  "outletId" text NOT NULL,
+  "businessCategoryId" text NOT NULL,
+  "mode" "ProfileOverrideMode" NOT NULL,
+  PRIMARY KEY ("outletId", "businessCategoryId"),
+  CONSTRAINT "OutletProfileBusinessCategory_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "OutletProfile" ("outletId") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "OutletProfileBusinessCategory_businessCategoryId_fkey" FOREIGN KEY ("businessCategoryId") REFERENCES "BusinessCategory" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create "OutletProfileCuisine" table
+CREATE TABLE "OutletProfileCuisine" (
+  "outletId" text NOT NULL,
+  "cuisineId" text NOT NULL,
+  "mode" "ProfileOverrideMode" NOT NULL,
+  PRIMARY KEY ("outletId", "cuisineId"),
+  CONSTRAINT "OutletProfileCuisine_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "OutletProfile" ("outletId") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "OutletProfileCuisine_cuisineId_fkey" FOREIGN KEY ("cuisineId") REFERENCES "Cuisine" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Modify "AuditLog" table
+-- Declared here because "MerchantUser" is created after "AuditLog".
+ALTER TABLE "AuditLog" ADD CONSTRAINT "AuditLog_merchantUserId_fkey" FOREIGN KEY ("merchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
