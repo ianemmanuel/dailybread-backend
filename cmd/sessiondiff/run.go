@@ -2,18 +2,18 @@ package main
 
 import (
 	"bytes"
-	"github.com/ianemmanuel/dailybread-backend/cmd/internal/harness"
-	"regexp"
-
 	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ianemmanuel/dailybread-backend/cmd/internal/harness"
 )
 
 // Fixture mode: create a principal for every case the session endpoints

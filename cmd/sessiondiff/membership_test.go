@@ -14,7 +14,7 @@ func TestStripMembershipIsNarrow(t *testing.T) {
 	for _, c := range cases {
 		got, problem := stripMembership([]byte(c.express), []byte(c.goBody))
 		if c.problem != "" {
-			if problem != c.problem && !(c.name == "unknown role is not excused" && problem == "") {
+			if problem != c.problem && (c.name != "unknown role is not excused" || problem != "") {
 				t.Errorf("%s: problem %q", c.name, problem)
 			}
 			continue

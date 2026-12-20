@@ -133,6 +133,46 @@
 		reverse_proxy {$GO_UPSTREAM}
 	}
 
+	# The merchant's public profile (PLAN 1.7): every method and sub-path.
+	@goMerchantProfile {
+		path_regexp ^/api/merchant/v1/profile(/.*)?$
+	}
+	handle @goMerchantProfile {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+	# Outlet registration, editing and the primary outlet (PLAN 1.8). The reads,
+	# availability, hours and documents under /outlets stay Express's, so these
+	# are matched by method AND path.
+	@goOutletCreate {
+		method POST
+		path_regexp ^/api/merchant/v1/outlets/?$
+	}
+	handle @goOutletCreate {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+	@goOutletEdit {
+		method PATCH
+		path_regexp ^/api/merchant/v1/outlets/[^/]+/?$
+	}
+	handle @goOutletEdit {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+	@goOutletPrimary {
+		method POST
+		path_regexp ^/api/merchant/v1/outlets/[^/]+/set-primary/?$
+	}
+	handle @goOutletPrimary {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+	# The ERP's profile and outlet review decisions (PLAN 1.7, 1.8).
+	@goMerchantReview {
+		method POST
+		path_regexp ^/api/admin/v1/merchants/(profiles|outlets)/[^/]+/(approve|reject)/?$
+	}
+	handle @goMerchantReview {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+
 	handle {
 		reverse_proxy {$EXPRESS_UPSTREAM}
 	}

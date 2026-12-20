@@ -2176,6 +2176,16 @@ CREATE TABLE "OutboxMessage" (
 CREATE INDEX "OutboxMessage_nextAttemptAt_idx" ON "OutboxMessage" ("nextAttemptAt");
 -- Create index "OutboxMessage_topic_key_idx" to table: "OutboxMessage"
 CREATE INDEX "OutboxMessage_topic_key_idx" ON "OutboxMessage" ("topic", "key");
+-- TEMPORARY migration bridge (merchant PLAN 1.7): which merchant.profile.flagged
+-- outbox messages the Express backend has already turned into admin
+-- notifications. Written ONLY by Express (its delivery job); Go never reads or
+-- writes it. No foreign key on purpose: it must not constrain Go's outbox
+-- housekeeping. Dropped when the notification fan-out moves to Go.
+CREATE TABLE "ProfileFlagDelivery" (
+  "outboxMessageId" text NOT NULL,
+  "deliveredAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("outboxMessageId")
+);
 
 -- Geography slice 5 (Go ADR-0003 §2.4, ADR-0004 §6): where DailyBread
 -- establishes a presence; the market a customer browses. Written only by the
