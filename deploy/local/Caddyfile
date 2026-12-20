@@ -119,6 +119,13 @@
 	handle @goMerchantDirectory {
 		reverse_proxy {$GO_UPSTREAM}
 	}
+	# Outlet profile overrides (PLAN 1.9): new routes, Go only.
+	@goOutletProfile {
+		path_regexp ^/api/(merchant/v1/outlets|admin/v1/merchants/outlets)/[^/]+/profile/?$
+	}
+	handle @goOutletProfile {
+		reverse_proxy {$GO_UPSTREAM}
+	}
 	@goMerchantLifecycle {
 		path_regexp ^/api/admin/v1/merchants/(accounts/[^/]+/(suspend|reinstate|ban|unban|legal-entity)|outlets/[^/]+/(suspend|reinstate|ban|unban|decommission|activate))/?$
 	}

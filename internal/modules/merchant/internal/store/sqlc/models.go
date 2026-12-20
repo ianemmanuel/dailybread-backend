@@ -335,6 +335,48 @@ func (ns NullOutletScopeType) Value() (driver.Value, error) {
 	return string(ns.OutletScopeType), nil
 }
 
+type ProfileOverrideMode string
+
+const (
+	ProfileOverrideModeADD     ProfileOverrideMode = "ADD"
+	ProfileOverrideModeEXCLUDE ProfileOverrideMode = "EXCLUDE"
+)
+
+func (e *ProfileOverrideMode) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ProfileOverrideMode(s)
+	case string:
+		*e = ProfileOverrideMode(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ProfileOverrideMode: %T", src)
+	}
+	return nil
+}
+
+type NullProfileOverrideMode struct {
+	ProfileOverrideMode ProfileOverrideMode
+	Valid               bool // Valid is true if ProfileOverrideMode is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullProfileOverrideMode) Scan(value interface{}) error {
+	if value == nil {
+		ns.ProfileOverrideMode, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ProfileOverrideMode.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullProfileOverrideMode) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ProfileOverrideMode), nil
+}
+
 type SuspensionSource string
 
 const (

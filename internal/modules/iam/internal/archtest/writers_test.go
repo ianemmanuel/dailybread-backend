@@ -23,7 +23,8 @@ var soleWriters = []struct {
 		"AdminPermission", "AdminRole", "AdminRolePermission"}, "modules/iam/internal/realms/admin/"},
 	{[]string{"Country", "City", "MarketplaceArea", "GeographyRevision", "OperationalZone", "GeographicRestriction"}, "modules/geography/internal/store/"},
 	{[]string{"MerchantMember", "MerchantMemberOutlet", "MerchantInvitation", "MerchantInvitationOutlet",
-		"MerchantSuspension", "OutletSuspension", "LegalEntity"}, "modules/merchant/internal/store/"},
+		"MerchantSuspension", "OutletSuspension", "LegalEntity",
+		"OutletProfile", "OutletProfileBusinessCategory", "OutletProfileCuisine"}, "modules/merchant/internal/store/"},
 }
 
 // writeRe matches a SQL write to one of tables, quoted as in Go source

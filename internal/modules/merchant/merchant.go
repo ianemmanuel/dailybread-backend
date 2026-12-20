@@ -19,6 +19,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/members"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/merchants"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/outlets"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/profiles"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/session"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
@@ -69,6 +70,7 @@ type Module struct {
 	members   *members.Handlers
 	merchants *merchants.Handlers
 	lifecycle *outlets.Lifecycle
+	profiles  *profiles.Handlers
 }
 
 // New returns the module over db (a pool, or a transaction in tests).
@@ -90,6 +92,7 @@ func New(db store.TxDB, d Deps) *Module {
 		members:   &members.Handlers{Store: st, Mail: d.Mail, AppURL: d.MerchantAppURL},
 		merchants: &merchants.Handlers{Store: st, Sessions: sessions},
 		lifecycle: &outlets.Lifecycle{Store: st},
+		profiles:  &profiles.Handlers{Store: st},
 	}
 }
 
@@ -118,6 +121,13 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	// The invitee has no merchant yet: any signed-in, unbanned principal.
 	r.Merchant.Handle("POST /api/merchant/v1/invitations/preview", iam.MerchantNotBanned(), m.members.Preview)
 	r.Merchant.Handle("POST /api/merchant/v1/invitations/accept", iam.MerchantNotBanned(), m.members.Accept)
+
+	// An outlet's profile overrides (PLAN 1.9): new routes. Reading needs
+	// outlets.read, writing outlets.profile.manage (MERCHANT_ADMIN); an outlet
+	// outside the member's scope, or another merchant's, is 404.
+	r.Merchant.Handle("GET /api/merchant/v1/outlets/{outletId}/profile", g.OutletPermission(access.OutletsRead, "outletId"), m.profiles.Get)
+	r.Merchant.Handle("PUT /api/merchant/v1/outlets/{outletId}/profile", g.OutletPermission(access.OutletProfileManage, "outletId"), m.profiles.Put)
+	r.Admin.Handle("GET /api/admin/v1/merchants/outlets/{outletId}/profile", iam.Permission(iam.PermMerchantsOutletsRead), m.profiles.AdminGet)
 
 	// The merchant lifecycle in the ERP (PLAN 1.6), on Express's paths.
 	acc := "/api/admin/v1/merchants/accounts/{id}"
