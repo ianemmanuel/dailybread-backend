@@ -32,6 +32,13 @@ type Module interface {
 	RegisterRoutes(r httpx.Routes)
 }
 
+// Jobs is a module with scheduled work (e.g. expiring timed suspensions).
+// App.Run runs RunJobs beside the outbox worker until shutdown begins; each
+// job takes its advisory lock (ADR-0004), so two processes never overlap.
+type Jobs interface {
+	RunJobs(ctx context.Context, log *slog.Logger)
+}
+
 // Deps are the platform services modules are built from.
 type Deps struct {
 	Config config.Config
@@ -58,6 +65,7 @@ type App struct {
 	health *health.Checker
 	router *httpx.Router
 	outbox *outbox.Outbox
+	jobs   []Jobs
 }
 
 // New connects to the database and mounts every enabled module.
@@ -83,7 +91,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		log.Warn("Rate limiting is OFF (RATE_LIMIT_ENABLED=false)")
 	}
 	log.Info("✓ Routes mounted", slog.Int("routes", len(router.Routes())), slog.Int("modules", len(mods.enabled())))
-	return &App{deps: deps, health: hc, router: router, outbox: mods.outbox}, nil
+	var jobs []Jobs
+	for _, m := range mods.enabled() {
+		if j, ok := m.(Jobs); ok {
+			jobs = append(jobs, j)
+		}
+	}
+	return &App{deps: deps, health: hc, router: router, outbox: mods.outbox, jobs: jobs}, nil
 }
 
 // buildRouter mounts health and every module. It touches no database, so the
@@ -142,6 +156,11 @@ func (a *App) Run(ctx context.Context) error {
 	workerDone := make(chan struct{})
 	go func() { defer close(workerDone); a.outbox.Run(workerCtx) }()
 	defer func() { stopWorker(); <-workerDone }()
+	for _, j := range a.jobs {
+		done := make(chan struct{})
+		go func() { defer close(done); j.RunJobs(workerCtx, log) }()
+		defer func() { stopWorker(); <-done }()
+	}
 	a.health.MarkReady()
 	log.Info("✓ Server listening", slog.String("addr", addr), slog.String("env", string(a.deps.Config.Env)))
 

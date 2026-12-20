@@ -77,6 +77,13 @@ const (
 	PermMerchantsAppealsRead         = admin.PermMerchantsAppealsRead
 	PermMerchantsProfilesModerate    = admin.PermMerchantsProfilesModerate
 	PermMerchantsMealsModerate       = admin.PermMerchantsMealsModerate
+	PermMerchantsAccountsRead        = admin.PermMerchantsAccountsRead
+	PermMerchantsAccountsSuspend     = admin.PermMerchantsAccountsSuspend
+	PermMerchantsAccountsReinstate   = admin.PermMerchantsAccountsReinstate
+	PermMerchantsAccountsBan         = admin.PermMerchantsAccountsBan
+	PermMerchantsLegalEntitiesManage = admin.PermMerchantsLegalEntitiesManage
+	PermMerchantsOutletsRead         = admin.PermMerchantsOutletsRead
+	PermMerchantsOutletsModerate     = admin.PermMerchantsOutletsModerate
 	PermSettingsGeographyRead        = admin.PermSettingsGeographyRead
 	PermSettingsGeographyWrite       = admin.PermSettingsGeographyWrite
 	PermSettingsZonesRead            = admin.PermSettingsZonesRead

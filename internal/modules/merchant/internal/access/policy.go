@@ -5,10 +5,13 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
@@ -26,6 +29,22 @@ var (
 // exist or is deleted).
 type StatusReader interface {
 	MerchantStatus(ctx context.Context, merchantID string) (string, error)
+}
+
+// StoreStatus reads the status the gate applies from the store: a timed
+// suspension that has ended is over even before the expiry job records it.
+type StoreStatus struct {
+	Store *store.Store
+	Now   func() time.Time
+}
+
+// MerchantStatus implements StatusReader.
+func (s StoreStatus) MerchantStatus(ctx context.Context, merchantID string) (string, error) {
+	now := time.Now()
+	if s.Now != nil {
+		now = s.Now()
+	}
+	return s.Store.Q.EffectiveMerchantStatus(ctx, sqlc.EffectiveMerchantStatusParams{MerchantID: merchantID, Now: store.TS(now)})
 }
 
 // Caller is the member a gated request acts as.

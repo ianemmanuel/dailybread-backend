@@ -155,6 +155,29 @@ func (q *Queries) CountActiveAdmins(ctx context.Context, merchantID string) (int
 	return column_1, err
 }
 
+const effectiveMerchantStatus = `-- name: EffectiveMerchantStatus :one
+SELECT (CASE
+          WHEN "status" = 'SUSPENDED' AND "suspensionUntil" IS NOT NULL AND "suspensionUntil" <= $1 THEN 'ACTIVE'
+          ELSE "status"::text
+        END)::text
+FROM "MerchantAccount" WHERE "id" = $2 AND "deletedAt" IS NULL
+`
+
+type EffectiveMerchantStatusParams struct {
+	Now        pgtype.Timestamp
+	MerchantID string
+}
+
+// The status the route gate applies (merchant PLAN 1.2, I-4): a suspension
+// whose every open record has ended is over, even before the expiry job
+// records it (suspensionUntil is NULL while any open record is open-ended).
+func (q *Queries) EffectiveMerchantStatus(ctx context.Context, arg EffectiveMerchantStatusParams) (string, error) {
+	row := q.db.QueryRow(ctx, effectiveMerchantStatus, arg.Now, arg.MerchantID)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const hasActiveMembership = `-- name: HasActiveMembership :one
 SELECT EXISTS (SELECT 1 FROM "MerchantMember" WHERE "merchantUserId" = $1 AND "status" = 'ACTIVE')
 `
@@ -529,7 +552,7 @@ const merchantStatusOf = `-- name: MerchantStatusOf :one
 SELECT "status"::text FROM "MerchantAccount" WHERE "id" = $1 AND "deletedAt" IS NULL
 `
 
-// The merchant's lifecycle status, for the route gate (merchant PLAN 1.2).
+// The merchant's stored lifecycle status.
 func (q *Queries) MerchantStatusOf(ctx context.Context, merchantID string) (string, error) {
 	row := q.db.QueryRow(ctx, merchantStatusOf, merchantID)
 	var status string

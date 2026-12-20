@@ -10,11 +10,14 @@ package merchant
 
 import (
 	"context"
+	"log/slog"
+	"time"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/access"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/events"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/members"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/merchants"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/session"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
@@ -59,6 +62,7 @@ type Module struct {
 	countries *store.Countries
 	outlets   *store.Outlets
 	members   *members.Handlers
+	merchants *merchants.Handlers
 }
 
 // New returns the module over db (a pool, or a transaction in tests).
@@ -71,12 +75,13 @@ func New(db store.TxDB, d Deps) *Module {
 	st := store.New(db, out)
 	return &Module{
 		store:     st,
-		gate:      access.Gate{Merchants: statusReader{st}},
+		gate:      access.Gate{Merchants: access.StoreStatus{Store: st}},
 		tenants:   &access.Tenants{Store: st},
 		sessions:  session.New(db),
 		countries: store.NewCountries(db),
 		outlets:   store.NewOutlets(db),
 		members:   &members.Handlers{Store: st, Mail: d.Mail, AppURL: d.MerchantAppURL},
+		merchants: &merchants.Handlers{Store: st},
 	}
 }
 
@@ -101,13 +106,24 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	// The invitee has no merchant yet: any signed-in, unbanned principal.
 	r.Merchant.Handle("POST /api/merchant/v1/invitations/preview", iam.MerchantNotBanned(), m.members.Preview)
 	r.Merchant.Handle("POST /api/merchant/v1/invitations/accept", iam.MerchantNotBanned(), m.members.Accept)
+
+	// The merchant lifecycle in the ERP (PLAN 1.6), on Express's paths.
+	acc := "/api/admin/v1/merchants/accounts/{id}"
+	r.Admin.Handle("POST "+acc+"/suspend", iam.Permission(iam.PermMerchantsAccountsSuspend), m.merchants.Suspend)
+	r.Admin.Handle("POST "+acc+"/reinstate", iam.Permission(iam.PermMerchantsAccountsReinstate), m.merchants.Reinstate)
+	r.Admin.Handle("POST "+acc+"/ban", iam.Permission(iam.PermMerchantsAccountsBan), m.merchants.Ban)
+	r.Admin.Handle("POST "+acc+"/unban", iam.Permission(iam.PermMerchantsAccountsBan), m.merchants.Unban)
+	legal := iam.Permission(iam.PermMerchantsLegalEntitiesManage)
+	r.Admin.Handle("POST "+acc+"/legal-entity", legal, m.merchants.CreateLegalEntity)
+	r.Admin.Handle("PUT "+acc+"/legal-entity", legal, m.merchants.LinkLegalEntity)
+	r.Admin.Handle("DELETE "+acc+"/legal-entity", legal, m.merchants.UnlinkLegalEntity)
+	r.Admin.Handle("GET /api/admin/v1/merchants/legal-entities/{id}", iam.Permission(iam.PermMerchantsAccountsRead), m.merchants.GetLegalEntity)
 }
 
-// statusReader answers access.StatusReader from the store.
-type statusReader struct{ s *store.Store }
-
-func (s statusReader) MerchantStatus(ctx context.Context, merchantID string) (string, error) {
-	return s.s.Q.MerchantStatusOf(ctx, merchantID)
+// RunJobs runs the module's scheduled work until ctx ends: the expiry of
+// timed suspensions, every minute.
+func (m *Module) RunJobs(ctx context.Context, log *slog.Logger) {
+	merchants.RunExpiry(ctx, m.store, time.Now, time.Minute, log)
 }
 
 // MerchantsFor implements iam.TenantResolver.

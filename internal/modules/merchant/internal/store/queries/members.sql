@@ -147,8 +147,18 @@ FROM "MerchantAccount" a LEFT JOIN "MerchantProfile" p ON p."merchantAccountId" 
 WHERE a."id" = @merchant_id;
 
 -- name: MerchantStatusOf :one
--- The merchant's lifecycle status, for the route gate (merchant PLAN 1.2).
+-- The merchant's stored lifecycle status.
 SELECT "status"::text FROM "MerchantAccount" WHERE "id" = @merchant_id AND "deletedAt" IS NULL;
+
+-- name: EffectiveMerchantStatus :one
+-- The status the route gate applies (merchant PLAN 1.2, I-4): a suspension
+-- whose every open record has ended is over, even before the expiry job
+-- records it (suspensionUntil is NULL while any open record is open-ended).
+SELECT (CASE
+          WHEN "status" = 'SUSPENDED' AND "suspensionUntil" IS NOT NULL AND "suspensionUntil" <= @now THEN 'ACTIVE'
+          ELSE "status"::text
+        END)::text
+FROM "MerchantAccount" WHERE "id" = @merchant_id AND "deletedAt" IS NULL;
 
 -- name: HasOpenApplication :one
 -- A login with a non-terminal application may not accept an invitation

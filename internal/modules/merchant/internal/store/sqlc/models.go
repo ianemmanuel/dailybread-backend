@@ -334,3 +334,45 @@ func (ns NullOutletScopeType) Value() (driver.Value, error) {
 	}
 	return string(ns.OutletScopeType), nil
 }
+
+type SuspensionSource string
+
+const (
+	SuspensionSourcePLATFORM   SuspensionSource = "PLATFORM"
+	SuspensionSourceCOMPLIANCE SuspensionSource = "COMPLIANCE"
+)
+
+func (e *SuspensionSource) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = SuspensionSource(s)
+	case string:
+		*e = SuspensionSource(s)
+	default:
+		return fmt.Errorf("unsupported scan type for SuspensionSource: %T", src)
+	}
+	return nil
+}
+
+type NullSuspensionSource struct {
+	SuspensionSource SuspensionSource
+	Valid            bool // Valid is true if SuspensionSource is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullSuspensionSource) Scan(value interface{}) error {
+	if value == nil {
+		ns.SuspensionSource, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.SuspensionSource.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullSuspensionSource) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.SuspensionSource), nil
+}
