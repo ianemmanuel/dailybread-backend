@@ -18,6 +18,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/events"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/members"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/merchants"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/outlets"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/session"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
@@ -43,6 +44,10 @@ type (
 // VerifiedMerchantEmail), for invitation acceptance.
 type EmailVerifier = members.EmailVerifier
 
+// OutletGeography answers whether ordering is permitted at an outlet's
+// point (Geography's point policy), for manual activation.
+type OutletGeography = outlets.Geography
+
 // Deps are what the module is built from besides its database.
 type Deps struct {
 	// Outbox carries the module's events; nil in route tests.
@@ -63,6 +68,7 @@ type Module struct {
 	outlets   *store.Outlets
 	members   *members.Handlers
 	merchants *merchants.Handlers
+	lifecycle *outlets.Lifecycle
 }
 
 // New returns the module over db (a pool, or a transaction in tests).
@@ -82,12 +88,17 @@ func New(db store.TxDB, d Deps) *Module {
 		outlets:   store.NewOutlets(db),
 		members:   &members.Handlers{Store: st, Mail: d.Mail, AppURL: d.MerchantAppURL},
 		merchants: &merchants.Handlers{Store: st},
+		lifecycle: &outlets.Lifecycle{Store: st},
 	}
 }
 
 // UseEmailVerifier sets the verified-email source (IAM, which is built
 // after this module because it needs the TenantResolver).
 func (m *Module) UseEmailVerifier(v EmailVerifier) { m.members.Verifier = v }
+
+// UseGeography sets the point-policy source (Geography, built after this
+// module because it reads Merchant's outlets).
+func (m *Module) UseGeography(g OutletGeography) { m.lifecycle.Geography = g }
 
 // Name implements app.Module.
 func (*Module) Name() string { return "merchant" }
@@ -118,12 +129,23 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	r.Admin.Handle("PUT "+acc+"/legal-entity", legal, m.merchants.LinkLegalEntity)
 	r.Admin.Handle("DELETE "+acc+"/legal-entity", legal, m.merchants.UnlinkLegalEntity)
 	r.Admin.Handle("GET /api/admin/v1/merchants/legal-entities/{id}", iam.Permission(iam.PermMerchantsAccountsRead), m.merchants.GetLegalEntity)
+
+	// The outlet lifecycle in the ERP (PLAN 1.8). A ban is now a
+	// decommission; unban is refused (terminal).
+	out := "/api/admin/v1/merchants/outlets/{outletId}"
+	moderate := iam.Permission(iam.PermMerchantsOutletsModerate)
+	r.Admin.Handle("POST "+out+"/suspend", moderate, m.lifecycle.Suspend)
+	r.Admin.Handle("POST "+out+"/reinstate", moderate, m.lifecycle.Reinstate)
+	r.Admin.Handle("POST "+out+"/ban", moderate, m.lifecycle.Decommission)
+	r.Admin.Handle("POST "+out+"/decommission", moderate, m.lifecycle.Decommission)
+	r.Admin.Handle("POST "+out+"/unban", moderate, m.lifecycle.Unban)
+	r.Admin.Handle("POST "+out+"/activate", moderate, m.lifecycle.Activate)
 }
 
 // RunJobs runs the module's scheduled work until ctx ends: the expiry of
 // timed suspensions, every minute.
 func (m *Module) RunJobs(ctx context.Context, log *slog.Logger) {
-	merchants.RunExpiry(ctx, m.store, time.Now, time.Minute, log)
+	merchants.RunExpiry(ctx, m.store, time.Now, time.Minute, log, outlets.ExpireDue)
 }
 
 // MerchantsFor implements iam.TenantResolver.

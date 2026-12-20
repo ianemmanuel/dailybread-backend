@@ -281,10 +281,13 @@ func (h *Handlers) Unban(_ http.ResponseWriter, r *http.Request) error {
 	})
 }
 
+// Expirer lifts other timed suspensions (the outlets') inside the same job.
+type Expirer func(ctx context.Context, tx *store.Tx, now time.Time) (int, error)
+
 // ExpireDue lifts every timed suspension whose end has passed, as the
-// system, one merchant at a time; it returns how many it lifted. Only one
-// process runs it at a time (advisory lock ExpiryJob).
-func ExpireDue(ctx context.Context, st *store.Store, now time.Time) (int, error) {
+// system, one merchant at a time, then runs more; it returns how many it
+// lifted. Only one process runs it at a time (advisory lock ExpiryJob).
+func ExpireDue(ctx context.Context, st *store.Store, now time.Time, more ...Expirer) (int, error) {
 	n := 0
 	err := st.Write(ctx, func(tx *store.Tx) error {
 		ok, err := tx.Q.TryJobLock(ctx, ExpiryJob)
@@ -327,17 +330,24 @@ func ExpireDue(ctx context.Context, st *store.Store, now time.Time) (int, error)
 			}
 			n++
 		}
+		for _, e := range more {
+			k, err := e(ctx, tx, now)
+			if err != nil {
+				return err
+			}
+			n += k
+		}
 		return nil
 	})
 	return n, err
 }
 
 // RunExpiry runs ExpireDue every interval until ctx ends.
-func RunExpiry(ctx context.Context, st *store.Store, now func() time.Time, every time.Duration, log *slog.Logger) {
+func RunExpiry(ctx context.Context, st *store.Store, now func() time.Time, every time.Duration, log *slog.Logger, more ...Expirer) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
-		if n, err := ExpireDue(ctx, st, now()); err != nil && ctx.Err() == nil {
+		if n, err := ExpireDue(ctx, st, now(), more...); err != nil && ctx.Err() == nil {
 			log.Error("merchant suspension expiry failed", slog.Any("err", err))
 		} else if n > 0 {
 			log.Info("merchant suspensions expired", slog.Int("count", n))

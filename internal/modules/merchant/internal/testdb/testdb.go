@@ -128,3 +128,28 @@ func Throwaway(t *testing.T) *pgxpool.Pool {
 	t.Cleanup(pool.Close)
 	return pool
 }
+
+// QueryFile is one of the module's sqlc query files.
+type QueryFile struct {
+	Name, SQL string
+}
+
+// QueryFiles reads every file under the module's store/queries, for tests
+// that check what the module's SQL may write.
+func QueryFiles(t *testing.T) []QueryFile {
+	t.Helper()
+	_, file, _, _ := runtime.Caller(0)
+	paths, err := filepath.Glob(filepath.Join(filepath.Dir(file), "..", "store", "queries", "*.sql"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("query files: %v (%d found)", err, len(paths))
+	}
+	out := make([]QueryFile, 0, len(paths))
+	for _, p := range paths {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, QueryFile{Name: filepath.Base(p), SQL: string(b)})
+	}
+	return out
+}

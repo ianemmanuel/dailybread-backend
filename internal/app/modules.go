@@ -1,6 +1,10 @@
 package app
 
 import (
+	"context"
+	"fmt"
+	"time"
+
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance"
@@ -85,7 +89,30 @@ func newModules(d Deps) modules {
 	})
 	// IAM answers the verified email an invitation is accepted with.
 	m.merchant.UseEmailVerifier(m.iam)
+	// Geography answers what an outlet's point permits (manual activation).
+	m.merchant.UseGeography(outletGeography{m.geography})
 	return m
+}
+
+// outletGeography answers merchant.OutletGeography from Geography's point
+// policy: whether ordering is effective at the point, and Geography's
+// reasons when it is not.
+type outletGeography struct{ g *geography.Module }
+
+func (o outletGeography) OrderingAt(ctx context.Context, lat, lng float64, at time.Time) (bool, []string, error) {
+	rs, err := o.g.PointPolicy(ctx, []geography.EvalPoint{{Latitude: lat, Longitude: lng}}, at)
+	if err != nil {
+		return false, nil, err
+	}
+	if len(rs) != 1 {
+		return false, nil, fmt.Errorf("point policy: %d results for 1 point", len(rs))
+	}
+	st := rs[0].Capabilities[geography.CapabilityOrdering]
+	reasons := make([]string, len(st.Reasons))
+	for i, r := range st.Reasons {
+		reasons[i] = string(r)
+	}
+	return st.Effective, reasons, nil
 }
 
 // enabled is THE list of modules the process runs, in mount order.
