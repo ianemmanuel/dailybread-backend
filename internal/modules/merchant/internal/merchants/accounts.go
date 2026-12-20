@@ -1,6 +1,7 @@
 package merchants
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -95,7 +96,7 @@ func (h *Handlers) resolveCountry(r *http.Request, q accountQuery, scope []strin
 		return pgtype.Text{}, nil
 	}
 	id, err := h.Store.Q.CountryIDByRefInScope(r.Context(), sqlc.CountryIDByRefInScopeParams{Ref: q.countryRef, CountryIds: scope})
-	if err == pgx.ErrNoRows {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return pgtype.Text{}, errCountryNotFound
 	}
 	return opt(id), err
@@ -341,7 +342,7 @@ func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	a := adminOf(r)
 	m, err := h.Store.Q.AccountForAdminRead(ctx, r.PathValue("id"))
-	if err == pgx.ErrNoRows || (err == nil && !a.scope.Covers(m.CountryId, "")) {
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !a.scope.Covers(m.CountryId, "")) {
 		return errNotFound
 	}
 	if err != nil {
