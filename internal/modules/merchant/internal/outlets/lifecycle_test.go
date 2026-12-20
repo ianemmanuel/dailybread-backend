@@ -205,7 +205,15 @@ func TestTimedOutletSuspensionExpires(t *testing.T) {
 	until := f.clock.Add(time.Hour).Format(time.RFC3339)
 	want(t, f.call(iam.GlobalScope, f.h.Suspend, o, `{"reason":"cool off","suspendUntil":"`+until+`"}`), 200, "")
 	f.clock = f.clock.Add(2 * time.Hour)
-	n, err := merchants.ExpireDue(context.Background(), f.st, f.clock, ExpireDue)
+	// The job lock is database-wide: another package's open test transaction
+	// can hold it for a moment, so a miss is retried.
+	var n int
+	var err error
+	for i := 0; i < 100 && n == 0; i++ {
+		if n, err = merchants.ExpireDue(context.Background(), f.st, f.clock, ExpireDue); n == 0 {
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
 	if err != nil || n < 1 {
 		t.Fatalf("expire: %d %v", n, err)
 	}

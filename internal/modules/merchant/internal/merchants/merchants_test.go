@@ -183,7 +183,15 @@ func TestTimedSuspensionExpires(t *testing.T) {
 	if g := f.gate(f.merchant); g != "ACTIVE" {
 		t.Fatalf("gate after the end: %s", g)
 	}
-	n, err := ExpireDue(context.Background(), f.st, f.clock)
+	// The job lock is database-wide: another package's open test transaction
+	// can hold it for a moment, so a miss is retried.
+	var n int
+	var err error
+	for i := 0; i < 100 && n == 0; i++ {
+		if n, err = ExpireDue(context.Background(), f.st, f.clock); n == 0 {
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
 	if err != nil || n < 1 {
 		t.Fatalf("expire: %d %v", n, err)
 	}
