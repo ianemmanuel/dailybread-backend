@@ -1227,7 +1227,7 @@ CREATE TABLE "Outlet" (
   "rejectionReason" text NULL,
   "adminSuspensionReason" text NULL,
   "adminBanReason" text NULL,
-  "clearanceStatus" "OutletClearanceStatus" NOT NULL DEFAULT 'CLEARED',
+  "clearanceStatus" "OutletClearanceStatus" NOT NULL DEFAULT 'PENDING_DOCUMENTS',
   "clearanceUpdatedAt" timestamp(3) NULL,
   "deliveryFeeMinor" integer NULL,
   "minimumOrderMinor" integer NULL,

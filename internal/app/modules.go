@@ -51,7 +51,7 @@ func newModules(d Deps) modules {
 			MerchantAppURL: d.Config.MerchantAppURL,
 		}),
 		meals:      meals.New(d.DB),
-		compliance: compliance.New(d.DB),
+		compliance: compliance.New(d.DB, compliance.Deps{Outbox: ob}),
 		finance: finance.New(d.DB, finance.Environment{
 			Production:   d.Config.IsProduction(),
 			SecretNames:  d.Config.FinanceProviderSecretNames,
