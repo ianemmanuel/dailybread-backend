@@ -54,6 +54,11 @@ type Config struct {
 	// FINANCE_PROVIDER_SECRET__* variables (finance.go). TEMPORARY, for the
 	// read-only finance readiness copy (Go ADR-0003 decision 10).
 	FinanceProviderSecretNames []string
+	// ObjectStore is the private R2 bucket (R2_*), the same variables as the
+	// Express backend. Enabled is false when none is set: the routes that
+	// need storage then answer 503 STORAGE_NOT_CONFIGURED; a partial set is
+	// a configuration error.
+	ObjectStore ObjectStore
 	// OSMUserAgent (GEO_USER_AGENT) identifies the ERP's boundary preview to
 	// OpenStreetMap's Nominatim, whose usage policy requires an identifying
 	// User-Agent. Optional; a generic one is used when unset.
@@ -192,6 +197,10 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		}
 		cfg.SMTP.Port = p
 	}
+	store, storeErrs := loadObjectStore(get)
+	cfg.ObjectStore = store
+	errs = append(errs, storeErrs...)
+
 	cfg.MerchantAppURL = strings.TrimRight(get("MERCHANT_APP_URL", "http://localhost:3001"), "/")
 
 	clerk, clerkErrs := loadClerk(get, cfg.Env)

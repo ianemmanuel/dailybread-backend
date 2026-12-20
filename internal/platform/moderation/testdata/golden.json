@@ -1,0 +1,4319 @@
+{
+ "screen": [
+  {
+   "input": "Mama's Kitchen",
+   "flags": []
+  },
+  {
+   "input": "Fresh Bakes & Co",
+   "flags": []
+  },
+  {
+   "input": "Nairobi Grill 254",
+   "flags": []
+  },
+  {
+   "input": "",
+   "flags": []
+  },
+  {
+   "input": " ",
+   "flags": []
+  },
+  {
+   "input": "Hello World",
+   "flags": []
+  },
+  {
+   "input": "Class Action Cafe",
+   "flags": []
+  },
+  {
+   "input": "Scunthorpe Pies",
+   "flags": []
+  },
+  {
+   "input": "Assassin's Burgers",
+   "flags": []
+  },
+  {
+   "input": "Cocktail Hour",
+   "flags": []
+  },
+  {
+   "input": "The Hell's Kitchen",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "hell"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "hell"
+    }
+   ]
+  },
+  {
+   "input": "ahole",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "ahole"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "ahole"
+    }
+   ]
+  },
+  {
+   "input": "AHOLE",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "ahole"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "ahole"
+    }
+   ]
+  },
+  {
+   "input": "Tasty ahole Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "ahole"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "ahole"
+    }
+   ]
+  },
+  {
+   "input": "aholes",
+   "flags": []
+  },
+  {
+   "input": "unahole",
+   "flags": []
+  },
+  {
+   "input": "ahole_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "ahole"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "ahole"
+    }
+   ]
+  },
+  {
+   "input": "a-ahole-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "ahole"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "ahole"
+    }
+   ]
+  },
+  {
+   "input": "a h o l e",
+   "flags": []
+  },
+  {
+   "input": "a.h.o.l.e",
+   "flags": []
+  },
+  {
+   "input": "a*h*o*l*e",
+   "flags": []
+  },
+  {
+   "input": "cock",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cock"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cock"
+    }
+   ]
+  },
+  {
+   "input": "COCK",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cock"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cock"
+    }
+   ]
+  },
+  {
+   "input": "Tasty cock Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cock"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cock"
+    }
+   ]
+  },
+  {
+   "input": "cocks",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cocks"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cocks"
+    }
+   ]
+  },
+  {
+   "input": "uncock",
+   "flags": []
+  },
+  {
+   "input": "cock_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cock"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cock"
+    }
+   ]
+  },
+  {
+   "input": "a-cock-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cock"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cock"
+    }
+   ]
+  },
+  {
+   "input": "c o c k",
+   "flags": []
+  },
+  {
+   "input": "c.o.c.k",
+   "flags": []
+  },
+  {
+   "input": "c*o*c*k",
+   "flags": []
+  },
+  {
+   "input": "fart",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fart"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fart"
+    }
+   ]
+  },
+  {
+   "input": "FART",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fart"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fart"
+    }
+   ]
+  },
+  {
+   "input": "Tasty fart Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fart"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fart"
+    }
+   ]
+  },
+  {
+   "input": "farts",
+   "flags": []
+  },
+  {
+   "input": "unfart",
+   "flags": []
+  },
+  {
+   "input": "fart_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fart"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fart"
+    }
+   ]
+  },
+  {
+   "input": "a-fart-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fart"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fart"
+    }
+   ]
+  },
+  {
+   "input": "f a r t",
+   "flags": []
+  },
+  {
+   "input": "f.a.r.t",
+   "flags": []
+  },
+  {
+   "input": "f*a*r*t",
+   "flags": []
+  },
+  {
+   "input": "knobz",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "knobz"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "knobz"
+    }
+   ]
+  },
+  {
+   "input": "KNOBZ",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "knobz"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "knobz"
+    }
+   ]
+  },
+  {
+   "input": "Tasty knobz Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "knobz"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "knobz"
+    }
+   ]
+  },
+  {
+   "input": "knobzs",
+   "flags": []
+  },
+  {
+   "input": "unknobz",
+   "flags": []
+  },
+  {
+   "input": "knobz_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "knobz"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "knobz"
+    }
+   ]
+  },
+  {
+   "input": "a-knobz-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "knobz"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "knobz"
+    }
+   ]
+  },
+  {
+   "input": "k n o b z",
+   "flags": []
+  },
+  {
+   "input": "k.n.o.b.z",
+   "flags": []
+  },
+  {
+   "input": "k*n*o*b*z",
+   "flags": []
+  },
+  {
+   "input": "orgasim;",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "orgasim"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "orgasim"
+    }
+   ]
+  },
+  {
+   "input": "ORGASIM;",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "orgasim"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "orgasim"
+    }
+   ]
+  },
+  {
+   "input": "Tasty orgasim; Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "orgasim"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "orgasim"
+    }
+   ]
+  },
+  {
+   "input": "orgasim;s",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "orgasim"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "orgasim"
+    }
+   ]
+  },
+  {
+   "input": "unorgasim;",
+   "flags": []
+  },
+  {
+   "input": "orgasim;_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "orgasim"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "orgasim"
+    }
+   ]
+  },
+  {
+   "input": "a-orgasim;-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "orgasim"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "orgasim"
+    }
+   ]
+  },
+  {
+   "input": "o r g a s i m ;",
+   "flags": []
+  },
+  {
+   "input": "o.r.g.a.s.i.m.;",
+   "flags": []
+  },
+  {
+   "input": "o*r*g*a*s*i*m*;",
+   "flags": []
+  },
+  {
+   "input": "pussy",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "pussy"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "pussy"
+    }
+   ]
+  },
+  {
+   "input": "PUSSY",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "pussy"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "pussy"
+    }
+   ]
+  },
+  {
+   "input": "Tasty pussy Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "pussy"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "pussy"
+    }
+   ]
+  },
+  {
+   "input": "pussys",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "pussys"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "pussys"
+    }
+   ]
+  },
+  {
+   "input": "unpussy",
+   "flags": []
+  },
+  {
+   "input": "pussy_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "pussy"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "pussy"
+    }
+   ]
+  },
+  {
+   "input": "a-pussy-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "pussy"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "pussy"
+    }
+   ]
+  },
+  {
+   "input": "p u s s y",
+   "flags": []
+  },
+  {
+   "input": "p.u.s.s.y",
+   "flags": []
+  },
+  {
+   "input": "p*u*s*s*y",
+   "flags": []
+  },
+  {
+   "input": "sluts",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "sluts"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "sluts"
+    }
+   ]
+  },
+  {
+   "input": "SLUTS",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "sluts"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "sluts"
+    }
+   ]
+  },
+  {
+   "input": "Tasty sluts Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "sluts"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "sluts"
+    }
+   ]
+  },
+  {
+   "input": "slutss",
+   "flags": []
+  },
+  {
+   "input": "unsluts",
+   "flags": []
+  },
+  {
+   "input": "sluts_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "sluts"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "sluts"
+    }
+   ]
+  },
+  {
+   "input": "a-sluts-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "sluts"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "sluts"
+    }
+   ]
+  },
+  {
+   "input": "s l u t s",
+   "flags": []
+  },
+  {
+   "input": "s.l.u.t.s",
+   "flags": []
+  },
+  {
+   "input": "s*l*u*t*s",
+   "flags": []
+  },
+  {
+   "input": "cawk",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cawk"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cawk"
+    }
+   ]
+  },
+  {
+   "input": "CAWK",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cawk"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cawk"
+    }
+   ]
+  },
+  {
+   "input": "Tasty cawk Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cawk"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cawk"
+    }
+   ]
+  },
+  {
+   "input": "cawks",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cawks"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cawks"
+    }
+   ]
+  },
+  {
+   "input": "uncawk",
+   "flags": []
+  },
+  {
+   "input": "cawk_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cawk"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cawk"
+    }
+   ]
+  },
+  {
+   "input": "a-cawk-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cawk"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cawk"
+    }
+   ]
+  },
+  {
+   "input": "c a w k",
+   "flags": []
+  },
+  {
+   "input": "c.a.w.k",
+   "flags": []
+  },
+  {
+   "input": "c*a*w*k",
+   "flags": []
+  },
+  {
+   "input": "shi+",
+   "flags": []
+  },
+  {
+   "input": "SHI+",
+   "flags": []
+  },
+  {
+   "input": "Tasty shi+ Place",
+   "flags": []
+  },
+  {
+   "input": "shi+s",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    }
+   ]
+  },
+  {
+   "input": "unshi+",
+   "flags": []
+  },
+  {
+   "input": "shi+_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    }
+   ]
+  },
+  {
+   "input": "a-shi+-b",
+   "flags": []
+  },
+  {
+   "input": "s h i +",
+   "flags": []
+  },
+  {
+   "input": "s.h.i.+",
+   "flags": []
+  },
+  {
+   "input": "s*h*i*+",
+   "flags": []
+  },
+  {
+   "input": "cunt*",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    }
+   ]
+  },
+  {
+   "input": "CUNT*",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    }
+   ]
+  },
+  {
+   "input": "Tasty cunt* Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    }
+   ]
+  },
+  {
+   "input": "cunt*s",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    }
+   ]
+  },
+  {
+   "input": "uncunt*",
+   "flags": []
+  },
+  {
+   "input": "cunt*_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    }
+   ]
+  },
+  {
+   "input": "a-cunt*-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    }
+   ]
+  },
+  {
+   "input": "c u n t *",
+   "flags": []
+  },
+  {
+   "input": "c.u.n.t.*",
+   "flags": []
+  },
+  {
+   "input": "c*u*n*t**",
+   "flags": []
+  },
+  {
+   "input": "injun",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "injun"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "injun"
+    }
+   ]
+  },
+  {
+   "input": "INJUN",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "injun"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "injun"
+    }
+   ]
+  },
+  {
+   "input": "Tasty injun Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "injun"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "injun"
+    }
+   ]
+  },
+  {
+   "input": "injuns",
+   "flags": []
+  },
+  {
+   "input": "uninjun",
+   "flags": []
+  },
+  {
+   "input": "injun_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "injun"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "injun"
+    }
+   ]
+  },
+  {
+   "input": "a-injun-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "injun"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "injun"
+    }
+   ]
+  },
+  {
+   "input": "i n j u n",
+   "flags": []
+  },
+  {
+   "input": "i.n.j.u.n",
+   "flags": []
+  },
+  {
+   "input": "i*n*j*u*n",
+   "flags": []
+  },
+  {
+   "input": "porn",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "porn"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "porn"
+    }
+   ]
+  },
+  {
+   "input": "PORN",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "porn"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "porn"
+    }
+   ]
+  },
+  {
+   "input": "Tasty porn Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "porn"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "porn"
+    }
+   ]
+  },
+  {
+   "input": "porns",
+   "flags": []
+  },
+  {
+   "input": "unporn",
+   "flags": []
+  },
+  {
+   "input": "porn_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "porn"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "porn"
+    }
+   ]
+  },
+  {
+   "input": "a-porn-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "porn"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "porn"
+    }
+   ]
+  },
+  {
+   "input": "p o r n",
+   "flags": []
+  },
+  {
+   "input": "p.o.r.n",
+   "flags": []
+  },
+  {
+   "input": "p*o*r*n",
+   "flags": []
+  },
+  {
+   "input": "yed",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "yed"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "yed"
+    }
+   ]
+  },
+  {
+   "input": "YED",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "yed"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "yed"
+    }
+   ]
+  },
+  {
+   "input": "Tasty yed Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "yed"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "yed"
+    }
+   ]
+  },
+  {
+   "input": "yeds",
+   "flags": []
+  },
+  {
+   "input": "unyed",
+   "flags": []
+  },
+  {
+   "input": "yed_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "yed"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "yed"
+    }
+   ]
+  },
+  {
+   "input": "a-yed-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "yed"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "yed"
+    }
+   ]
+  },
+  {
+   "input": "y e d",
+   "flags": []
+  },
+  {
+   "input": "y.e.d",
+   "flags": []
+  },
+  {
+   "input": "y*e*d",
+   "flags": []
+  },
+  {
+   "input": "bitchers",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bitchers"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bitchers"
+    }
+   ]
+  },
+  {
+   "input": "BITCHERS",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bitchers"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bitchers"
+    }
+   ]
+  },
+  {
+   "input": "Tasty bitchers Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bitchers"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bitchers"
+    }
+   ]
+  },
+  {
+   "input": "bitcherss",
+   "flags": []
+  },
+  {
+   "input": "unbitchers",
+   "flags": []
+  },
+  {
+   "input": "bitchers_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bitchers"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bitchers"
+    }
+   ]
+  },
+  {
+   "input": "a-bitchers-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bitchers"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bitchers"
+    }
+   ]
+  },
+  {
+   "input": "b i t c h e r s",
+   "flags": []
+  },
+  {
+   "input": "b.i.t.c.h.e.r.s",
+   "flags": []
+  },
+  {
+   "input": "b*i*t*c*h*e*r*s",
+   "flags": []
+  },
+  {
+   "input": "cnut",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cnut"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cnut"
+    }
+   ]
+  },
+  {
+   "input": "CNUT",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cnut"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cnut"
+    }
+   ]
+  },
+  {
+   "input": "Tasty cnut Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cnut"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cnut"
+    }
+   ]
+  },
+  {
+   "input": "cnuts",
+   "flags": []
+  },
+  {
+   "input": "uncnut",
+   "flags": []
+  },
+  {
+   "input": "cnut_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cnut"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cnut"
+    }
+   ]
+  },
+  {
+   "input": "a-cnut-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cnut"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cnut"
+    }
+   ]
+  },
+  {
+   "input": "c n u t",
+   "flags": []
+  },
+  {
+   "input": "c.n.u.t",
+   "flags": []
+  },
+  {
+   "input": "c*n*u*t",
+   "flags": []
+  },
+  {
+   "input": "cyberfucked",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cyberfucked"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cyberfucked"
+    }
+   ]
+  },
+  {
+   "input": "CYBERFUCKED",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cyberfucked"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cyberfucked"
+    }
+   ]
+  },
+  {
+   "input": "Tasty cyberfucked Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cyberfucked"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cyberfucked"
+    }
+   ]
+  },
+  {
+   "input": "cyberfuckeds",
+   "flags": []
+  },
+  {
+   "input": "uncyberfucked",
+   "flags": []
+  },
+  {
+   "input": "cyberfucked_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cyberfucked"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cyberfucked"
+    }
+   ]
+  },
+  {
+   "input": "a-cyberfucked-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cyberfucked"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cyberfucked"
+    }
+   ]
+  },
+  {
+   "input": "c y b e r f u c k e d",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    }
+   ]
+  },
+  {
+   "input": "c.y.b.e.r.f.u.c.k.e.d",
+   "flags": []
+  },
+  {
+   "input": "c*y*b*e*r*f*u*c*k*e*d",
+   "flags": []
+  },
+  {
+   "input": "fagots",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fagots"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fagots"
+    }
+   ]
+  },
+  {
+   "input": "FAGOTS",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fagots"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fagots"
+    }
+   ]
+  },
+  {
+   "input": "Tasty fagots Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fagots"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fagots"
+    }
+   ]
+  },
+  {
+   "input": "fagotss",
+   "flags": []
+  },
+  {
+   "input": "unfagots",
+   "flags": []
+  },
+  {
+   "input": "fagots_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fagots"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fagots"
+    }
+   ]
+  },
+  {
+   "input": "a-fagots-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fagots"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fagots"
+    }
+   ]
+  },
+  {
+   "input": "f a g o t s",
+   "flags": []
+  },
+  {
+   "input": "f.a.g.o.t.s",
+   "flags": []
+  },
+  {
+   "input": "f*a*g*o*t*s",
+   "flags": []
+  },
+  {
+   "input": "fuckheads",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fuckheads"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fuckheads"
+    }
+   ]
+  },
+  {
+   "input": "FUCKHEADS",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fuckheads"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fuckheads"
+    }
+   ]
+  },
+  {
+   "input": "Tasty fuckheads Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fuckheads"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fuckheads"
+    }
+   ]
+  },
+  {
+   "input": "fuckheadss",
+   "flags": []
+  },
+  {
+   "input": "unfuckheads",
+   "flags": []
+  },
+  {
+   "input": "fuckheads_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fuckheads"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fuckheads"
+    }
+   ]
+  },
+  {
+   "input": "a-fuckheads-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fuckheads"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fuckheads"
+    }
+   ]
+  },
+  {
+   "input": "f u c k h e a d s",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    }
+   ]
+  },
+  {
+   "input": "f.u.c.k.h.e.a.d.s",
+   "flags": []
+  },
+  {
+   "input": "f*u*c*k*h*e*a*d*s",
+   "flags": []
+  },
+  {
+   "input": "hoer",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "hoer"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "hoer"
+    }
+   ]
+  },
+  {
+   "input": "HOER",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "hoer"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "hoer"
+    }
+   ]
+  },
+  {
+   "input": "Tasty hoer Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "hoer"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "hoer"
+    }
+   ]
+  },
+  {
+   "input": "hoers",
+   "flags": []
+  },
+  {
+   "input": "unhoer",
+   "flags": []
+  },
+  {
+   "input": "hoer_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "hoer"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "hoer"
+    }
+   ]
+  },
+  {
+   "input": "a-hoer-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "hoer"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "hoer"
+    }
+   ]
+  },
+  {
+   "input": "h o e r",
+   "flags": []
+  },
+  {
+   "input": "h.o.e.r",
+   "flags": []
+  },
+  {
+   "input": "h*o*e*r",
+   "flags": []
+  },
+  {
+   "input": "m45terbate",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "m45terbate"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "m45terbate"
+    }
+   ]
+  },
+  {
+   "input": "M45TERBATE",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "m45terbate"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "m45terbate"
+    }
+   ]
+  },
+  {
+   "input": "Tasty m45terbate Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "m45terbate"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "m45terbate"
+    }
+   ]
+  },
+  {
+   "input": "m45terbates",
+   "flags": []
+  },
+  {
+   "input": "unm45terbate",
+   "flags": []
+  },
+  {
+   "input": "m45terbate_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "m45terbate"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "m45terbate"
+    }
+   ]
+  },
+  {
+   "input": "a-m45terbate-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "m45terbate"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "m45terbate"
+    }
+   ]
+  },
+  {
+   "input": "m 4 5 t e r b a t e",
+   "flags": []
+  },
+  {
+   "input": "m.4.5.t.e.r.b.a.t.e",
+   "flags": []
+  },
+  {
+   "input": "m*4*5*t*e*r*b*a*t*e",
+   "flags": []
+  },
+  {
+   "input": "mutha",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    }
+   ]
+  },
+  {
+   "input": "MUTHA",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    }
+   ]
+  },
+  {
+   "input": "Tasty mutha Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    }
+   ]
+  },
+  {
+   "input": "muthas",
+   "flags": []
+  },
+  {
+   "input": "unmutha",
+   "flags": []
+  },
+  {
+   "input": "mutha_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    }
+   ]
+  },
+  {
+   "input": "a-mutha-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    }
+   ]
+  },
+  {
+   "input": "m u t h a",
+   "flags": []
+  },
+  {
+   "input": "m.u.t.h.a",
+   "flags": []
+  },
+  {
+   "input": "m*u*t*h*a",
+   "flags": []
+  },
+  {
+   "input": "phukked",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "phukked"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "phukked"
+    }
+   ]
+  },
+  {
+   "input": "PHUKKED",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "phukked"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "phukked"
+    }
+   ]
+  },
+  {
+   "input": "Tasty phukked Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "phukked"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "phukked"
+    }
+   ]
+  },
+  {
+   "input": "phukkeds",
+   "flags": []
+  },
+  {
+   "input": "unphukked",
+   "flags": []
+  },
+  {
+   "input": "phukked_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "phukked"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "phukked"
+    }
+   ]
+  },
+  {
+   "input": "a-phukked-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "phukked"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "phukked"
+    }
+   ]
+  },
+  {
+   "input": "p h u k k e d",
+   "flags": []
+  },
+  {
+   "input": "p.h.u.k.k.e.d",
+   "flags": []
+  },
+  {
+   "input": "p*h*u*k*k*e*d",
+   "flags": []
+  },
+  {
+   "input": "screwing",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "screwing"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "screwing"
+    }
+   ]
+  },
+  {
+   "input": "SCREWING",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "screwing"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "screwing"
+    }
+   ]
+  },
+  {
+   "input": "Tasty screwing Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "screwing"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "screwing"
+    }
+   ]
+  },
+  {
+   "input": "screwings",
+   "flags": []
+  },
+  {
+   "input": "unscrewing",
+   "flags": []
+  },
+  {
+   "input": "screwing_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "screwing"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "screwing"
+    }
+   ]
+  },
+  {
+   "input": "a-screwing-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "screwing"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "screwing"
+    }
+   ]
+  },
+  {
+   "input": "s c r e w i n g",
+   "flags": []
+  },
+  {
+   "input": "s.c.r.e.w.i.n.g",
+   "flags": []
+  },
+  {
+   "input": "s*c*r*e*w*i*n*g",
+   "flags": []
+  },
+  {
+   "input": "snatch",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "snatch"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "snatch"
+    }
+   ]
+  },
+  {
+   "input": "SNATCH",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "snatch"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "snatch"
+    }
+   ]
+  },
+  {
+   "input": "Tasty snatch Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "snatch"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "snatch"
+    }
+   ]
+  },
+  {
+   "input": "snatchs",
+   "flags": []
+  },
+  {
+   "input": "unsnatch",
+   "flags": []
+  },
+  {
+   "input": "snatch_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "snatch"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "snatch"
+    }
+   ]
+  },
+  {
+   "input": "a-snatch-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "snatch"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "snatch"
+    }
+   ]
+  },
+  {
+   "input": "s n a t c h",
+   "flags": []
+  },
+  {
+   "input": "s.n.a.t.c.h",
+   "flags": []
+  },
+  {
+   "input": "s*n*a*t*c*h",
+   "flags": []
+  },
+  {
+   "input": "wanker",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "wanker"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "wanker"
+    }
+   ]
+  },
+  {
+   "input": "WANKER",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "wanker"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "wanker"
+    }
+   ]
+  },
+  {
+   "input": "Tasty wanker Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "wanker"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "wanker"
+    }
+   ]
+  },
+  {
+   "input": "wankers",
+   "flags": []
+  },
+  {
+   "input": "unwanker",
+   "flags": []
+  },
+  {
+   "input": "wanker_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "wanker"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "wanker"
+    }
+   ]
+  },
+  {
+   "input": "a-wanker-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "wanker"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "wanker"
+    }
+   ]
+  },
+  {
+   "input": "w a n k e r",
+   "flags": []
+  },
+  {
+   "input": "w.a.n.k.e.r",
+   "flags": []
+  },
+  {
+   "input": "w*a*n*k*e*r",
+   "flags": []
+  },
+  {
+   "input": "c0cks",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "c0cks"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "c0cks"
+    }
+   ]
+  },
+  {
+   "input": "C0CKS",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "c0cks"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "c0cks"
+    }
+   ]
+  },
+  {
+   "input": "Tasty c0cks Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "c0cks"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "c0cks"
+    }
+   ]
+  },
+  {
+   "input": "c0ckss",
+   "flags": []
+  },
+  {
+   "input": "unc0cks",
+   "flags": []
+  },
+  {
+   "input": "c0cks_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "c0cks"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "c0cks"
+    }
+   ]
+  },
+  {
+   "input": "a-c0cks-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "c0cks"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "c0cks"
+    }
+   ]
+  },
+  {
+   "input": "c 0 c k s",
+   "flags": []
+  },
+  {
+   "input": "c.0.c.k.s",
+   "flags": []
+  },
+  {
+   "input": "c*0*c*k*s",
+   "flags": []
+  },
+  {
+   "input": "faggit",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "faggit"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "faggit"
+    }
+   ]
+  },
+  {
+   "input": "FAGGIT",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "faggit"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "faggit"
+    }
+   ]
+  },
+  {
+   "input": "Tasty faggit Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "faggit"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "faggit"
+    }
+   ]
+  },
+  {
+   "input": "faggits",
+   "flags": []
+  },
+  {
+   "input": "unfaggit",
+   "flags": []
+  },
+  {
+   "input": "faggit_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "faggit"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "faggit"
+    }
+   ]
+  },
+  {
+   "input": "a-faggit-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "faggit"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "faggit"
+    }
+   ]
+  },
+  {
+   "input": "f a g g i t",
+   "flags": []
+  },
+  {
+   "input": "f.a.g.g.i.t",
+   "flags": []
+  },
+  {
+   "input": "f*a*g*g*i*t",
+   "flags": []
+  },
+  {
+   "input": "japs",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "japs"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "japs"
+    }
+   ]
+  },
+  {
+   "input": "JAPS",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "japs"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "japs"
+    }
+   ]
+  },
+  {
+   "input": "Tasty japs Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "japs"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "japs"
+    }
+   ]
+  },
+  {
+   "input": "japss",
+   "flags": []
+  },
+  {
+   "input": "unjaps",
+   "flags": []
+  },
+  {
+   "input": "japs_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "japs"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "japs"
+    }
+   ]
+  },
+  {
+   "input": "a-japs-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "japs"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "japs"
+    }
+   ]
+  },
+  {
+   "input": "j a p s",
+   "flags": []
+  },
+  {
+   "input": "j.a.p.s",
+   "flags": []
+  },
+  {
+   "input": "j*a*p*s",
+   "flags": []
+  },
+  {
+   "input": "Mutha Fukker",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    },
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fukker"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fukker"
+    }
+   ]
+  },
+  {
+   "input": "MUTHA FUKKER",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    },
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fukker"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fukker"
+    }
+   ]
+  },
+  {
+   "input": "Tasty Mutha Fukker Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    },
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fukker"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fukker"
+    }
+   ]
+  },
+  {
+   "input": "Mutha Fukkers",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    }
+   ]
+  },
+  {
+   "input": "unMutha Fukker",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fukker"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fukker"
+    }
+   ]
+  },
+  {
+   "input": "Mutha Fukker_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    },
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fukker"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fukker"
+    }
+   ]
+  },
+  {
+   "input": "a-Mutha Fukker-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    },
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fukker"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "mutha"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "fukker"
+    }
+   ]
+  },
+  {
+   "input": "M u t h a   F u k k e r",
+   "flags": []
+  },
+  {
+   "input": "M.u.t.h.a. .F.u.k.k.e.r",
+   "flags": []
+  },
+  {
+   "input": "M*u*t*h*a* *F*u*k*k*e*r",
+   "flags": []
+  },
+  {
+   "input": "polack",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "polack"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "polack"
+    }
+   ]
+  },
+  {
+   "input": "POLACK",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "polack"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "polack"
+    }
+   ]
+  },
+  {
+   "input": "Tasty polack Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "polack"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "polack"
+    }
+   ]
+  },
+  {
+   "input": "polacks",
+   "flags": []
+  },
+  {
+   "input": "unpolack",
+   "flags": []
+  },
+  {
+   "input": "polack_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "polack"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "polack"
+    }
+   ]
+  },
+  {
+   "input": "a-polack-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "polack"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "polack"
+    }
+   ]
+  },
+  {
+   "input": "p o l a c k",
+   "flags": []
+  },
+  {
+   "input": "p.o.l.a.c.k",
+   "flags": []
+  },
+  {
+   "input": "p*o*l*a*c*k",
+   "flags": []
+  },
+  {
+   "input": "skanck",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "skanck"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "skanck"
+    }
+   ]
+  },
+  {
+   "input": "SKANCK",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "skanck"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "skanck"
+    }
+   ]
+  },
+  {
+   "input": "Tasty skanck Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "skanck"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "skanck"
+    }
+   ]
+  },
+  {
+   "input": "skancks",
+   "flags": []
+  },
+  {
+   "input": "unskanck",
+   "flags": []
+  },
+  {
+   "input": "skanck_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "skanck"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "skanck"
+    }
+   ]
+  },
+  {
+   "input": "a-skanck-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "skanck"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "skanck"
+    }
+   ]
+  },
+  {
+   "input": "s k a n c k",
+   "flags": []
+  },
+  {
+   "input": "s.k.a.n.c.k",
+   "flags": []
+  },
+  {
+   "input": "s*k*a*n*c*k",
+   "flags": []
+  },
+  {
+   "input": "b!tch",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    }
+   ]
+  },
+  {
+   "input": "B!TCH",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    }
+   ]
+  },
+  {
+   "input": "Tasty b!tch Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    }
+   ]
+  },
+  {
+   "input": "b!tchs",
+   "flags": []
+  },
+  {
+   "input": "unb!tch",
+   "flags": []
+  },
+  {
+   "input": "b!tch_x",
+   "flags": []
+  },
+  {
+   "input": "a-b!tch-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    }
+   ]
+  },
+  {
+   "input": "b ! t c h",
+   "flags": []
+  },
+  {
+   "input": "b.!.t.c.h",
+   "flags": []
+  },
+  {
+   "input": "b*!*t*c*h",
+   "flags": []
+  },
+  {
+   "input": "nutsack",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "nutsack"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "nutsack"
+    }
+   ]
+  },
+  {
+   "input": "NUTSACK",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "nutsack"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "nutsack"
+    }
+   ]
+  },
+  {
+   "input": "Tasty nutsack Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "nutsack"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "nutsack"
+    }
+   ]
+  },
+  {
+   "input": "nutsacks",
+   "flags": []
+  },
+  {
+   "input": "unnutsack",
+   "flags": []
+  },
+  {
+   "input": "nutsack_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "nutsack"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "nutsack"
+    }
+   ]
+  },
+  {
+   "input": "a-nutsack-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "nutsack"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "nutsack"
+    }
+   ]
+  },
+  {
+   "input": "n u t s a c k",
+   "flags": []
+  },
+  {
+   "input": "n.u.t.s.a.c.k",
+   "flags": []
+  },
+  {
+   "input": "n*u*t*s*a*c*k",
+   "flags": []
+  },
+  {
+   "input": "bollock*",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bollock"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bollock"
+    }
+   ]
+  },
+  {
+   "input": "BOLLOCK*",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bollock"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bollock"
+    }
+   ]
+  },
+  {
+   "input": "Tasty bollock* Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bollock"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bollock"
+    }
+   ]
+  },
+  {
+   "input": "bollock*s",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bollock"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bollock"
+    }
+   ]
+  },
+  {
+   "input": "unbollock*",
+   "flags": []
+  },
+  {
+   "input": "bollock*_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bollock"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bollock"
+    }
+   ]
+  },
+  {
+   "input": "a-bollock*-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bollock"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "bollock"
+    }
+   ]
+  },
+  {
+   "input": "b o l l o c k *",
+   "flags": []
+  },
+  {
+   "input": "b.o.l.l.o.c.k.*",
+   "flags": []
+  },
+  {
+   "input": "b*o*l*l*o*c*k**",
+   "flags": []
+  },
+  {
+   "input": "h0r",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "h0r"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "h0r"
+    }
+   ]
+  },
+  {
+   "input": "H0R",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "h0r"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "h0r"
+    }
+   ]
+  },
+  {
+   "input": "Tasty h0r Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "h0r"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "h0r"
+    }
+   ]
+  },
+  {
+   "input": "h0rs",
+   "flags": []
+  },
+  {
+   "input": "unh0r",
+   "flags": []
+  },
+  {
+   "input": "h0r_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "h0r"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "h0r"
+    }
+   ]
+  },
+  {
+   "input": "a-h0r-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "h0r"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "h0r"
+    }
+   ]
+  },
+  {
+   "input": "h 0 r",
+   "flags": []
+  },
+  {
+   "input": "h.0.r",
+   "flags": []
+  },
+  {
+   "input": "h*0*r",
+   "flags": []
+  },
+  {
+   "input": "picka",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "picka"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "picka"
+    }
+   ]
+  },
+  {
+   "input": "PICKA",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "picka"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "picka"
+    }
+   ]
+  },
+  {
+   "input": "Tasty picka Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "picka"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "picka"
+    }
+   ]
+  },
+  {
+   "input": "pickas",
+   "flags": []
+  },
+  {
+   "input": "unpicka",
+   "flags": []
+  },
+  {
+   "input": "picka_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "picka"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "picka"
+    }
+   ]
+  },
+  {
+   "input": "a-picka-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "picka"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "picka"
+    }
+   ]
+  },
+  {
+   "input": "p i c k a",
+   "flags": []
+  },
+  {
+   "input": "p.i.c.k.a",
+   "flags": []
+  },
+  {
+   "input": "p*i*c*k*a",
+   "flags": []
+  },
+  {
+   "input": "testicle*",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "testicle"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "testicle"
+    }
+   ]
+  },
+  {
+   "input": "TESTICLE*",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "testicle"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "testicle"
+    }
+   ]
+  },
+  {
+   "input": "Tasty testicle* Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "testicle"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "testicle"
+    }
+   ]
+  },
+  {
+   "input": "testicle*s",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "testicle"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "testicle"
+    }
+   ]
+  },
+  {
+   "input": "untesticle*",
+   "flags": []
+  },
+  {
+   "input": "testicle*_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "testicle"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "testicle"
+    }
+   ]
+  },
+  {
+   "input": "a-testicle*-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "testicle"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "testicle"
+    }
+   ]
+  },
+  {
+   "input": "t e s t i c l e *",
+   "flags": []
+  },
+  {
+   "input": "t.e.s.t.i.c.l.e.*",
+   "flags": []
+  },
+  {
+   "input": "t*e*s*t*i*c*l*e**",
+   "flags": []
+  },
+  {
+   "input": "beastiality",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "beastiality"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "beastiality"
+    }
+   ]
+  },
+  {
+   "input": "BEASTIALITY",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "beastiality"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "beastiality"
+    }
+   ]
+  },
+  {
+   "input": "Tasty beastiality Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "beastiality"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "beastiality"
+    }
+   ]
+  },
+  {
+   "input": "beastialitys",
+   "flags": []
+  },
+  {
+   "input": "unbeastiality",
+   "flags": []
+  },
+  {
+   "input": "beastiality_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "beastiality"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "beastiality"
+    }
+   ]
+  },
+  {
+   "input": "a-beastiality-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "beastiality"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "beastiality"
+    }
+   ]
+  },
+  {
+   "input": "b e a s t i a l i t y",
+   "flags": []
+  },
+  {
+   "input": "b.e.a.s.t.i.a.l.i.t.y",
+   "flags": []
+  },
+  {
+   "input": "b*e*a*s*t*i*a*l*i*t*y",
+   "flags": []
+  },
+  {
+   "input": "carpet muncher",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    }
+   ]
+  },
+  {
+   "input": "CARPET MUNCHER",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    }
+   ]
+  },
+  {
+   "input": "Tasty carpet muncher Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    }
+   ]
+  },
+  {
+   "input": "carpet munchers",
+   "flags": []
+  },
+  {
+   "input": "uncarpet muncher",
+   "flags": []
+  },
+  {
+   "input": "carpet muncher_x",
+   "flags": []
+  },
+  {
+   "input": "a-carpet muncher-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "(obscured term)"
+    }
+   ]
+  },
+  {
+   "input": "c a r p e t   m u n c h e r",
+   "flags": []
+  },
+  {
+   "input": "c.a.r.p.e.t. .m.u.n.c.h.e.r",
+   "flags": []
+  },
+  {
+   "input": "c*a*r*p*e*t* *m*u*n*c*h*e*r",
+   "flags": []
+  },
+  {
+   "input": "cunt",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    }
+   ]
+  },
+  {
+   "input": "CUNT",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    }
+   ]
+  },
+  {
+   "input": "Tasty cunt Place",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    }
+   ]
+  },
+  {
+   "input": "cunts",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunts"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunts"
+    }
+   ]
+  },
+  {
+   "input": "uncunt",
+   "flags": []
+  },
+  {
+   "input": "cunt_x",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    }
+   ]
+  },
+  {
+   "input": "a-cunt-b",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "cunt"
+    }
+   ]
+  },
+  {
+   "input": "c u n t",
+   "flags": []
+  },
+  {
+   "input": "c.u.n.t",
+   "flags": []
+  },
+  {
+   "input": "c*u*n*t",
+   "flags": []
+  },
+  {
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx knobz",
+   "flags": [
+    {
+     "field": "name",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "knobz"
+    },
+    {
+     "field": "bio",
+     "reason": "INAPPROPRIATE_CONTENT",
+     "match": "knobz"
+    }
+   ]
+  },
+  {
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx knobz",
+   "flags": []
+  },
+  {
+   "input": "ünïcode café ñandú",
+   "flags": []
+  },
+  {
+   "input": "Ｆｕｌｌｗｉｄｔｈ",
+   "flags": []
+  },
+  {
+   "input": "日本語の店",
+   "flags": []
+  }
+ ],
+ "impersonation": [
+  {
+   "input": "McDonalds",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "McDonald's"
+   }
+  },
+  {
+   "input": "MacDonald's",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "McDonald's"
+   }
+  },
+  {
+   "input": "K F C Nairobi",
+   "flag": null
+  },
+  {
+   "input": "kfc",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "KFC"
+   }
+  },
+  {
+   "input": "KFC Westlands",
+   "flag": null
+  },
+  {
+   "input": "Burger King",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Burger King"
+   }
+  },
+  {
+   "input": "Burgerking Express",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Burger King"
+   }
+  },
+  {
+   "input": "B u r g e r K1ng",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Burger King"
+   }
+  },
+  {
+   "input": "Java",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Java House"
+   }
+  },
+  {
+   "input": "Java House Karen",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Java House"
+   }
+  },
+  {
+   "input": "Steers",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Steers"
+   }
+  },
+  {
+   "input": "Steak House",
+   "flag": null
+  },
+  {
+   "input": "Subway Style",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Subway"
+   }
+  },
+  {
+   "input": "Starbuck",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Starbucks"
+   }
+  },
+  {
+   "input": "Starbucks Coffee",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Starbucks"
+   }
+  },
+  {
+   "input": "Dominos Pizza",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Domino's Pizza"
+   }
+  },
+  {
+   "input": "Pizza Hutt",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Pizza Hut"
+   }
+  },
+  {
+   "input": "co",
+   "flag": null
+  },
+  {
+   "input": "ab",
+   "flag": null
+  },
+  {
+   "input": "Mama's Kitchen",
+   "flag": null
+  },
+  {
+   "input": "Wimpy Kenya",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Wimpy"
+   }
+  },
+  {
+   "input": "Nandos",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Nando's"
+   }
+  },
+  {
+   "input": "N4ndo5",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Nando's"
+   }
+  },
+  {
+   "input": "Taco Bel",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Taco Bell"
+   }
+  },
+  {
+   "input": "Pizza Palace",
+   "flag": null
+  },
+  {
+   "input": "Chicken Licken Fan",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Chicken Licken"
+   }
+  },
+  {
+   "input": "Chicken Lickin",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Chicken Licken"
+   }
+  },
+  {
+   "input": "Debonair",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Debonairs Pizza"
+   }
+  },
+  {
+   "input": "Galitos",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Galito's"
+   }
+  },
+  {
+   "input": "Cinnabon",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Cinnabon"
+   }
+  },
+  {
+   "input": "ÀÉÎÕÜ KFC",
+   "flag": null
+  },
+  {
+   "input": "TGI Fridays",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "TGI Fridays"
+   }
+  },
+  {
+   "input": "tgifridays",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "TGI Fridays"
+   }
+  },
+  {
+   "input": "Papa Johns",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Papa John's"
+   }
+  },
+  {
+   "input": "Papa Jones",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Papa John's"
+   }
+  },
+  {
+   "input": "Hardees",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Hardee's"
+   }
+  },
+  {
+   "input": "Costa Coffe",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Costa Coffee"
+   }
+  },
+  {
+   "input": "Shake Shack",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Shake Shack"
+   }
+  },
+  {
+   "input": "Shake Stack",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Shake Shack"
+   }
+  },
+  {
+   "input": "Five Guys",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Five Guys"
+   }
+  },
+  {
+   "input": "FiveGuys",
+   "flag": {
+    "field": "displayName",
+    "reason": "POSSIBLE_IMPERSONATION",
+    "match": "Five Guys"
+   }
+  },
+  {
+   "input": "5 Guys",
+   "flag": null
+  }
+ ]
+}
