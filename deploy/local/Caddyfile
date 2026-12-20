@@ -97,6 +97,26 @@
 		reverse_proxy {$GO_UPSTREAM}
 	}
 
+	# Merchant Management Part 1 (docs/merchant/PLAN.md 1.10): the team and
+	# invitation API (new, all methods); the merchant account lifecycle and
+	# legal entities; the outlet lifecycle (POST only: the outlet reads,
+	# approve/reject, documents and inspections stay in Express).
+	# A named matcher ANDs different matcher types, so paths and the regexp
+	# are two matchers.
+	@goMerchantTeam {
+		path /api/merchant/v1/members /api/merchant/v1/members/* /api/merchant/v1/invitations/*
+		path /api/admin/v1/merchants/legal-entities/*
+	}
+	handle @goMerchantTeam {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+	@goMerchantLifecycle {
+		path_regexp ^/api/admin/v1/merchants/(accounts/[^/]+/(suspend|reinstate|ban|unban|legal-entity)|outlets/[^/]+/(suspend|reinstate|ban|unban|decommission|activate))/?$
+	}
+	handle @goMerchantLifecycle {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+
 	handle {
 		reverse_proxy {$EXPRESS_UPSTREAM}
 	}

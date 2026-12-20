@@ -23,7 +23,10 @@ cutover.
 | `ClerkWebhookEvent` | iam (the webhook inbox) | Go only | 8E |
 | `OutboxMessage` | platform/outbox (generic; each module owns its topics; iam: the admin Clerk revocations; geography: `geography.country.changed`, `geography.marketplace_area.changed`, `geography.operational_zone.changed`, `geography.restriction.changed`, `geography.outlets.left_outside` (slice 9)) | Go only | recon 05 PR B |
 | `AuditLog` | (audit; Express) | Express; **Go appends only**: system entries (below), the admin identity writes (8F-2), the Country writes (geography slice 4), the MarketplaceArea writes (slice 5) | 8E |
-| `MerchantAccount`, `MerchantApplication`, `MerchantProfile`, `Outlet`, `MerchantPayoutAccount`, `MerchantComplianceCase`, `MerchantAppeal` | merchant | Express | 8C/8D (read) |
+| `MerchantApplication`, `MerchantProfile`, `MerchantPayoutAccount`, `MerchantComplianceCase`, `MerchantAppeal` | merchant | Express | 8C/8D (read) |
+| `MerchantAccount`, `Outlet` | merchant | **Split by column while Express runs** (merchant Part 1; see *Merchant Management Part 1* below) | merchant Part 1 |
+| `MerchantMember`, `MerchantMemberOutlet`, `MerchantInvitation`, `MerchantInvitationOutlet`, `MerchantSuspension`, `OutletSuspension`, `LegalEntity` | merchant (`merchant/internal/store`) | **Go (merchant), sole writer** (`TestGoIsTheSoleWriterOf`, DailyBread `merchant-writes.guard.test.ts`); Express reads `MerchantMember` (`loadMerchantContext`) | merchant Part 1 |
+| `BusinessCategory`, `BusinessCategoryCountry`, `OperatingFormat`, `OperatingFormatCountry`, `MerchantProfileBusinessCategory`, `OutletProfile`, `OutletProfileBusinessCategory`, `OutletProfileCuisine` | merchant | Created by merchant Part 1's migration; no writer yet (Part 1's profile items 1.7 and 1.9 are not built: `docs/merchant/PLAN.md`) | merchant Part 1 (schema) |
 | `MerchantAccount.countryId`, `Outlet` points (read) | merchant (`merchant/internal/store`, `queries/outlets.sql`), for geography through the interfaces Geography declares and Merchant implements: `geography.MerchantCountries` (`MerchantCountry`) and `geography.OutletLocations` (`OutletLocations`, non-deleted outlets by country). Geography stores no outlet data. `Outlet.cityId` has `Outlet_cityId_fkey` (RESTRICT) since migration `20261216113801`; Express checks the city's country | Express | geography slice 9 (read) |
 | `MenuItem` | meals | Express | 8D (read) |
 | `Country` | geography | **Go (geography), sole writer** (below); Express reads | geography slice 4 |
@@ -98,7 +101,7 @@ Express writes move.
 
 | Table | Go writes (IAM, from 8E) | Express keeps writing | Notes |
 |---|---|---|---|
-| `MerchantUser` | create; `externalAuthId`, `email`, `isDeleted`, `clerkUpdatedAt` | `isBanned`, `banReason`, `bannedAt`, `isActive` (ERP ban/unban) | Go's `user.deleted` sets `isDeleted`, never `isActive` |
+| `MerchantUser` | create; `externalAuthId`, `email`, `isDeleted`, `clerkUpdatedAt` | none since merchant Part 1: the ERP ban is now `MerchantAccount.status` BANNED, written by Go (merchant PLAN 1.6). `isBanned`, `banReason`, `bannedAt`, `isActive` keep bans recorded before and are only read | Go's `user.deleted` sets `isDeleted`, never `isActive` |
 | `ConsumerAccount` | create (incl. initial `fullName`, `phone`); `externalAuthId`, `email`, `deletedAt`, `clerkUpdatedAt`; `status` **only** to `DELETED`, conditionally (`WHERE status <> 'DELETED'`) | `fullName`, `phone` (`PATCH /me`), `countryId`, `suspendedAt`, `suspensionReason`; `status` only between `ACTIVE` and `SUSPENDED`, conditionally on the status read | `status` is the one shared column. The conditional updates on both sides are the guard |
 
 ## Go only: the admin identity tables and the catalog (8F-2 cutover, 2026-12-05)
@@ -142,3 +145,16 @@ fails if an UPDATE sets `fullName` or `phone`, or sets `status` to anything
 but `DELETED`, or deletes without `WHERE status <> 'DELETED'`. The Express
 side's conditional suspend and reinstate are in `admin.customer.service.ts`
 (DailyBread#56).
+
+## Merchant Management Part 1: column-split writers (interim, PLAN G-1)
+
+Go owns the merchant and outlet **lifecycle**; Express keeps the rest of these
+rows until their capabilities move (`docs/merchant/PLAN.md` §G-1). Neither
+writes the other's columns.
+
+| Table | Go writes (merchant module) | Express writes, interim | Ends |
+|---|---|---|---|
+| `MerchantAccount` | `status`, `suspensionReason`, `suspendedAt`, `suspensionUntil` (derived from `MerchantSuspension`), `bannedAt`, `banReason`, `legalEntityId`, `updatedAt` with them | the INSERT on application approval (G-1(a)); Finance's columns (commission); profile-adjacent fields it already wrote | Part 2 (applications), Finance |
+| `Outlet` | `status`, `activatedAt`, `activatedByAdminId`, `decommissionedAt`, `decommissionReason`, `decommissionedByAdminId`, `adminSuspendedAt`, `adminSuspendUntil`, `adminSuspensionReason` (the platform suspension's summary), `isMainOutlet = false` on decommission, `updatedAt` with them | the INSERT (with `status = 'ACTIVE'`, `activatedAt`: interim §F); the merchant's edits, availability, hours, review and clearance columns; `adminStatus` as the compliance marker only (ACTIVE / SUSPENDED_COMPLIANCE, G-1(b)) | Part 1 item 1.8 (registration and editing), Compliance (3.7) |
+
+`Outlet.merchantId` is written only by the INSERT (`TestNoQueryMovesAnOutletToAnotherMerchant`).
