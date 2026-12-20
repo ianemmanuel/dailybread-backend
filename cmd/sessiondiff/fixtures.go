@@ -198,6 +198,30 @@ func cleanup(ctx context.Context, db *pgxpool.Pool, clerk map[harness.Realm]*har
 		failures = append(failures, fmt.Sprintf(format, a...))
 		logf("  cleanup: "+format, a...)
 	}
+	// Merchant Part 1: Go's provisioning gives each merchant's owner a
+	// MerchantMember row (and invitations may follow). They belong to the
+	// run's merchants and users, so they go first (their children cascade).
+	dropMembers := func() {
+		var accounts, users []string
+		for _, r := range m.Rows {
+			switch r.Table {
+			case "MerchantAccount":
+				accounts = append(accounts, r.ID)
+			case "MerchantUser":
+				users = append(users, r.ID)
+			}
+		}
+		for _, t := range []string{"MerchantInvitation", "MerchantMember"} {
+			if _, err := db.Exec(ctx, fmt.Sprintf(`DELETE FROM %q WHERE "merchantId" = ANY($1)`, t), accounts); err != nil {
+				fail("delete %s of the run's merchants: %v", t, err)
+			}
+		}
+		if _, err := db.Exec(ctx, `DELETE FROM "MerchantMember" WHERE "merchantUserId" IN
+			(SELECT "id" FROM "MerchantUser" WHERE "id" = ANY($1) OR "email" LIKE $2)`, users, "%"+m.Marker+"%"); err != nil {
+			fail("delete MerchantMember of the run's users: %v", err)
+		}
+	}
+	dropMembers()
 	deleted := 0
 	for i := len(m.Rows) - 1; i >= 0; i-- {
 		r := m.Rows[i]
@@ -215,6 +239,7 @@ func cleanup(ctx context.Context, db *pgxpool.Pool, clerk map[harness.Realm]*har
 	logf("  cleanup: %d of %d fixture rows deleted (the rest were already gone)", deleted, len(m.Rows))
 
 	sweep := func() {
+		dropMembers()
 		ids := make([]string, 0, len(m.Clerk))
 		for _, c := range m.Clerk {
 			ids = append(ids, c.ID)

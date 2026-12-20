@@ -48,11 +48,11 @@ type sessionApplication struct {
 
 type sessionAccount struct {
 	ID                string      `json:"id"`
-	Status            string      `json:"status"`
 	CountryID         string      `json:"countryId"`
 	MerchantTypeID    string      `json:"merchantTypeId"`
 	LegalBusinessName string      `json:"legalBusinessName"`
 	SuspensionReason  *string     `json:"suspensionReason"`
+	Status            string      `json:"status"`
 	SuspendedAt       *httpx.Time `json:"suspendedAt"`
 	SuspensionUntil   *httpx.Time `json:"suspensionUntil"`
 }
