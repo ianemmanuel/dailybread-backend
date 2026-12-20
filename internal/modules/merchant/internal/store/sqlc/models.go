@@ -55,11 +55,207 @@ func (ns NullMerchantApplicationStatus) Value() (driver.Value, error) {
 	return string(ns.MerchantApplicationStatus), nil
 }
 
+type MerchantInvitationStatus string
+
+const (
+	MerchantInvitationStatusPENDING  MerchantInvitationStatus = "PENDING"
+	MerchantInvitationStatusACCEPTED MerchantInvitationStatus = "ACCEPTED"
+	MerchantInvitationStatusREVOKED  MerchantInvitationStatus = "REVOKED"
+)
+
+func (e *MerchantInvitationStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MerchantInvitationStatus(s)
+	case string:
+		*e = MerchantInvitationStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MerchantInvitationStatus: %T", src)
+	}
+	return nil
+}
+
+type NullMerchantInvitationStatus struct {
+	MerchantInvitationStatus MerchantInvitationStatus
+	Valid                    bool // Valid is true if MerchantInvitationStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMerchantInvitationStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.MerchantInvitationStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MerchantInvitationStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMerchantInvitationStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MerchantInvitationStatus), nil
+}
+
+type MerchantMemberStatus string
+
+const (
+	MerchantMemberStatusINVITED MerchantMemberStatus = "INVITED"
+	MerchantMemberStatusACTIVE  MerchantMemberStatus = "ACTIVE"
+	MerchantMemberStatusREMOVED MerchantMemberStatus = "REMOVED"
+)
+
+func (e *MerchantMemberStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MerchantMemberStatus(s)
+	case string:
+		*e = MerchantMemberStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MerchantMemberStatus: %T", src)
+	}
+	return nil
+}
+
+type NullMerchantMemberStatus struct {
+	MerchantMemberStatus MerchantMemberStatus
+	Valid                bool // Valid is true if MerchantMemberStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMerchantMemberStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.MerchantMemberStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MerchantMemberStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMerchantMemberStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MerchantMemberStatus), nil
+}
+
+type MerchantNotificationType string
+
+const (
+	MerchantNotificationTypeCOMPLIANCEMISSINGDOCUMENT  MerchantNotificationType = "COMPLIANCE_MISSING_DOCUMENT"
+	MerchantNotificationTypeCOMPLIANCEEXPIRINGDOCUMENT MerchantNotificationType = "COMPLIANCE_EXPIRING_DOCUMENT"
+	MerchantNotificationTypeCOMPLIANCEEXPIREDDOCUMENT  MerchantNotificationType = "COMPLIANCE_EXPIRED_DOCUMENT"
+	MerchantNotificationTypeCOMPLIANCECASERESOLVED     MerchantNotificationType = "COMPLIANCE_CASE_RESOLVED"
+	MerchantNotificationTypePROFILEREJECTED            MerchantNotificationType = "PROFILE_REJECTED"
+	MerchantNotificationTypePAYOUTACCOUNTMISSING       MerchantNotificationType = "PAYOUT_ACCOUNT_MISSING"
+	MerchantNotificationTypeZONESTATUSCHANGED          MerchantNotificationType = "ZONE_STATUS_CHANGED"
+	MerchantNotificationTypeZONECAPABILITYCHANGED      MerchantNotificationType = "ZONE_CAPABILITY_CHANGED"
+	MerchantNotificationTypeOUTLETDOCUMENTREJECTED     MerchantNotificationType = "OUTLET_DOCUMENT_REJECTED"
+	MerchantNotificationTypeOUTLETDOCUMENTAPPROVED     MerchantNotificationType = "OUTLET_DOCUMENT_APPROVED"
+	MerchantNotificationTypeOUTLETDOCUMENTEXPIRING     MerchantNotificationType = "OUTLET_DOCUMENT_EXPIRING"
+	MerchantNotificationTypeOUTLETSUSPENDEDCOMPLIANCE  MerchantNotificationType = "OUTLET_SUSPENDED_COMPLIANCE"
+	MerchantNotificationTypeOUTLETCOMPLIANCERESOLVED   MerchantNotificationType = "OUTLET_COMPLIANCE_RESOLVED"
+	MerchantNotificationTypeOUTLETINSPECTIONSCHEDULED  MerchantNotificationType = "OUTLET_INSPECTION_SCHEDULED"
+	MerchantNotificationTypeOUTLETINSPECTIONPASSED     MerchantNotificationType = "OUTLET_INSPECTION_PASSED"
+	MerchantNotificationTypeOUTLETINSPECTIONFAILED     MerchantNotificationType = "OUTLET_INSPECTION_FAILED"
+	MerchantNotificationTypeOUTLETINSPECTIONCANCELLED  MerchantNotificationType = "OUTLET_INSPECTION_CANCELLED"
+	MerchantNotificationTypePAYOUTVERIFICATIONFAILED   MerchantNotificationType = "PAYOUT_VERIFICATION_FAILED"
+	MerchantNotificationTypePAYOUTREVIEWREQUIRED       MerchantNotificationType = "PAYOUT_REVIEW_REQUIRED"
+	MerchantNotificationTypeMEALREJECTED               MerchantNotificationType = "MEAL_REJECTED"
+	MerchantNotificationTypeMEALAPPROVED               MerchantNotificationType = "MEAL_APPROVED"
+	MerchantNotificationTypeMEALSUSPENDED              MerchantNotificationType = "MEAL_SUSPENDED"
+	MerchantNotificationTypeMEALBANNED                 MerchantNotificationType = "MEAL_BANNED"
+	MerchantNotificationTypeMEALREINSTATED             MerchantNotificationType = "MEAL_REINSTATED"
+	MerchantNotificationTypeMEALOPTIONSAPPROVED        MerchantNotificationType = "MEAL_OPTIONS_APPROVED"
+	MerchantNotificationTypeMEALOPTIONSREJECTED        MerchantNotificationType = "MEAL_OPTIONS_REJECTED"
+)
+
+func (e *MerchantNotificationType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MerchantNotificationType(s)
+	case string:
+		*e = MerchantNotificationType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MerchantNotificationType: %T", src)
+	}
+	return nil
+}
+
+type NullMerchantNotificationType struct {
+	MerchantNotificationType MerchantNotificationType
+	Valid                    bool // Valid is true if MerchantNotificationType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMerchantNotificationType) Scan(value interface{}) error {
+	if value == nil {
+		ns.MerchantNotificationType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MerchantNotificationType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMerchantNotificationType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MerchantNotificationType), nil
+}
+
+type MerchantRole string
+
+const (
+	MerchantRoleMERCHANTADMIN MerchantRole = "MERCHANT_ADMIN"
+	MerchantRoleOUTLETMANAGER MerchantRole = "OUTLET_MANAGER"
+	MerchantRoleSTAFF         MerchantRole = "STAFF"
+)
+
+func (e *MerchantRole) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MerchantRole(s)
+	case string:
+		*e = MerchantRole(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MerchantRole: %T", src)
+	}
+	return nil
+}
+
+type NullMerchantRole struct {
+	MerchantRole MerchantRole
+	Valid        bool // Valid is true if MerchantRole is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMerchantRole) Scan(value interface{}) error {
+	if value == nil {
+		ns.MerchantRole, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MerchantRole.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMerchantRole) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MerchantRole), nil
+}
+
 type MerchantStatus string
 
 const (
 	MerchantStatusACTIVE    MerchantStatus = "ACTIVE"
 	MerchantStatusSUSPENDED MerchantStatus = "SUSPENDED"
+	MerchantStatusBANNED    MerchantStatus = "BANNED"
 )
 
 func (e *MerchantStatus) Scan(src interface{}) error {
@@ -95,4 +291,46 @@ func (ns NullMerchantStatus) Value() (driver.Value, error) {
 		return nil, nil
 	}
 	return string(ns.MerchantStatus), nil
+}
+
+type OutletScopeType string
+
+const (
+	OutletScopeTypeALL        OutletScopeType = "ALL"
+	OutletScopeTypeRESTRICTED OutletScopeType = "RESTRICTED"
+)
+
+func (e *OutletScopeType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = OutletScopeType(s)
+	case string:
+		*e = OutletScopeType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for OutletScopeType: %T", src)
+	}
+	return nil
+}
+
+type NullOutletScopeType struct {
+	OutletScopeType OutletScopeType
+	Valid           bool // Valid is true if OutletScopeType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullOutletScopeType) Scan(value interface{}) error {
+	if value == nil {
+		ns.OutletScopeType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.OutletScopeType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullOutletScopeType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.OutletScopeType), nil
 }

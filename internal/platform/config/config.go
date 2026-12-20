@@ -63,6 +63,22 @@ type Config struct {
 	// characters, and never INTERNAL_PROXY_SECRET, which the Next.js apps
 	// hold. Unset: every internal route refuses (401).
 	InternalAPISecret string
+	// SMTP is the mail server, with the Express backend's names (SMTP_HOST,
+	// SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM). No SMTP_HOST: email is
+	// logged, not sent (merchant PLAN I-3).
+	SMTP SMTP
+	// MerchantAppURL (MERCHANT_APP_URL) is the merchant app's origin, for
+	// links in merchant email (invitations). Optional in development.
+	MerchantAppURL string
+}
+
+// SMTP is the mail server's settings.
+type SMTP struct {
+	Host string
+	Port int
+	User string
+	Pass string
+	From string
 }
 
 // IsProduction reports whether the process runs in production.
@@ -166,6 +182,17 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 			errs = append(errs, errors.New("INTERNAL_API_SECRET: must differ from INTERNAL_PROXY_SECRET"))
 		}
 	}
+
+	cfg.SMTP = SMTP{Host: get("SMTP_HOST", ""), User: get("SMTP_USER", ""), Pass: get("SMTP_PASS", ""),
+		From: get("SMTP_FROM", "DailyBread <no-reply@dailybread.local>")}
+	if v := get("SMTP_PORT", "587"); v != "" {
+		p, err := strconv.Atoi(v)
+		if err != nil || p <= 0 || p > 65535 {
+			errs = append(errs, fmt.Errorf("SMTP_PORT: %q is not a port", v))
+		}
+		cfg.SMTP.Port = p
+	}
+	cfg.MerchantAppURL = strings.TrimRight(get("MERCHANT_APP_URL", "http://localhost:3001"), "/")
 
 	clerk, clerkErrs := loadClerk(get, cfg.Env)
 	cfg.Clerk = clerk

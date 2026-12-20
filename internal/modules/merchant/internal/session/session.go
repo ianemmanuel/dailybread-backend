@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/access"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/logger"
@@ -19,7 +20,8 @@ import (
 
 // Merchant Management's contributions to the sessions (Go ADR-0002 §3.1):
 // the merchant lifecycle and go-live readiness for the merchant session, and
-// three nav dots for the admin session. Read-only; Express writes these tables.
+// three nav dots for the admin session. Read-only; the merchant it answers
+// for is the principal's ACTIVE membership (merchant PLAN 1.2).
 
 // The JSON shapes are @repo/types' MerchantSessionApplication,
 // MerchantSessionAccount and MerchantGoLiveStatus, field for field and in the
@@ -55,6 +57,17 @@ type sessionAccount struct {
 	SuspensionUntil   *httpx.Time `json:"suspensionUntil"`
 }
 
+// membership is the session's answer about the member (PLAN 1.2): its role,
+// the permissions the role holds, and the outlets it covers (ALL, or
+// RESTRICTED to outletIds). Additive to the Express shape.
+type membership struct {
+	MerchantID  string   `json:"merchantId"`
+	Role        string   `json:"role"`
+	Permissions []string `json:"permissions"`
+	OutletScope string   `json:"outletScope"`
+	OutletIDs   []string `json:"outletIds"`
+}
+
 // GoLiveStatus is getMerchantGoLiveStatus's answer: whether an ACTIVE
 // merchant may sell, and what is in the way.
 type GoLiveStatus struct {
@@ -75,7 +88,31 @@ func (c *Contributor) MerchantLifecycle(ctx context.Context, merchantUserID stri
 	user := pgtype.Text{String: merchantUserID, Valid: true}
 	var out iam.MerchantLifecycle
 
-	acc, err := c.q.AccountForUser(ctx, user)
+	// The merchant it acts for is its ACTIVE membership's (PLAN 1.2), not
+	// MerchantAccount.userId: that is the applicant, not the authority.
+	members, err := c.q.ActiveMembershipsOf(ctx, user)
+	if err != nil {
+		return out, err
+	}
+	var acc sqlc.AccountByIDRow
+	if len(members) > 0 {
+		m := members[0]
+		ms := membership{MerchantID: m.MerchantId, Role: string(m.Role),
+			Permissions: access.PermissionsOf(access.Role(m.Role)), OutletScope: string(m.OutletScope), OutletIDs: []string{}}
+		if m.OutletScope != sqlc.OutletScopeTypeALL {
+			links, err := c.q.MemberOutletIDs(ctx, []string{m.ID})
+			if err != nil {
+				return out, err
+			}
+			for _, l := range links {
+				ms.OutletIDs = append(ms.OutletIDs, l.OutletId)
+			}
+		}
+		out.Membership = ms
+		acc, err = c.q.AccountByID(ctx, m.MerchantId)
+	} else {
+		err = pgx.ErrNoRows
+	}
 	switch {
 	case err == nil:
 		out.Account = sessionAccount{
@@ -122,8 +159,11 @@ func (c *Contributor) MerchantLifecycle(ctx context.Context, merchantUserID stri
 // no account cannot happen (approval creates both) and reads PENDING_REVIEW.
 func lifecycleState(applicationStatus, accountStatus string, hasAccount bool) string {
 	if hasAccount {
-		if accountStatus == "SUSPENDED" {
+		switch accountStatus {
+		case "SUSPENDED":
 			return "SUSPENDED"
+		case "BANNED": // terminal (architecture §2.1); the merchant app's banned screen
+			return "BANNED"
 		}
 		return "ACTIVE"
 	}

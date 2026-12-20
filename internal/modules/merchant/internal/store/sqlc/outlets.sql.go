@@ -26,7 +26,7 @@ func (q *Queries) MerchantCountry(ctx context.Context, id string) (string, error
 const outletCountsByCity = `-- name: OutletCountsByCity :many
 SELECT "cityId", count(*)::int AS "total"
 FROM "Outlet"
-WHERE "cityId" = ANY($1::text[]) AND "deletedAt" IS NULL
+WHERE "cityId" = ANY($1::text[]) AND "deletedAt" IS NULL AND "status" <> 'DECOMMISSIONED'
 GROUP BY "cityId"
 `
 
@@ -35,8 +35,9 @@ type OutletCountsByCityRow struct {
 	Total  int32
 }
 
-// Non-deleted outlets per city (geography slice 11: the ERP's city list and
-// leaderboard). Geography passes the city ids it lists and never reads "Outlet".
+// Outlets per city that are not deleted or decommissioned (geography slice
+// 11: the ERP's city list and leaderboard). Geography passes the city ids it
+// lists and never reads "Outlet".
 func (q *Queries) OutletCountsByCity(ctx context.Context, cityIds []string) ([]OutletCountsByCityRow, error) {
 	rows, err := q.db.Query(ctx, outletCountsByCity, cityIds)
 	if err != nil {
@@ -62,7 +63,7 @@ SELECT o."id", o."name", o."merchantId", m."legalBusinessName" AS "merchantName"
        m."countryId", o."cityId", o."latitude", o."longitude"
 FROM "Outlet" o
 JOIN "MerchantAccount" m ON m."id" = o."merchantId"
-WHERE m."countryId" = ANY($1::text[]) AND o."deletedAt" IS NULL
+WHERE m."countryId" = ANY($1::text[]) AND o."deletedAt" IS NULL AND o."status" <> 'DECOMMISSIONED'
 ORDER BY o."id"
 `
 
@@ -77,8 +78,8 @@ type OutletLocationsRow struct {
 	Longitude    float64
 }
 
-// Every outlet that is not deleted, of a merchant registered in one of the
-// countries, with its point.
+// Every outlet that is not deleted or decommissioned (merchant PLAN 1.8), of
+// a merchant registered in one of the countries, with its point.
 func (q *Queries) OutletLocations(ctx context.Context, countryIds []string) ([]OutletLocationsRow, error) {
 	rows, err := q.db.Query(ctx, outletLocations, countryIds)
 	if err != nil {
@@ -109,10 +110,14 @@ func (q *Queries) OutletLocations(ctx context.Context, countryIds []string) ([]O
 }
 
 const outletStatusCountsForCity = `-- name: OutletStatusCountsForCity :many
-SELECT "adminStatus"::text AS "adminStatus", count(*)::int AS "total"
+SELECT (CASE
+          WHEN "status" = 'DECOMMISSIONED' THEN 'BANNED'
+          WHEN "status" = 'SUSPENDED' OR "adminStatus" = 'SUSPENDED_COMPLIANCE' THEN 'SUSPENDED'
+          ELSE "status"::text
+        END)::text AS "adminStatus", count(*)::int AS "total"
 FROM "Outlet"
 WHERE "cityId" = $1 AND "deletedAt" IS NULL
-GROUP BY "adminStatus"
+GROUP BY 1
 `
 
 type OutletStatusCountsForCityRow struct {
@@ -120,7 +125,10 @@ type OutletStatusCountsForCityRow struct {
 	Total       int32
 }
 
-// A city's non-deleted outlets by admin status (the ERP's city snapshot).
+// A city's non-deleted outlets by lifecycle (the ERP's city snapshot), under
+// the snapshot's keys: ACTIVE; SUSPENDED (a platform suspension, or the
+// interim compliance marker, PLAN G-1(b)); BANNED (= DECOMMISSIONED, the
+// snapshot's existing name); PENDING_ACTIVATION is its own key.
 func (q *Queries) OutletStatusCountsForCity(ctx context.Context, cityID string) ([]OutletStatusCountsForCityRow, error) {
 	rows, err := q.db.Query(ctx, outletStatusCountsForCity, cityID)
 	if err != nil {

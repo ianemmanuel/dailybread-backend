@@ -1,0 +1,32 @@
+{
+  "MERCHANT_ADMIN": [
+    "discounts.manage",
+    "documents.manage",
+    "finance.manage",
+    "listings.availability.manage",
+    "members.manage",
+    "menu.manage",
+    "merchant.legal_entity.read",
+    "merchant.profile.manage",
+    "merchant.profile.read",
+    "orders.manage",
+    "outlets.availability.manage",
+    "outlets.hours.manage",
+    "outlets.manage",
+    "outlets.profile.manage",
+    "outlets.read"
+  ],
+  "OUTLET_MANAGER": [
+    "listings.availability.manage",
+    "merchant.profile.read",
+    "orders.manage",
+    "outlets.availability.manage",
+    "outlets.hours.manage",
+    "outlets.read"
+  ],
+  "STAFF": [
+    "merchant.profile.read",
+    "orders.manage",
+    "outlets.read"
+  ]
+}

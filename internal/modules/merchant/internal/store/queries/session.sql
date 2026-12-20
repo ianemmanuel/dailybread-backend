@@ -1,13 +1,13 @@
 -- Read-only queries behind the merchant and admin sessions (Go ADR-0002 §3.1).
 -- Each mirrors one Prisma query in the Express backend, named beside it.
 
--- name: AccountForUser :one
--- loadMerchantContext stage 1: the merchantAccount relation, deletedAt IS NULL
--- (MerchantAccount.userId is unique).
+-- name: AccountByID :one
+-- The merchant the session's principal acts for (its ACTIVE membership,
+-- merchant PLAN 1.2); not deleted.
 SELECT "id", "status", "countryId", "merchantTypeId", "legalBusinessName",
        "suspensionReason", "suspendedAt", "suspensionUntil"
 FROM "MerchantAccount"
-WHERE "userId" = $1 AND "deletedAt" IS NULL;
+WHERE "id" = $1 AND "deletedAt" IS NULL;
 
 -- name: ApplicationForUser :one
 -- loadMerchantContext stage 2 (MerchantApplication.userId is unique).
@@ -34,7 +34,7 @@ LIMIT 1;
 -- An outlet that counts towards going live; notTemporarilyClosedWhere at @now.
 SELECT count(*) FROM "Outlet"
 WHERE "merchantId" = @merchant_id AND "deletedAt" IS NULL AND "merchantDisabledAt" IS NULL
-  AND "adminStatus" = 'ACTIVE' AND "clearanceStatus" = 'CLEARED' AND "reviewStatus" <> 'MANUALLY_REJECTED'
+  AND "status" = 'ACTIVE' AND "adminStatus" = 'ACTIVE' AND "clearanceStatus" = 'CLEARED' AND "reviewStatus" <> 'MANUALLY_REJECTED'
   AND ("temporarilyClosedUntil" IS NULL OR "temporarilyClosedUntil" <= @now);
 
 -- name: ProfileForAccount :one

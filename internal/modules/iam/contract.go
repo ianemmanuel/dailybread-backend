@@ -98,12 +98,25 @@ type (
 	OutletScope      = merchant.OutletScope
 )
 
-// RoleOwner is today's only merchant role: one login owns one merchant (ADR-0005).
-const RoleOwner = merchant.RoleOwner
+// The three fixed merchant roles (Merchant Management PLAN G.0).
+const (
+	RoleMerchantAdmin = merchant.RoleMerchantAdmin
+	RoleOutletManager = merchant.RoleOutletManager
+	RoleStaff         = merchant.RoleStaff
+)
 
 // MerchantIdentityOf returns a merchant actor's ban state and the merchants
 // it may act for; false for any other realm's actor.
 func MerchantIdentityOf(a *Actor) (*MerchantIdentity, bool) { return merchant.Of(a) }
+
+// The merchant realm's refusals other modules' merchant gates reuse, with
+// the Express backend's codes.
+var (
+	// ErrMerchantNotFound is 404 MERCHANT_NOT_FOUND: no merchant to act for.
+	ErrMerchantNotFound = merchant.ErrNoMerchant
+	// ErrMissingMerchantContext is 401 MISSING_MERCHANT_CONTEXT.
+	ErrMissingMerchantContext = merchant.ErrMissingContext
+)
 
 // ActingMerchant is the merchant a merchant-realm request acts for, chosen by
 // the server from the principal's access, never from a client-supplied id

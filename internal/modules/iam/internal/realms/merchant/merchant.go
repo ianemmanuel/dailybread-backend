@@ -49,8 +49,16 @@ func Of(a *core.Actor) (*Identity, bool) {
 // Role is a principal's role in a merchant.
 type Role string
 
-// RoleOwner is today's only role: one login owns one merchant (ADR-0005).
-const RoleOwner Role = "OWNER"
+// The three fixed merchant roles (Merchant Management PLAN G.0). The
+// Merchant module owns what each may do; IAM only carries the value.
+const (
+	// RoleMerchantAdmin is the merchant-wide administrator, always over every outlet.
+	RoleMerchantAdmin Role = "MERCHANT_ADMIN"
+	// RoleOutletManager runs the outlets in its scope.
+	RoleOutletManager Role = "OUTLET_MANAGER"
+	// RoleStaff handles orders at the outlets in its scope.
+	RoleStaff Role = "STAFF"
+)
 
 // OutletScope is which of a merchant's outlets a principal may act on.
 type OutletScope struct {
@@ -71,8 +79,8 @@ func (o OutletScope) Covers(outletID string) bool {
 	return false
 }
 
-// Access is one merchant a principal may act for, membership-shaped although
-// today it is always {owner, all outlets} (ADR-0002 §2.6).
+// Access is one merchant a principal may act for: one ACTIVE membership
+// (ADR-0002 §2.6; Merchant Management PLAN 1.2).
 type Access struct {
 	MerchantID string
 	Role       Role
@@ -89,8 +97,8 @@ type TenantResolver interface {
 // ActingMerchant is the merchant a merchant-realm request acts for, chosen by
 // the server from the principal's Access, never from a client-supplied id.
 // With no merchant the error is 404; with several, the caller must select one,
-// which is designed with memberships (today MerchantAccount.userId is unique,
-// so several cannot occur).
+// which cannot occur while a person holds at most one ACTIVE membership
+// (the partial unique "MerchantMember_merchantUserId_active_key").
 func ActingMerchant(r *http.Request) (Access, error) {
 	a, _ := core.ActorFrom(r.Context())
 	id, ok := Of(a)

@@ -20,6 +20,9 @@ type Lifecycle struct {
 	Application  any
 	Account      any
 	GoLiveStatus any
+	// Membership is the principal's role, permissions and outlet scope in
+	// the merchant it acts for (Merchant Management PLAN 1.2); nil = none.
+	Membership any
 }
 
 // Sessions answers the lifecycle of a merchant principal that is not banned
@@ -48,6 +51,8 @@ type session struct {
 	Application     any         `json:"application"`
 	MerchantAccount any         `json:"merchantAccount"`
 	GoLiveStatus    any         `json:"goLiveStatus"`
+	// Membership is additive to the Express shape (Merchant Management PLAN 1.2).
+	Membership any `json:"membership"`
 }
 
 // Serve is merchant.session.controller.ts. A banned merchant still gets its
@@ -73,6 +78,7 @@ func (h *Session) Serve(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		s.State, s.Application, s.MerchantAccount, s.GoLiveStatus = lc.State, lc.Application, lc.Account, lc.GoLiveStatus
+		s.Membership = lc.Membership
 	}
 	return httpx.Success(w, http.StatusOK, "Session fetched", s)
 }

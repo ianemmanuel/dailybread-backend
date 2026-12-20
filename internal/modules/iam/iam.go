@@ -94,6 +94,9 @@ type Module struct {
 	// realm's Backend API client for invitations, bans and deletions.
 	adminWrites *identity.Writes
 	caseload    ReviewerCaseload
+	// merchantClerk is the merchant realm's Backend API client, for
+	// VerifiedMerchantEmail (Merchant Management's invitation acceptance).
+	merchantClerk *clerkapi.Client
 }
 
 // New builds a realm for every configured realm in realmDefs, and the
@@ -114,7 +117,8 @@ func New(realms map[auth.Audience]config.ClerkRealm, d Deps) *Module {
 		prov: provision.New(d.DB, writers), hooks: map[auth.Audience]*webhook.Handler{}, db: d.DB,
 		adminWrites: &identity.Writes{DB: d.DB, InviteURL: d.AdminInviteRedirectURL, Outbox: d.Outbox,
 			Clerk: &clerkapi.Client{BaseURL: d.ClerkAPIURL, SecretKey: realms[auth.Admin].SecretKey, HTTP: d.HTTPClient}},
-		caseload: d.Caseload,
+		caseload:      d.Caseload,
+		merchantClerk: &clerkapi.Client{BaseURL: d.ClerkAPIURL, SecretKey: realms[auth.Merchant].SecretKey, HTTP: d.HTTPClient},
 	}
 	if d.Outbox != nil {
 		registerOutboxHandlers(d.Outbox, m.adminWrites)

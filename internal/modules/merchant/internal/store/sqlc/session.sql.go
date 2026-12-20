@@ -11,15 +11,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const accountForUser = `-- name: AccountForUser :one
+const accountByID = `-- name: AccountByID :one
 
 SELECT "id", "status", "countryId", "merchantTypeId", "legalBusinessName",
        "suspensionReason", "suspendedAt", "suspensionUntil"
 FROM "MerchantAccount"
-WHERE "userId" = $1 AND "deletedAt" IS NULL
+WHERE "id" = $1 AND "deletedAt" IS NULL
 `
 
-type AccountForUserRow struct {
+type AccountByIDRow struct {
 	ID                string
 	Status            MerchantStatus
 	CountryId         string
@@ -32,11 +32,11 @@ type AccountForUserRow struct {
 
 // Read-only queries behind the merchant and admin sessions (Go ADR-0002 §3.1).
 // Each mirrors one Prisma query in the Express backend, named beside it.
-// loadMerchantContext stage 1: the merchantAccount relation, deletedAt IS NULL
-// (MerchantAccount.userId is unique).
-func (q *Queries) AccountForUser(ctx context.Context, userid pgtype.Text) (AccountForUserRow, error) {
-	row := q.db.QueryRow(ctx, accountForUser, userid)
-	var i AccountForUserRow
+// The merchant the session's principal acts for (its ACTIVE membership,
+// merchant PLAN 1.2); not deleted.
+func (q *Queries) AccountByID(ctx context.Context, id string) (AccountByIDRow, error) {
+	row := q.db.QueryRow(ctx, accountByID, id)
+	var i AccountByIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.Status,
@@ -212,7 +212,7 @@ func (q *Queries) ProfileForAccount(ctx context.Context, merchantaccountid strin
 const sellingOutletCount = `-- name: SellingOutletCount :one
 SELECT count(*) FROM "Outlet"
 WHERE "merchantId" = $1 AND "deletedAt" IS NULL AND "merchantDisabledAt" IS NULL
-  AND "adminStatus" = 'ACTIVE' AND "clearanceStatus" = 'CLEARED' AND "reviewStatus" <> 'MANUALLY_REJECTED'
+  AND "status" = 'ACTIVE' AND "adminStatus" = 'ACTIVE' AND "clearanceStatus" = 'CLEARED' AND "reviewStatus" <> 'MANUALLY_REJECTED'
   AND ("temporarilyClosedUntil" IS NULL OR "temporarilyClosedUntil" <= $2)
 `
 

@@ -12,6 +12,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/config"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/mail"
 )
 
 // modules holds every module the process builds, wired to each other.
@@ -35,10 +36,16 @@ type modules struct {
 // newModules builds the modules. It touches no database (connections are
 // used lazily), so the route tests can call it with zero Deps.
 func newModules(d Deps) modules {
+	ob := outbox.New(d.DB, d.Log)
 	m := modules{
-		internal:   auth.SharedSecret{Secret: d.Config.InternalAPISecret},
-		outbox:     outbox.New(d.DB, d.Log),
-		merchant:   merchant.New(d.DB),
+		internal: auth.SharedSecret{Secret: d.Config.InternalAPISecret},
+		outbox:   ob,
+		merchant: merchant.New(d.DB, merchant.Deps{
+			Outbox: ob,
+			Mail: &mail.SMTP{Config: mail.Config{Host: d.Config.SMTP.Host, Port: d.Config.SMTP.Port,
+				User: d.Config.SMTP.User, Pass: d.Config.SMTP.Pass, From: d.Config.SMTP.From}},
+			MerchantAppURL: d.Config.MerchantAppURL,
+		}),
 		meals:      meals.New(d.DB),
 		compliance: compliance.New(d.DB),
 		finance: finance.New(d.DB, finance.Environment{
@@ -76,6 +83,8 @@ func newModules(d Deps) modules {
 			Customer:    m.customer,
 		},
 	})
+	// IAM answers the verified email an invitation is accepted with.
+	m.merchant.UseEmailVerifier(m.iam)
 	return m
 }
 

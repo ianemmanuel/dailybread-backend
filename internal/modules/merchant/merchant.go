@@ -1,40 +1,114 @@
-// Package merchant is Merchant Management (ADR-0005). In 8C/8D it is a
-// skeleton holding reads other modules need: IAM's TenantResolver, the
-// merchant lifecycle for the merchant session, and the admin sidebar's
-// merchant dots. Merchant memberships are designed later, behind
-// TenantResolver (Go ADR-0002 §2.6).
+// Package merchant is Merchant Management (ADR-0005; docs/merchant/PLAN.md).
+// Part 1 (the foundation): membership and invitations (IAM's
+// TenantResolver over MerchantMember), the fixed roles and permissions, the
+// merchant session, and the transactional write path with audit and
+// domain events; plus the reads other modules need.
 //
 // This root package is the module's contract and wiring only (Go ADR-0001
-// rule 1); the implementation is in internal/store and internal/session.
+// rule 1); the implementation is under internal/.
 package merchant
 
 import (
 	"context"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/access"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/events"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/members"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/session"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/mail"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
 )
+
+// Merchant Management's domain events (architecture §9; PLAN 1.4).
+const (
+	TopicMerchantChanged = events.TopicMerchantChanged
+	TopicOutletChanged   = events.TopicOutletChanged
+	TopicMemberChanged   = events.TopicMemberChanged
+)
+
+// Event payloads.
+type (
+	MerchantChanged = events.MerchantChanged
+	OutletChanged   = events.OutletChanged
+	MemberChanged   = events.MemberChanged
+)
+
+// EmailVerifier answers a merchant user's verified email (IAM's
+// VerifiedMerchantEmail), for invitation acceptance.
+type EmailVerifier = members.EmailVerifier
+
+// Deps are what the module is built from besides its database.
+type Deps struct {
+	// Outbox carries the module's events; nil in route tests.
+	Outbox *outbox.Outbox
+	// Mail sends invitation email (log-only without SMTP).
+	Mail mail.Sender
+	// MerchantAppURL is the merchant app's origin, for invitation links.
+	MerchantAppURL string
+}
 
 // Module is Merchant Management as the app sees it.
 type Module struct {
-	tenants   *store.Tenants
+	store     *store.Store
+	gate      access.Gate
+	tenants   *access.Tenants
 	sessions  *session.Contributor
 	countries *store.Countries
 	outlets   *store.Outlets
+	members   *members.Handlers
 }
 
 // New returns the module over db (a pool, or a transaction in tests).
-func New(db store.DB) *Module {
-	return &Module{tenants: store.NewTenants(db), sessions: session.New(db), countries: store.NewCountries(db), outlets: store.NewOutlets(db)}
+func New(db store.TxDB, d Deps) *Module {
+	var out store.Dispatcher
+	if d.Outbox != nil {
+		events.Register(d.Outbox)
+		out = d.Outbox
+	}
+	st := store.New(db, out)
+	return &Module{
+		store:     st,
+		gate:      access.Gate{Merchants: statusReader{st}},
+		tenants:   &access.Tenants{Store: st},
+		sessions:  session.New(db),
+		countries: store.NewCountries(db),
+		outlets:   store.NewOutlets(db),
+		members:   &members.Handlers{Store: st, Mail: d.Mail, AppURL: d.MerchantAppURL},
+	}
 }
+
+// UseEmailVerifier sets the verified-email source (IAM, which is built
+// after this module because it needs the TenantResolver).
+func (m *Module) UseEmailVerifier(v EmailVerifier) { m.members.Verifier = v }
 
 // Name implements app.Module.
 func (*Module) Name() string { return "merchant" }
 
-// RegisterRoutes implements app.Module. No routes yet.
-func (*Module) RegisterRoutes(httpx.Routes) {}
+// RegisterRoutes implements app.Module.
+func (m *Module) RegisterRoutes(r httpx.Routes) {
+	g := m.gate
+	manage := g.Permission(access.MembersManage)
+	r.Merchant.Handle("GET /api/merchant/v1/members", manage, m.members.List)
+	r.Merchant.Handle("POST /api/merchant/v1/members/invitations", manage, m.members.Invite)
+	r.Merchant.Handle("POST /api/merchant/v1/members/{memberId}/invitation/resend", manage, m.members.Resend)
+	r.Merchant.Handle("DELETE /api/merchant/v1/members/{memberId}/invitation", manage, m.members.Revoke)
+	r.Merchant.Handle("PATCH /api/merchant/v1/members/{memberId}", manage, m.members.Change)
+	r.Merchant.Handle("DELETE /api/merchant/v1/members/{memberId}", manage, m.members.Remove)
+	r.Merchant.Handle("POST /api/merchant/v1/members/leave", g.Member(), m.members.Leave)
+	// The invitee has no merchant yet: any signed-in, unbanned principal.
+	r.Merchant.Handle("POST /api/merchant/v1/invitations/preview", iam.MerchantNotBanned(), m.members.Preview)
+	r.Merchant.Handle("POST /api/merchant/v1/invitations/accept", iam.MerchantNotBanned(), m.members.Accept)
+}
+
+// statusReader answers access.StatusReader from the store.
+type statusReader struct{ s *store.Store }
+
+func (s statusReader) MerchantStatus(ctx context.Context, merchantID string) (string, error) {
+	return s.s.Q.MerchantStatusOf(ctx, merchantID)
+}
 
 // MerchantsFor implements iam.TenantResolver.
 func (m *Module) MerchantsFor(ctx context.Context, merchantUserID string) ([]iam.MerchantAccess, error) {
