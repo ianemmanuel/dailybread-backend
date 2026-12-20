@@ -72,6 +72,7 @@ type Module struct {
 	lifecycle *outlets.Lifecycle
 	profiles  *profiles.Handlers
 	profile   *profiles.MerchantHandlers
+	register  *outlets.Registration
 }
 
 // New returns the module over db (a pool, or a transaction in tests).
@@ -95,6 +96,7 @@ func New(db store.TxDB, d Deps) *Module {
 		lifecycle: &outlets.Lifecycle{Store: st},
 		profiles:  &profiles.Handlers{Store: st},
 		profile:   &profiles.MerchantHandlers{Store: st, Live: sessions},
+		register:  &outlets.Registration{Store: st},
 	}
 }
 
@@ -105,6 +107,23 @@ func (m *Module) UseEmailVerifier(v EmailVerifier) { m.members.Verifier = v }
 // UseGeography sets the point-policy source (Geography, built after this
 // module because it reads Merchant's outlets).
 func (m *Module) UseGeography(g OutletGeography) { m.lifecycle.Geography = g }
+
+// RegistrationGeography answers Geography's registration eligibility (§5.1)
+// for an outlet's point.
+type RegistrationGeography = outlets.RegistrationGeography
+
+// OutletClearance is Compliance's outlet clearance: the live verdict, and the
+// decision stored after an outlet's documents or creation change it.
+type OutletClearance = outlets.Clearance
+
+// UseRegistrationGeography sets the source of registration eligibility.
+func (m *Module) UseRegistrationGeography(g RegistrationGeography) { m.register.Geography = g }
+
+// UseClearance sets Compliance's clearance (activation reads it live).
+func (m *Module) UseClearance(c OutletClearance) {
+	m.register.Clearance = c
+	m.lifecycle.Clearance = c
+}
 
 // ObjectStore is the platform object storage the profile's images use.
 type ObjectStore = profiles.ObjectStore
@@ -156,6 +175,12 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	r.Merchant.Handle("PUT /api/merchant/v1/outlets/{outletId}/profile", g.OutletPermission(access.OutletProfileManage, "outletId"), m.profiles.Put)
 	r.Admin.Handle("GET /api/admin/v1/merchants/outlets/{outletId}/profile", iam.Permission(iam.PermMerchantsOutletsRead), m.profiles.AdminGet)
 
+	// Outlet registration and editing (PLAN 1.8), on Express's paths. The
+	// outlet reads, availability, hours and documents stay Express's.
+	r.Merchant.Handle("POST /api/merchant/v1/outlets", g.Permission(access.OutletsManage), m.register.Create)
+	r.Merchant.Handle("PATCH /api/merchant/v1/outlets/{id}", g.OutletPermission(access.OutletsManage, "id"), m.register.Update)
+	r.Merchant.Handle("POST /api/merchant/v1/outlets/{id}/set-primary", g.OutletPermission(access.OutletsManage, "id"), m.register.SetPrimary)
+
 	// The merchant lifecycle in the ERP (PLAN 1.6), on Express's paths.
 	acc := "/api/admin/v1/merchants/accounts/{id}"
 	// The directory (reads): list, export and one account. The export route is
@@ -183,6 +208,9 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	r.Admin.Handle("POST "+out+"/decommission", moderate, m.lifecycle.Decommission)
 	r.Admin.Handle("POST "+out+"/unban", moderate, m.lifecycle.Unban)
 	r.Admin.Handle("POST "+out+"/activate", moderate, m.lifecycle.Activate)
+	// The review decision on a flagged outlet: Merchant is the single writer of reviewStatus.
+	r.Admin.Handle("POST "+out+"/approve", moderate, m.lifecycle.Approve)
+	r.Admin.Handle("POST "+out+"/reject", moderate, m.lifecycle.Reject)
 }
 
 // RunJobs runs the module's scheduled work until ctx ends: the expiry of

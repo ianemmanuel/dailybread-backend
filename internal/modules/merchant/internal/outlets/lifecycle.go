@@ -38,6 +38,7 @@ var (
 	errAlreadyActive  = httpx.NewError(http.StatusBadRequest, "NOT_PENDING_ACTIVATION", "Only an outlet pending activation can be activated")
 	errTerminal       = httpx.NewError(http.StatusConflict, "DECOMMISSION_IS_TERMINAL", "A decommissioned outlet cannot be restored; register a new outlet instead.")
 	errGeoUnavailable = httpx.NewError(http.StatusServiceUnavailable, "GEOGRAPHY_UNAVAILABLE", "Outlet locations can't be checked right now. Please try again in a moment.")
+	errClearanceDown  = httpx.NewError(http.StatusServiceUnavailable, "CLEARANCE_UNAVAILABLE", "Document clearance can't be checked right now. Please try again in a moment.")
 	errAlreadyDecomm  = httpx.NewError(http.StatusBadRequest, "ALREADY_DECOMMISSIONED", "This outlet is already decommissioned")
 	errReasonRequired = httpx.NewError(http.StatusBadRequest, "MISSING_FIELDS", "reason is required")
 	errUntilPast      = httpx.Validation(httpx.FieldError{Field: "suspendUntil", Message: "suspendUntil must be in the future"})
@@ -54,6 +55,9 @@ type Geography interface {
 type Lifecycle struct {
 	Store     *store.Store
 	Geography Geography
+	// Clearance is Compliance's LIVE verdict: activation never trusts the
+	// stored value (a stale CLEARED must not open an outlet).
+	Clearance Clearance
 	Now       func() time.Time
 }
 
@@ -275,7 +279,15 @@ func (h *Lifecycle) Unban(_ http.ResponseWriter, r *http.Request) error {
 // Geography permits at the outlet's point.
 func (h *Lifecycle) Blockers(ctx context.Context, tx *store.Tx, o sqlc.OutletForAdminUpdateRow, now time.Time) ([]string, error) {
 	var b []string
-	if o.ClearanceStatus == "PENDING_DOCUMENTS" {
+	if h.Clearance == nil {
+		return nil, errClearanceDown
+	}
+	cs, err := h.Clearance.Status(ctx, o.ID, now)
+	if err != nil {
+		slog.WarnContext(ctx, "outlet activation: clearance unavailable", slog.Any("err", err))
+		return nil, errClearanceDown
+	}
+	if cs != "CLEARED" {
 		b = append(b, "PENDING_DOCUMENTS")
 	}
 	if o.ReviewStatus == "MANUALLY_REJECTED" {

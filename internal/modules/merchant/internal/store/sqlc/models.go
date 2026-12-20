@@ -295,6 +295,136 @@ func (ns NullMerchantStatus) Value() (driver.Value, error) {
 	return string(ns.MerchantStatus), nil
 }
 
+type OutletAdminStatus string
+
+const (
+	OutletAdminStatusACTIVE              OutletAdminStatus = "ACTIVE"
+	OutletAdminStatusSUSPENDED           OutletAdminStatus = "SUSPENDED"
+	OutletAdminStatusBANNED              OutletAdminStatus = "BANNED"
+	OutletAdminStatusSUSPENDEDCOMPLIANCE OutletAdminStatus = "SUSPENDED_COMPLIANCE"
+)
+
+func (e *OutletAdminStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = OutletAdminStatus(s)
+	case string:
+		*e = OutletAdminStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for OutletAdminStatus: %T", src)
+	}
+	return nil
+}
+
+type NullOutletAdminStatus struct {
+	OutletAdminStatus OutletAdminStatus
+	Valid             bool // Valid is true if OutletAdminStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullOutletAdminStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.OutletAdminStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.OutletAdminStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullOutletAdminStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.OutletAdminStatus), nil
+}
+
+type OutletClearanceStatus string
+
+const (
+	OutletClearanceStatusPENDINGDOCUMENTS OutletClearanceStatus = "PENDING_DOCUMENTS"
+	OutletClearanceStatusCLEARED          OutletClearanceStatus = "CLEARED"
+)
+
+func (e *OutletClearanceStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = OutletClearanceStatus(s)
+	case string:
+		*e = OutletClearanceStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for OutletClearanceStatus: %T", src)
+	}
+	return nil
+}
+
+type NullOutletClearanceStatus struct {
+	OutletClearanceStatus OutletClearanceStatus
+	Valid                 bool // Valid is true if OutletClearanceStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullOutletClearanceStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.OutletClearanceStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.OutletClearanceStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullOutletClearanceStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.OutletClearanceStatus), nil
+}
+
+type OutletReviewStatus string
+
+const (
+	OutletReviewStatusAUTOAPPROVED     OutletReviewStatus = "AUTO_APPROVED"
+	OutletReviewStatusFLAGGED          OutletReviewStatus = "FLAGGED"
+	OutletReviewStatusMANUALLYAPPROVED OutletReviewStatus = "MANUALLY_APPROVED"
+	OutletReviewStatusMANUALLYREJECTED OutletReviewStatus = "MANUALLY_REJECTED"
+)
+
+func (e *OutletReviewStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = OutletReviewStatus(s)
+	case string:
+		*e = OutletReviewStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for OutletReviewStatus: %T", src)
+	}
+	return nil
+}
+
+type NullOutletReviewStatus struct {
+	OutletReviewStatus OutletReviewStatus
+	Valid              bool // Valid is true if OutletReviewStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullOutletReviewStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.OutletReviewStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.OutletReviewStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullOutletReviewStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.OutletReviewStatus), nil
+}
+
 type OutletScopeType string
 
 const (
@@ -335,6 +465,50 @@ func (ns NullOutletScopeType) Value() (driver.Value, error) {
 		return nil, nil
 	}
 	return string(ns.OutletScopeType), nil
+}
+
+type OutletStatus string
+
+const (
+	OutletStatusPENDINGACTIVATION OutletStatus = "PENDING_ACTIVATION"
+	OutletStatusACTIVE            OutletStatus = "ACTIVE"
+	OutletStatusSUSPENDED         OutletStatus = "SUSPENDED"
+	OutletStatusDECOMMISSIONED    OutletStatus = "DECOMMISSIONED"
+)
+
+func (e *OutletStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = OutletStatus(s)
+	case string:
+		*e = OutletStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for OutletStatus: %T", src)
+	}
+	return nil
+}
+
+type NullOutletStatus struct {
+	OutletStatus OutletStatus
+	Valid        bool // Valid is true if OutletStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullOutletStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.OutletStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.OutletStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullOutletStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.OutletStatus), nil
 }
 
 type ProfileOverrideMode string
@@ -499,4 +673,59 @@ type MerchantProfile struct {
 	RejectionReason     pgtype.Text
 	StaleNotifiedAt     pgtype.Timestamp
 	FlagDetails         []byte
+}
+
+type Outlet struct {
+	ID                      string
+	MerchantId              string
+	Name                    string
+	Slug                    pgtype.Text
+	Avatar                  pgtype.Text
+	Bio                     pgtype.Text
+	CoverBanner             pgtype.Text
+	Images                  []string
+	CityId                  string
+	AddressLine1            string
+	AddressLine2            pgtype.Text
+	PostalCode              pgtype.Text
+	Neighborhood            pgtype.Text
+	Latitude                float64
+	Longitude               float64
+	DeliveryRadius          pgtype.Float8
+	DeliveryZones           []byte
+	Phone                   pgtype.Text
+	Email                   pgtype.Text
+	Ratings                 float64
+	TotalReviews            int32
+	IsFeatured              bool
+	AdminStatus             OutletAdminStatus
+	AdminSuspendedAt        pgtype.Timestamp
+	AdminSuspendUntil       pgtype.Timestamp
+	AdminBannedAt           pgtype.Timestamp
+	MerchantDisabledAt      pgtype.Timestamp
+	DeletedAt               pgtype.Timestamp
+	MerchantUpdatedAt       pgtype.Timestamp
+	CreatedAt               pgtype.Timestamp
+	ReviewStatus            OutletReviewStatus
+	AdminReviewedBy         pgtype.Text
+	FlagReasons             []string
+	FlaggedAt               pgtype.Timestamp
+	ReviewedAt              pgtype.Timestamp
+	IsMainOutlet            bool
+	TemporarilyClosedUntil  pgtype.Timestamp
+	RejectionReason         pgtype.Text
+	AdminSuspensionReason   pgtype.Text
+	AdminBanReason          pgtype.Text
+	ClearanceStatus         OutletClearanceStatus
+	ClearanceUpdatedAt      pgtype.Timestamp
+	DeliveryFeeMinor        pgtype.Int4
+	MinimumOrderMinor       pgtype.Int4
+	Status                  OutletStatus
+	UpdatedAt               pgtype.Timestamp
+	ActivatedAt             pgtype.Timestamp
+	ActivatedByAdminId      pgtype.Text
+	DecommissionedAt        pgtype.Timestamp
+	DecommissionReason      pgtype.Text
+	DecommissionedByAdminId pgtype.Text
+	OperatingFormatId       pgtype.Text
 }

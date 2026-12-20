@@ -92,6 +92,9 @@ func newModules(d Deps) modules {
 	m.merchant.UseEmailVerifier(m.iam)
 	// Geography answers what an outlet's point permits (manual activation).
 	m.merchant.UseGeography(outletGeography{m.geography})
+	m.merchant.UseRegistrationGeography(outletGeography{m.geography})
+	// Compliance owns outlet clearance; Merchant reads it live and asks for it to be decided.
+	m.merchant.UseClearance(outletClearance{m.compliance})
 	// The platform's private bucket serves the profile's images; disabled
 	// (R2_* unset) it answers 503 STORAGE_NOT_CONFIGURED on upload only.
 	if o := d.Config.ObjectStore; o.Enabled {
@@ -120,6 +123,33 @@ func (o outletGeography) OrderingAt(ctx context.Context, lat, lng float64, at ti
 		reasons[i] = string(r)
 	}
 	return st.Effective, reasons, nil
+}
+
+// RegistrationAt answers merchant.RegistrationGeography from Geography's
+// registration eligibility (§5.1).
+func (o outletGeography) RegistrationAt(ctx context.Context, countryID string, lat, lng float64, at time.Time) (bool, []string, error) {
+	res, err := o.g.RegistrationEligibility(ctx, countryID, geography.EvalPoint{Latitude: lat, Longitude: lng}, at)
+	if err != nil {
+		return false, nil, err
+	}
+	reasons := make([]string, len(res.Reasons))
+	for i, r := range res.Reasons {
+		reasons[i] = string(r)
+	}
+	return res.Allowed, reasons, nil
+}
+
+// outletClearance answers merchant.OutletClearance from Compliance.
+type outletClearance struct{ c *compliance.Module }
+
+func (o outletClearance) Status(ctx context.Context, outletID string, at time.Time) (string, error) {
+	v, err := o.c.OutletClearance(ctx, outletID, at)
+	return v.Status, err
+}
+
+func (o outletClearance) Recompute(ctx context.Context, outletID string, at time.Time) (string, error) {
+	v, err := o.c.RecomputeOutletClearance(ctx, outletID, at)
+	return v.Status, err
 }
 
 // enabled is THE list of modules the process runs, in mount order.
