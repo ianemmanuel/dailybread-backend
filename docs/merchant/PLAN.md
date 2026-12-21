@@ -640,16 +640,54 @@ Every item is **pending**. Each lists the packages it touches (**Packages**), wh
 
 **Manual signed-in steps still required** (no Clerk walkthrough was attempted). At `http://localhost:8080` with the dev Clerk accounts: (1) as a merchant admin open the profile page, save a clean profile (AUTO_APPROVED), upload a logo (needs the `R2_*` variables on the Go backend), save, replace it and confirm the old object is gone; (2) save a tagline containing a listed word: the profile is FLAGGED, publish answers `PROFILE_UNDER_REVIEW`, an ERP admin with `merchants:profiles:moderate` receives the in-app notice and email within about a minute, approves it, and publish then works once a verified payout account and an active outlet exist; reject unpublishes a live profile and the merchant sees the notification; (3) create an outlet in the dashboard (PENDING_ACTIVATION, main on the first), edit it, move the pin outside the marketplace area (422 with Geography's code), set another outlet primary; (4) upload an outlet document, replace an approved one and confirm the outlet closes at once; ERP-approve it and confirm it clears; stop the Go backend and confirm a replacement upload answers 503; (5) activate in the ERP: refused while documents are missing (reasons listed), allowed once cleared; (6) ERP approve and reject a flagged outlet.
 
-**Remaining gaps in Part 1** (none is a Part 2 item).
-1. **1.9:** dashboard and ERP screens for the overrides; dashboard business-category selector for the profile (the API is built).
-2. **Reference data (G-6):** no CRUD for `BusinessCategory` / `OperatingFormat`; rows are seeded or inserted by hand.
-3. **1.10:** the signed-in gateway pass above, the session-diff country matrix, and CI.
-4. **Known UX gap:** the dashboard meals list can still show Add/Edit to an OUTLET_MANAGER (the server refuses the writes).
-5. **Temporary duplication, accepted:** moderation (Meals stays on Express's provider); the notification fan-out (Express); the Express document workflows (Part 3).
+**Final gap assessment (2026-12-21).** Judged against the architecture document (PDF, §2.3, §3), not the plan's own item text.
+
+1. **1.9 editing screens: not required for Part 1.** §3 requires the *model*: "Outlet overrides must be explicit. The model should support inheritance, additions and exclusions", public information distinguishable from internal, and outlet-specific contact and presentation overrides (§2.3). It names no screen. The model, resolver, public/internal projections, audit and the ERP and merchant APIs are built and tested (1.9 record above). The screens are a client of that API and the first reader of an override is the customer storefront (4.9), so they are **deferred** to land with 4.9 (or the first merchant who needs an override). Until then an override is written through the API.
+2. **Business-category and operating-format CRUD: not required now.** §3 makes them *information with a default owner* (categories: merchant with outlet overrides; format: outlet) and requires no administration screen; G-6's "ERP-managed" was this plan's recommendation. Part 1 needs the rows to **exist** so the profile and outlet can reference them, and that is met by a seed. Added: `seedBusinessTaxonomy` (10 business categories, 5 operating formats; idempotent on `code`, never re-activates a withdrawn row; part of `pnpm db:seed:merchant`; run on the dev database). **Per-country enablement is deliberately not seeded** (the food-tag convention): until an admin or a SQL insert enables a category for a country, `GET /profile/business-categories` offers none and a save naming one is refused. Admin CRUD and enablement screens are **deferred** to where readiness and discovery first need them (requirements 3.1, readiness 4.1, discovery 4.9).
+3. **OUTLET_MANAGER UX: fixed.** The meals list no longer shows "Add a meal" (header or empty state), and the navbar's "Add meal" and "Add plan" quick actions are hidden, to a member without `menu.manage`; the meal's own page already left out the form. Display only: every route still refuses the writes (the existing gates and `menuAvailability.gate.test.ts` are unchanged). Unknown permissions still show everything, as the sidebar does.
+4. **Session-diff country matrix: pre-existing, not caused by this branch.** Run twice with the same Express and the same harness, once with the Go backend built from this branch and once from `main`: **identical country results (C1 67 match / 320 diff; C3 50 / 250; P7 4 / 26)**. Cause: Express no longer serves the country reads at all (they are the Go backend's since geography slice 3, `72ba575`, with Express's country writes and City deleted in slices 4 and 11; on `main` `admin.country.routes.ts` has no GET and `meta/routes/v1/index.ts` says `GET /countries` is Go's), so the harness's Express side is the catch-all 404 and compares nothing; the matrix has been unable to pass since those slices. Every session and identity case matches except the declared `membership` (and, with `main`'s Go, the merchant `merchantAccount` key order, which this branch aligned to Express). The harness also asks for the finance placeholder variable on both backends; it was set on both and the fixture still reports readiness reasons it cannot produce, which is the same on `main`. **Not fixed (unrelated).** Recommended: retire the country matrix, or compare Go against a golden fixture, in its own change.
+
+**Required versus deferred.**
+
+| Item | Status | Why |
+|---|---|---|
+| 1.7 profile, 1.8 registration/editing/review, Compliance clearance, moderation, storage | **Done** | Part 1 scope |
+| Signed-in walkthrough (steps above) | **Required, outstanding** | Needs a person and real dev-Clerk sign-ins; the only unproven path is the browser-to-gateway-to-Go chain with real tokens |
+| CI on both repositories (paired PRs, Go first) | **Required, outstanding** | Nothing is pushed |
+| Business-category and operating-format rows in the dev database | **Done** (seed) | Replaces CRUD for Part 1 |
+| 1.9 override screens (dashboard, ERP) | Deferred to 4.9 | Architecture requires the model, which is built |
+| Category / format CRUD and per-country enablement screens | Deferred | See item 2; until then enablement is a SQL insert |
+| Dashboard business-category selector on the profile page | Deferred with the above | Useless until categories are enabled for a country |
+| Session-diff country matrix | Pre-existing; separate change | Item 4 |
+| Moderation duplication, notification bridge, Express document workflows | Accepted temporary | Retired by Notifications, Part 3 |
+
+**Outstanding verification.**
+- The signed-in walkthrough (*Manual signed-in steps* above), including R2 credentials on the Go backend for the media steps.
+- CI on both repositories after the paired PRs.
+- Session-diff has been run against this branch and against `main`'s Go backend; Express was not rebuilt from `main`: the country routes it would have answered do not exist there either (checked in the source), and the one country-area change on this branch is the ban count in `getCountryMerchantSnapshot`.
+
+**Part 1 completion checklist.**
+- [x] 1.1 migrations and backfill; 1.2 access; 1.4 `store.Write` (audit and outbox in one transaction)
+- [x] 1.3 role-aware navigation; 1.5 members and invitations (API and pages)
+- [x] 1.6 merchant lifecycle, legal entities; ERP account directory
+- [x] 1.7 merchant profile, media, publish/unpublish, moderation, ERP approve/reject
+- [x] 1.8 outlet registration, editing, set-primary, ERP approve/reject, lifecycle, live-clearance activation
+- [x] 1.9 outlet profile overrides: model, resolver, projections, API
+- [x] Compliance clearance: single writer, fail-closed, reconcile; Express hold/recompute
+- [x] Platform moderation (parity-proven) and object storage (ADR-0005)
+- [x] 1.10 gateway matchers validated; writer archtests and Express guards; route manifest
+- [x] Reference rows for categories and formats exist (seed)
+- [x] OUTLET_MANAGER UX
+- [x] Go and Express suites, lint, `tsc`, `db:check`, gitleaks green
+- [ ] Signed-in walkthrough (a person)
+- [ ] CI on both repositories (after push)
+- Deferred, not blocking: 1.9 screens, taxonomy CRUD and enablement, profile category selector, country matrix retirement.
+
+**With the two unchecked boxes done, Part 1 is complete.** Nothing else blocks Part 2.
 
 **Membership key (verified against G-2).** The architecture PDF does not name `clerk_user_id`. `MerchantMember.merchantUserId` references `MerchantUser.id` (G-2 option (a), adopted by G.0); the Clerk id stays IAM's `MerchantUser.externalAuthId`. Consequence: one indirection member → MerchantUser → Clerk id, IAM unchanged, FK RESTRICT. Status INVITED / ACTIVE / REMOVED with CHECKs and one ACTIVE membership per login. Not changed.
 
-**Part 1 is functionally complete.** The remaining gaps above are screens, reference-data CRUD, the signed-in walkthrough and CI.
+**Part 1 is functionally complete.** What remains is the signed-in walkthrough and CI (checklist above); the deferred items do not block Part 2.
 
 **Where Part 2 starts.** 1.7 and 1.8 are done: 2.5 (OutletApplication) and 2.4 (approval creates the merchant) write the outlet and profile rows that 1.7–1.9 own. Then 2.1 begins in a new package `merchant/internal/review` with the case, decision and SLA model, writing through `store.Write` (audit + `merchant.*.changed` events, actor helpers `store.Admin` / `store.MerchantUser`), and checks admin authority with `iam.AdminAuthorityOf` as `internal/merchants` and `internal/outlets` do. 2.4 retires the reconciliation fallback in `loadMerchantContext` and the G-1(a) INSERT exception.
 
@@ -771,7 +809,7 @@ Every item is **pending**. Each lists the packages it touches (**Packages**), wh
     - decommission keeps `Meal` rows;
     - a test that no query updates `Outlet.merchantId`;
     - customer discovery unchanged for ACTIVE outlets.
-- [~] **1.9 Outlet profile overrides.** (API, projections and tests done; dashboard and ERP screens not; depends on 1.7)
+- [x] **1.9 Outlet profile overrides.** (model, resolver, projections and API done; the editing screens are deferred to 4.9, see *Final gap assessment*)
   - Packages: `merchant/internal/profiles`.
   - `OutletProfile` (contact and presentation overrides) and category and cuisine overrides (INHERIT / ADD / EXCLUDE). A pure `Effective()`. Public and internal projections.
   - Dashboard and ERP editing. Customers see it in 4.9.
