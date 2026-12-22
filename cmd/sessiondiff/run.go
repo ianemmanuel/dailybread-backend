@@ -327,7 +327,14 @@ func (r *runner) merchants() error {
 				cols, vals = append(cols, k), append(vals, v)
 			}
 		}
-		return r.ins("MerchantAccount", cols, vals...)
+		id, err := r.ins("MerchantAccount", cols, vals...)
+		if err != nil {
+			return "", err
+		}
+		// The approval of an application makes its applicant the merchant's admin.
+		_, err = r.ins("MerchantMember", []string{"merchantId", "merchantUserId", "role", "status", "outletScope", "joinedAt"},
+			id, mu, "MERCHANT_ADMIN", "ACTIVE", "ALL", at("2026-11-02T09:30:00.250Z"))
+		return id, err
 	}
 	outlet := func(acc string, closedUntil any) error {
 		_, err := r.ins("Outlet", []string{"merchantId", "name", "cityId", "addressLine1", "latitude", "longitude", "temporarilyClosedUntil"},

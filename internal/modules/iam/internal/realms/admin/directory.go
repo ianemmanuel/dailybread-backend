@@ -28,6 +28,11 @@ func (d pgDirectory) Admin(ctx context.Context, extID string) (*Record, error) {
 	if err != nil {
 		return nil, err
 	}
+	return d.load(ctx, u)
+}
+
+// load reads what u's authority is computed from.
+func (d pgDirectory) load(ctx context.Context, u sqlc.AdminByExternalAuthIDRow) (*Record, error) {
 	rec := &Record{
 		ID: u.ID, Email: u.Email, Status: string(u.Status),
 		Profile: Profile{FirstName: u.FirstName, LastName: u.LastName, MiddleName: store.TextPtr(u.MiddleName)},

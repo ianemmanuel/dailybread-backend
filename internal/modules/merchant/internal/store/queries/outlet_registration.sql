@@ -31,10 +31,10 @@ SELECT EXISTS (
 );
 
 -- name: InsertOutlet :one
-INSERT INTO "Outlet" ("merchantId", "cityId", "name", "addressLine1", "addressLine2", "neighborhood", "postalCode",
+INSERT INTO "Outlet" ("merchantId", "cityId", "operatingFormatId", "name", "addressLine1", "addressLine2", "neighborhood", "postalCode",
     "latitude", "longitude", "phone", "email", "bio", "deliveryRadius", "minimumOrderMinor", "deliveryFeeMinor",
     "isMainOutlet", "status", "adminStatus", "reviewStatus", "flagReasons", "flaggedAt", "createdAt", "updatedAt")
-VALUES (@merchant_id, @city_id, @name, @address_line1, @address_line2, @neighborhood, @postal_code,
+VALUES (@merchant_id, @city_id, sqlc.narg(operating_format_id), @name, @address_line1, @address_line2, @neighborhood, @postal_code,
     @latitude, @longitude, @phone, @email, @bio, @delivery_radius, @minimum_order_minor, @delivery_fee_minor,
     @is_main_outlet, 'PENDING_ACTIVATION', 'ACTIVE', @review_status::"OutletReviewStatus", @flag_reasons::text[], @flagged_at, @now, @now)
 RETURNING *;

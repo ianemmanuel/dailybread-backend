@@ -14,7 +14,8 @@ import (
 // docs/table-ownership.md, "Go only"): the admin identity tables and the
 // permission catalog since the 8F-2 cutover, Country since geography slice 4,
 // MarketplaceArea and GeographyRevision since slice 5, OperationalZone since slice 6, GeographicRestriction since slice 7, City since slice 11;
-// Merchant Management's Part 1 tables (merchant PLAN 1.10).
+// Merchant Management's Part 1 tables (merchant PLAN 1.10) and Part 2's:
+// applications, the review record, appeals and operating formats.
 var soleWriters = []struct {
 	tables []string
 	root   string
@@ -24,7 +25,39 @@ var soleWriters = []struct {
 	{[]string{"Country", "City", "MarketplaceArea", "GeographyRevision", "OperationalZone", "GeographicRestriction"}, "modules/geography/internal/store/"},
 	{[]string{"MerchantMember", "MerchantMemberOutlet", "MerchantInvitation", "MerchantInvitationOutlet",
 		"MerchantSuspension", "OutletSuspension", "LegalEntity",
-		"OutletProfile", "OutletProfileBusinessCategory", "OutletProfileCuisine"}, "modules/merchant/internal/store/"},
+		"OutletProfile", "OutletProfileBusinessCategory", "OutletProfileCuisine",
+		"MerchantApplication", "OutletApplication", "ReviewCase", "ReviewSubmission", "ReviewDecision", "ReviewRevisionItem", "ReviewAssignment",
+		"MerchantAppeal", "OperatingFormat", "OperatingFormatCountry"}, "modules/merchant/internal/store/"},
+}
+
+// testFixture is the one shared fixture package that is not a _test.go file;
+// TestFixturesAreOnlyForTests keeps it out of the program.
+const testFixture = "/merchant/internal/reviewtest/"
+
+// TestFixturesAreOnlyForTests: only test files import the fixture package.
+func TestFixturesAreOnlyForTests(t *testing.T) {
+	root := filepath.Dir(filepath.Dir(filepath.Dir(internalDir(t))))
+	tests := 0
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil || !strings.Contains(string(b), strings.TrimSuffix(testFixture, "/")+`"`) {
+			return err
+		}
+		if !strings.HasSuffix(path, "_test.go") {
+			t.Errorf("%s imports the test fixtures", path)
+		}
+		tests++
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tests < 2 {
+		t.Errorf("only %d files import the fixtures: the check would pass vacuously", tests)
+	}
 }
 
 // writeRe matches a SQL write to one of tables, quoted as in Go source
@@ -48,7 +81,7 @@ func TestGoIsTheSoleWriterOf(t *testing.T) {
 			if err != nil || d.IsDir() {
 				return err
 			}
-			if strings.HasSuffix(path, "_test.go") || (!strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, ".sql")) {
+			if strings.HasSuffix(path, "_test.go") || strings.Contains(filepath.ToSlash(path), testFixture) || (!strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, ".sql")) {
 				return nil
 			}
 			b, err := os.ReadFile(path)
@@ -187,5 +220,36 @@ func TestCitiesAreNeverDeleted(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestReviewRecordIsAppendOnly: what was submitted, decided, asked for and
+// handed over is history (merchant PLAN 2.2). No UPDATE or DELETE of these
+// tables, and no DELETE of an application, case or appeal, exists in Go.
+func TestReviewRecordIsAppendOnly(t *testing.T) {
+	root := filepath.Dir(filepath.Dir(filepath.Dir(internalDir(t))))
+	record := `"(ReviewSubmission|ReviewDecision|ReviewRevisionItem|ReviewAssignment)"`
+	re := regexp.MustCompile(`(?i)(UPDATE|DELETE\s+FROM)\s+` + record + `|DELETE\s+FROM\s+"(MerchantApplication|OutletApplication|ReviewCase|MerchantAppeal)"`)
+	insert := regexp.MustCompile(`INSERT INTO ` + record)
+	inserts := 0
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || (!strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, ".sql")) || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, m := range re.FindAllString(string(b), -1) {
+			t.Errorf("%s: %s: the review record is append-only", path, m)
+		}
+		inserts += len(insert.FindAllString(string(b), -1))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inserts < 4 {
+		t.Errorf("found %d inserts of the review record: the test would pass vacuously", inserts)
 	}
 }

@@ -93,6 +93,11 @@ func itemStatus(d *Doc, now time.Time) string {
 	return Missing
 }
 
+// Standing is where one current document stands (an Item status).
+func Standing(status string, expiry *time.Time, now time.Time) string {
+	return itemStatus(&Doc{Status: status, Expiry: expiry}, now)
+}
+
 // Evaluate is the rule. docs may hold several per type (a replacement not yet
 // superseded, say): the later one in the slice stands, as in Express.
 func Evaluate(reqs []Requirement, docs []Doc, now time.Time) Verdict {

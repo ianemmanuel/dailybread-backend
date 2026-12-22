@@ -15,11 +15,16 @@ import (
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/access"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/appeals"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/applications"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/events"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/formats"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/members"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/merchants"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/notify"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/outlets"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/profiles"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/review"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/session"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
@@ -73,6 +78,13 @@ type Module struct {
 	profiles  *profiles.Handlers
 	profile   *profiles.MerchantHandlers
 	register  *outlets.Registration
+	apps      *applications.Handlers
+	appKind   *applications.Kind
+	appReview *review.Engine
+	outApps   *outlets.Applications
+	outReview *review.Engine
+	formats   *formats.Handlers
+	appeals   *appeals.Handlers
 }
 
 // New returns the module over db (a pool, or a transaction in tests).
@@ -80,10 +92,14 @@ func New(db store.TxDB, d Deps) *Module {
 	var out store.Dispatcher
 	if d.Outbox != nil {
 		events.Register(d.Outbox)
+		d.Outbox.Handle(events.TopicApplicationNotice, (&notify.Notices{Mail: d.Mail, AppURL: d.MerchantAppURL}).Handle)
 		out = d.Outbox
 	}
 	st := store.New(db, out)
 	sessions := session.New(db)
+	appKind := &applications.Kind{Store: st}
+	register := &outlets.Registration{Store: st}
+	outKind := &outlets.Kind{Reg: register}
 	return &Module{
 		store:     st,
 		gate:      access.Gate{Merchants: access.StoreStatus{Store: st}},
@@ -96,7 +112,14 @@ func New(db store.TxDB, d Deps) *Module {
 		lifecycle: &outlets.Lifecycle{Store: st},
 		profiles:  &profiles.Handlers{Store: st},
 		profile:   &profiles.MerchantHandlers{Store: st, Live: sessions},
-		register:  &outlets.Registration{Store: st},
+		register:  register,
+		apps:      &applications.Handlers{Store: st},
+		appKind:   appKind,
+		appReview: &review.Engine{Store: st, Kind: appKind},
+		outApps:   &outlets.Applications{Kind: outKind},
+		outReview: &review.Engine{Store: st, Kind: outKind},
+		formats:   &formats.Handlers{Store: st},
+		appeals:   &appeals.Handlers{Store: st},
 	}
 }
 
@@ -114,7 +137,10 @@ type RegistrationGeography = outlets.RegistrationGeography
 
 // OutletClearance is Compliance's outlet clearance: the live verdict, and the
 // decision stored after an outlet's documents or creation change it.
-type OutletClearance = outlets.Clearance
+type OutletClearance interface {
+	outlets.Clearance
+	outlets.Inspections
+}
 
 // UseRegistrationGeography sets the source of registration eligibility.
 func (m *Module) UseRegistrationGeography(g RegistrationGeography) { m.register.Geography = g }
@@ -123,6 +149,7 @@ func (m *Module) UseRegistrationGeography(g RegistrationGeography) { m.register.
 func (m *Module) UseClearance(c OutletClearance) {
 	m.register.Clearance = c
 	m.lifecycle.Clearance = c
+	m.lifecycle.Inspections = c
 }
 
 // ObjectStore is the platform object storage the profile's images use.
@@ -130,7 +157,42 @@ type ObjectStore = profiles.ObjectStore
 
 // UseObjectStore sets the image storage (nil or disabled: uploads answer 503
 // STORAGE_NOT_CONFIGURED; everything else keeps working).
-func (m *Module) UseObjectStore(o ObjectStore) { m.profile.Objects = o }
+func (m *Module) UseObjectStore(o ObjectStore) {
+	m.profile.Objects = o
+	m.apps.Objects = o
+}
+
+// Onboarding answers whether a country takes new merchants (Geography).
+type Onboarding = applications.Onboarding
+
+// UseOnboarding sets the source of the country gate for applications.
+func (m *Module) UseOnboarding(o Onboarding) { m.apps.Geography = o }
+
+// ReviewAdmins answers who can be handed review work (IAM's AdminsHolding,
+// AdminStandingFor and AdminNames).
+type ReviewAdmins = review.Admins
+
+// UseReviewAdmins sets the reviewer directory (IAM, built after this module).
+func (m *Module) UseReviewAdmins(a ReviewAdmins) {
+	m.apps.Admins, m.outApps.Admins = a, a
+	m.appReview.Admins, m.outReview.Admins = a, a
+	m.appeals.Admins = a
+}
+
+// What Compliance answers about application documents; internal/app adapts it.
+type (
+	DB                     = store.DB
+	ApplicationDocuments   = review.Documents
+	ApplicationRequirement = review.Requirement
+	ApplicationDocument    = review.Document
+)
+
+// UseApplicationDocuments sets the source of application documents.
+func (m *Module) UseApplicationDocuments(d ApplicationDocuments) {
+	m.apps.Documents = d
+	m.appKind.Documents = d
+	m.outApps.Kind.Documents = d
+}
 
 // Name implements app.Module.
 func (*Module) Name() string { return "merchant" }
@@ -149,6 +211,20 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	// The invitee has no merchant yet: any signed-in, unbanned principal.
 	r.Merchant.Handle("POST /api/merchant/v1/invitations/preview", iam.MerchantNotBanned(), m.members.Preview)
 	r.Merchant.Handle("POST /api/merchant/v1/invitations/accept", iam.MerchantNotBanned(), m.members.Accept)
+
+	// The merchant application (PLAN 2.3): the applicant has no merchant yet.
+	mine := iam.MerchantNotBanned()
+	r.Merchant.Handle("GET /api/merchant/v1/application", mine, m.apps.Get)
+	r.Merchant.Handle("POST /api/merchant/v1/application", mine, m.apps.Create)
+	r.Merchant.Handle("PATCH /api/merchant/v1/application", mine, m.apps.Update)
+	r.Merchant.Handle("PATCH /api/merchant/v1/application/change-scope", mine, m.apps.ChangeScope)
+	r.Merchant.Handle("GET /api/merchant/v1/application/preview", mine, m.apps.Preview)
+	r.Merchant.Handle("POST /api/merchant/v1/application/submit", mine, m.apps.Submit)
+	r.Merchant.Handle("POST /api/merchant/v1/application/withdraw", mine, m.apps.Withdraw)
+	// Its review (PLAN 2.2, 2.4), on Express's paths.
+	r.Admin.Handle("GET /api/admin/v1/merchants/applications", iam.Permission(iam.PermMerchantsApplicationsRead), m.apps.List)
+	r.Admin.Handle("GET /api/admin/v1/merchants/applications/export", iam.Permission(iam.PermMerchantsApplicationsRead), m.apps.Export)
+	reviewRoutes(r, "/api/admin/v1/merchants/applications/{id}", m.appReview)
 
 	// The merchant's public profile (PLAN 1.7), on Express's paths: reads need
 	// merchant.profile.read, every change merchant.profile.manage.
@@ -177,9 +253,40 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 
 	// Outlet registration and editing (PLAN 1.8), on Express's paths. The
 	// outlet reads, availability, hours and documents stay Express's.
-	r.Merchant.Handle("POST /api/merchant/v1/outlets", g.Permission(access.OutletsManage), m.register.Create)
 	r.Merchant.Handle("PATCH /api/merchant/v1/outlets/{id}", g.OutletPermission(access.OutletsManage, "id"), m.register.Update)
 	r.Merchant.Handle("POST /api/merchant/v1/outlets/{id}/set-primary", g.OutletPermission(access.OutletsManage, "id"), m.register.SetPrimary)
+
+	// Appeals (PLAN 2.6), on Express's paths.
+	ap := "/api/admin/v1/merchants/appeals"
+	r.Admin.Handle("GET "+ap, iam.Permission(iam.PermMerchantsAppealsRead), m.appeals.List)
+	r.Admin.Handle("GET "+ap+"/export", iam.Permission(iam.PermMerchantsAppealsRead), m.appeals.Export)
+	r.Admin.Handle("GET "+ap+"/eligible-targets", iam.Permission(iam.PermMerchantsAppealsRead), m.appeals.Targets)
+	r.Admin.Handle("GET "+ap+"/{id}", iam.Permission(iam.PermMerchantsAppealsRead), m.appeals.Get)
+	r.Admin.Handle("POST "+ap, iam.Permission(iam.PermMerchantsAppealsManage), m.appeals.Log)
+	r.Admin.Handle("POST "+ap+"/{id}/claim", iam.Permission(iam.PermMerchantsAppealsClaim), m.appeals.Claim)
+	r.Admin.Handle("POST "+ap+"/{id}/escalate", iam.Permission(iam.PermMerchantsAppealsEscalate), m.appeals.Escalate)
+	r.Admin.Handle("POST "+ap+"/{id}/reassign", iam.Permission(iam.PermMerchantsAppealsReassign), m.appeals.Reassign)
+	r.Admin.Handle("PATCH "+ap+"/{id}/resolve", iam.Permission(iam.PermMerchantsAppealsManage), m.appeals.Resolve)
+
+	// Outlet applications (PLAN 2.5): the only way to a new outlet, or back
+	// from a decommissioned one.
+	outlet := g.Permission(access.OutletsManage)
+	r.Merchant.Handle("GET /api/merchant/v1/operating-formats", outlet, m.outApps.Formats)
+	r.Merchant.Handle("GET /api/merchant/v1/outlet-applications", outlet, m.outApps.List)
+	r.Merchant.Handle("POST /api/merchant/v1/outlet-applications", outlet, m.outApps.Create)
+	r.Merchant.Handle("GET /api/merchant/v1/outlet-applications/{id}", outlet, m.outApps.Get)
+	r.Merchant.Handle("PATCH /api/merchant/v1/outlet-applications/{id}", outlet, m.outApps.Update)
+	r.Merchant.Handle("POST /api/merchant/v1/outlet-applications/{id}/submit", outlet, m.outApps.Submit)
+	r.Merchant.Handle("POST /api/merchant/v1/outlet-applications/{id}/withdraw", outlet, m.outApps.Withdraw)
+	r.Admin.Handle("GET /api/admin/v1/merchants/outlet-applications", iam.Permission(iam.PermMerchantsOutletApplicationsRead), m.outApps.Queue)
+	r.Admin.Handle("GET /api/admin/v1/merchants/outlet-applications/export", iam.Permission(iam.PermMerchantsOutletApplicationsRead), m.outApps.Export)
+	reviewRoutes(r, "/api/admin/v1/merchants/outlet-applications/{id}", m.outReview)
+	// The operating formats an application chooses from.
+	formatsManage := iam.Permission(iam.PermSettingsOperatingFormatsManage)
+	r.Admin.Handle("GET /api/admin/v1/merchants/operating-formats", iam.Permission(iam.PermSettingsOperatingFormatsRead), m.formats.List)
+	r.Admin.Handle("POST /api/admin/v1/merchants/operating-formats", formatsManage, m.formats.Create)
+	r.Admin.Handle("PATCH /api/admin/v1/merchants/operating-formats/{id}", formatsManage, m.formats.Update)
+	r.Admin.Handle("PUT /api/admin/v1/merchants/operating-formats/{id}/countries/{countryId}", formatsManage, m.formats.SetCountry)
 
 	// The merchant lifecycle in the ERP (PLAN 1.6), on Express's paths.
 	acc := "/api/admin/v1/merchants/accounts/{id}"
@@ -213,9 +320,27 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	r.Admin.Handle("POST "+out+"/reject", moderate, m.lifecycle.Reject)
 }
 
+// reviewRoutes are the review actions of one kind of application. Each needs
+// its own permission; the engine then checks scope, assignment and state.
+func reviewRoutes(r httpx.Routes, p string, e *review.Engine) {
+	k := e.Kind.Names().Perms
+	r.Admin.Handle("GET "+p, iam.Permission(k.Read), e.Get)
+	r.Admin.Handle("GET "+p+"/eligible-reviewers", iam.AnyPermission(k.Reassign, k.Escalate), e.Reviewers)
+	r.Admin.Handle("POST "+p+"/claim", iam.Permission(k.Claim), e.Claim)
+	r.Admin.Handle("POST "+p+"/review", iam.Permission(k.Review), e.Start)
+	r.Admin.Handle("POST "+p+"/reassign", iam.Permission(k.Reassign), e.Reassign)
+	r.Admin.Handle("POST "+p+"/escalate", iam.Permission(k.Escalate), e.Escalate)
+	r.Admin.Handle("POST "+p+"/flag-risk", iam.Permission(k.Review), e.FlagRisk)
+	r.Admin.Handle("POST "+p+"/approve", iam.Permission(k.Approve), e.Approve)
+	r.Admin.Handle("POST "+p+"/reject", iam.Permission(k.Reject), e.Reject)
+	r.Admin.Handle("POST "+p+"/needs-revision", iam.Permission(k.Review), e.RequestRevision)
+}
+
 // RunJobs runs the module's scheduled work until ctx ends: the expiry of
-// timed suspensions, every minute.
+// timed suspensions, every minute, and the sweep of unclaimed appeals, every
+// fifteen.
 func (m *Module) RunJobs(ctx context.Context, log *slog.Logger) {
+	go appeals.RunStale(ctx, m.store, time.Now, 15*time.Minute, log)
 	merchants.RunExpiry(ctx, m.store, time.Now, time.Minute, log, outlets.ExpireDue)
 }
 

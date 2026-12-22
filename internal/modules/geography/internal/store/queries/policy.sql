@@ -108,3 +108,7 @@ LEFT JOIN LATERAL (
     AND (r."endsAt" IS NULL OR @at::timestamp < r."endsAt")
 ) rs ON true
 ORDER BY c.ord;
+
+-- name: CountryTakesMerchants :one
+-- countryOpen(c, true) in internal/policy, for a question with no point.
+SELECT EXISTS (SELECT 1 FROM "Country" WHERE "id" = @id AND "status" = 'ACTIVE' AND "readyForMerchantOnboarding");

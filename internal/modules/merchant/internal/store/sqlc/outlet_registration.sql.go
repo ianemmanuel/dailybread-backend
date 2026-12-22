@@ -145,18 +145,19 @@ func (q *Queries) DuplicateOutletNameInCity(ctx context.Context, arg DuplicateOu
 }
 
 const insertOutlet = `-- name: InsertOutlet :one
-INSERT INTO "Outlet" ("merchantId", "cityId", "name", "addressLine1", "addressLine2", "neighborhood", "postalCode",
+INSERT INTO "Outlet" ("merchantId", "cityId", "operatingFormatId", "name", "addressLine1", "addressLine2", "neighborhood", "postalCode",
     "latitude", "longitude", "phone", "email", "bio", "deliveryRadius", "minimumOrderMinor", "deliveryFeeMinor",
     "isMainOutlet", "status", "adminStatus", "reviewStatus", "flagReasons", "flaggedAt", "createdAt", "updatedAt")
-VALUES ($1, $2, $3, $4, $5, $6, $7,
-    $8, $9, $10, $11, $12, $13, $14, $15,
-    $16, 'PENDING_ACTIVATION', 'ACTIVE', $17::"OutletReviewStatus", $18::text[], $19, $20, $20)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+    $9, $10, $11, $12, $13, $14, $15, $16,
+    $17, 'PENDING_ACTIVATION', 'ACTIVE', $18::"OutletReviewStatus", $19::text[], $20, $21, $21)
 RETURNING id, "merchantId", name, slug, avatar, bio, "coverBanner", images, "cityId", "addressLine1", "addressLine2", "postalCode", neighborhood, latitude, longitude, "deliveryRadius", "deliveryZones", phone, email, ratings, "totalReviews", "isFeatured", "adminStatus", "adminSuspendedAt", "adminSuspendUntil", "adminBannedAt", "merchantDisabledAt", "deletedAt", "merchantUpdatedAt", "createdAt", "reviewStatus", "adminReviewedBy", "flagReasons", "flaggedAt", "reviewedAt", "isMainOutlet", "temporarilyClosedUntil", "rejectionReason", "adminSuspensionReason", "adminBanReason", "clearanceStatus", "clearanceUpdatedAt", "deliveryFeeMinor", "minimumOrderMinor", status, "updatedAt", "activatedAt", "activatedByAdminId", "decommissionedAt", "decommissionReason", "decommissionedByAdminId", "operatingFormatId"
 `
 
 type InsertOutletParams struct {
 	MerchantID        string
 	CityID            string
+	OperatingFormatID pgtype.Text
 	Name              string
 	AddressLine1      string
 	AddressLine2      pgtype.Text
@@ -181,6 +182,7 @@ func (q *Queries) InsertOutlet(ctx context.Context, arg InsertOutletParams) (Out
 	row := q.db.QueryRow(ctx, insertOutlet,
 		arg.MerchantID,
 		arg.CityID,
+		arg.OperatingFormatID,
 		arg.Name,
 		arg.AddressLine1,
 		arg.AddressLine2,

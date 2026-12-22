@@ -11,6 +11,136 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AppealStatus string
+
+const (
+	AppealStatusOPEN        AppealStatus = "OPEN"
+	AppealStatusUNDERREVIEW AppealStatus = "UNDER_REVIEW"
+	AppealStatusUPHELD      AppealStatus = "UPHELD"
+	AppealStatusOVERTURNED  AppealStatus = "OVERTURNED"
+	AppealStatusESCALATED   AppealStatus = "ESCALATED"
+)
+
+func (e *AppealStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = AppealStatus(s)
+	case string:
+		*e = AppealStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for AppealStatus: %T", src)
+	}
+	return nil
+}
+
+type NullAppealStatus struct {
+	AppealStatus AppealStatus
+	Valid        bool // Valid is true if AppealStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullAppealStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.AppealStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.AppealStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullAppealStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.AppealStatus), nil
+}
+
+type AppealSubjectType string
+
+const (
+	AppealSubjectTypeAPPLICATIONREJECTION AppealSubjectType = "APPLICATION_REJECTION"
+	AppealSubjectTypeACCOUNTSUSPENSION    AppealSubjectType = "ACCOUNT_SUSPENSION"
+	AppealSubjectTypeACCOUNTBAN           AppealSubjectType = "ACCOUNT_BAN"
+)
+
+func (e *AppealSubjectType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = AppealSubjectType(s)
+	case string:
+		*e = AppealSubjectType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for AppealSubjectType: %T", src)
+	}
+	return nil
+}
+
+type NullAppealSubjectType struct {
+	AppealSubjectType AppealSubjectType
+	Valid             bool // Valid is true if AppealSubjectType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullAppealSubjectType) Scan(value interface{}) error {
+	if value == nil {
+		ns.AppealSubjectType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.AppealSubjectType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullAppealSubjectType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.AppealSubjectType), nil
+}
+
+type GeoStatus string
+
+const (
+	GeoStatusACTIVE   GeoStatus = "ACTIVE"
+	GeoStatusINACTIVE GeoStatus = "INACTIVE"
+)
+
+func (e *GeoStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = GeoStatus(s)
+	case string:
+		*e = GeoStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for GeoStatus: %T", src)
+	}
+	return nil
+}
+
+type NullGeoStatus struct {
+	GeoStatus GeoStatus
+	Valid     bool // Valid is true if GeoStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullGeoStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.GeoStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.GeoStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullGeoStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.GeoStatus), nil
+}
+
 type MerchantApplicationStatus string
 
 const (
@@ -20,6 +150,7 @@ const (
 	MerchantApplicationStatusAPPROVED      MerchantApplicationStatus = "APPROVED"
 	MerchantApplicationStatusREJECTED      MerchantApplicationStatus = "REJECTED"
 	MerchantApplicationStatusNEEDSREVISION MerchantApplicationStatus = "NEEDS_REVISION"
+	MerchantApplicationStatusWITHDRAWN     MerchantApplicationStatus = "WITHDRAWN"
 )
 
 func (e *MerchantApplicationStatus) Scan(src interface{}) error {
@@ -339,6 +470,95 @@ func (ns NullOutletAdminStatus) Value() (driver.Value, error) {
 	return string(ns.OutletAdminStatus), nil
 }
 
+type OutletApplicationKind string
+
+const (
+	OutletApplicationKindNEWOUTLET    OutletApplicationKind = "NEW_OUTLET"
+	OutletApplicationKindREASSESSMENT OutletApplicationKind = "REASSESSMENT"
+)
+
+func (e *OutletApplicationKind) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = OutletApplicationKind(s)
+	case string:
+		*e = OutletApplicationKind(s)
+	default:
+		return fmt.Errorf("unsupported scan type for OutletApplicationKind: %T", src)
+	}
+	return nil
+}
+
+type NullOutletApplicationKind struct {
+	OutletApplicationKind OutletApplicationKind
+	Valid                 bool // Valid is true if OutletApplicationKind is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullOutletApplicationKind) Scan(value interface{}) error {
+	if value == nil {
+		ns.OutletApplicationKind, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.OutletApplicationKind.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullOutletApplicationKind) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.OutletApplicationKind), nil
+}
+
+type OutletApplicationStatus string
+
+const (
+	OutletApplicationStatusDRAFT         OutletApplicationStatus = "DRAFT"
+	OutletApplicationStatusSUBMITTED     OutletApplicationStatus = "SUBMITTED"
+	OutletApplicationStatusUNDERREVIEW   OutletApplicationStatus = "UNDER_REVIEW"
+	OutletApplicationStatusAPPROVED      OutletApplicationStatus = "APPROVED"
+	OutletApplicationStatusREJECTED      OutletApplicationStatus = "REJECTED"
+	OutletApplicationStatusNEEDSREVISION OutletApplicationStatus = "NEEDS_REVISION"
+	OutletApplicationStatusWITHDRAWN     OutletApplicationStatus = "WITHDRAWN"
+)
+
+func (e *OutletApplicationStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = OutletApplicationStatus(s)
+	case string:
+		*e = OutletApplicationStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for OutletApplicationStatus: %T", src)
+	}
+	return nil
+}
+
+type NullOutletApplicationStatus struct {
+	OutletApplicationStatus OutletApplicationStatus
+	Valid                   bool // Valid is true if OutletApplicationStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullOutletApplicationStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.OutletApplicationStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.OutletApplicationStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullOutletApplicationStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.OutletApplicationStatus), nil
+}
+
 type OutletClearanceStatus string
 
 const (
@@ -597,6 +817,180 @@ func (ns NullProfileReviewStatus) Value() (driver.Value, error) {
 	return string(ns.ProfileReviewStatus), nil
 }
 
+type ReviewAssignmentAction string
+
+const (
+	ReviewAssignmentActionCLAIMED     ReviewAssignmentAction = "CLAIMED"
+	ReviewAssignmentActionREASSIGNED  ReviewAssignmentAction = "REASSIGNED"
+	ReviewAssignmentActionESCALATED   ReviewAssignmentAction = "ESCALATED"
+	ReviewAssignmentActionRECOMMENDED ReviewAssignmentAction = "RECOMMENDED"
+	ReviewAssignmentActionMIGRATED    ReviewAssignmentAction = "MIGRATED"
+)
+
+func (e *ReviewAssignmentAction) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ReviewAssignmentAction(s)
+	case string:
+		*e = ReviewAssignmentAction(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ReviewAssignmentAction: %T", src)
+	}
+	return nil
+}
+
+type NullReviewAssignmentAction struct {
+	ReviewAssignmentAction ReviewAssignmentAction
+	Valid                  bool // Valid is true if ReviewAssignmentAction is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullReviewAssignmentAction) Scan(value interface{}) error {
+	if value == nil {
+		ns.ReviewAssignmentAction, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ReviewAssignmentAction.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullReviewAssignmentAction) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ReviewAssignmentAction), nil
+}
+
+type ReviewDecisionKind string
+
+const (
+	ReviewDecisionKindAPPROVALRECOMMENDED ReviewDecisionKind = "APPROVAL_RECOMMENDED"
+	ReviewDecisionKindAPPROVED            ReviewDecisionKind = "APPROVED"
+	ReviewDecisionKindREJECTED            ReviewDecisionKind = "REJECTED"
+	ReviewDecisionKindREVISIONREQUESTED   ReviewDecisionKind = "REVISION_REQUESTED"
+)
+
+func (e *ReviewDecisionKind) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ReviewDecisionKind(s)
+	case string:
+		*e = ReviewDecisionKind(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ReviewDecisionKind: %T", src)
+	}
+	return nil
+}
+
+type NullReviewDecisionKind struct {
+	ReviewDecisionKind ReviewDecisionKind
+	Valid              bool // Valid is true if ReviewDecisionKind is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullReviewDecisionKind) Scan(value interface{}) error {
+	if value == nil {
+		ns.ReviewDecisionKind, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ReviewDecisionKind.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullReviewDecisionKind) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ReviewDecisionKind), nil
+}
+
+type ReviewItemTarget string
+
+const (
+	ReviewItemTargetFIELD    ReviewItemTarget = "FIELD"
+	ReviewItemTargetDOCUMENT ReviewItemTarget = "DOCUMENT"
+	ReviewItemTargetGENERAL  ReviewItemTarget = "GENERAL"
+)
+
+func (e *ReviewItemTarget) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ReviewItemTarget(s)
+	case string:
+		*e = ReviewItemTarget(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ReviewItemTarget: %T", src)
+	}
+	return nil
+}
+
+type NullReviewItemTarget struct {
+	ReviewItemTarget ReviewItemTarget
+	Valid            bool // Valid is true if ReviewItemTarget is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullReviewItemTarget) Scan(value interface{}) error {
+	if value == nil {
+		ns.ReviewItemTarget, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ReviewItemTarget.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullReviewItemTarget) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ReviewItemTarget), nil
+}
+
+type ReviewRiskLevel string
+
+const (
+	ReviewRiskLevelSTANDARD ReviewRiskLevel = "STANDARD"
+	ReviewRiskLevelHIGH     ReviewRiskLevel = "HIGH"
+)
+
+func (e *ReviewRiskLevel) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ReviewRiskLevel(s)
+	case string:
+		*e = ReviewRiskLevel(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ReviewRiskLevel: %T", src)
+	}
+	return nil
+}
+
+type NullReviewRiskLevel struct {
+	ReviewRiskLevel ReviewRiskLevel
+	Valid           bool // Valid is true if ReviewRiskLevel is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullReviewRiskLevel) Scan(value interface{}) error {
+	if value == nil {
+		ns.ReviewRiskLevel, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ReviewRiskLevel.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullReviewRiskLevel) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ReviewRiskLevel), nil
+}
+
 type SuspensionSource string
 
 const (
@@ -639,6 +1033,114 @@ func (ns NullSuspensionSource) Value() (driver.Value, error) {
 	return string(ns.SuspensionSource), nil
 }
 
+type TaxonomyStatus string
+
+const (
+	TaxonomyStatusACTIVE     TaxonomyStatus = "ACTIVE"
+	TaxonomyStatusSUSPENDED  TaxonomyStatus = "SUSPENDED"
+	TaxonomyStatusDEPRECATED TaxonomyStatus = "DEPRECATED"
+)
+
+func (e *TaxonomyStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = TaxonomyStatus(s)
+	case string:
+		*e = TaxonomyStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for TaxonomyStatus: %T", src)
+	}
+	return nil
+}
+
+type NullTaxonomyStatus struct {
+	TaxonomyStatus TaxonomyStatus
+	Valid          bool // Valid is true if TaxonomyStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullTaxonomyStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.TaxonomyStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.TaxonomyStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullTaxonomyStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.TaxonomyStatus), nil
+}
+
+type MerchantAppeal struct {
+	ID                        string
+	ApplicationId             pgtype.Text
+	MerchantId                pgtype.Text
+	SubjectType               AppealSubjectType
+	Reason                    string
+	Status                    AppealStatus
+	AssignedReviewerId        pgtype.Text
+	AssignedAt                pgtype.Timestamp
+	ResolvedAt                pgtype.Timestamp
+	ResolvedByAdminId         pgtype.Text
+	ResolutionNote            pgtype.Text
+	CreatedByAdminId          string
+	CreatedAt                 pgtype.Timestamp
+	UpdatedAt                 pgtype.Timestamp
+	EscalatedByAdminId        pgtype.Text
+	EscalatedAt               pgtype.Timestamp
+	EscalationReason          pgtype.Text
+	ClaimedFromEscalation     bool
+	StaleNotifiedAt           pgtype.Timestamp
+	OriginalDecisionByAdminId pgtype.Text
+	SameReviewerJustification pgtype.Text
+}
+
+type MerchantApplication struct {
+	ID                    string
+	UserId                pgtype.Text
+	CountryId             string
+	MerchantTypeId        string
+	OtherMerchantType     pgtype.Text
+	LegalBusinessName     pgtype.Text
+	RegistrationNumber    pgtype.Text
+	TaxId                 pgtype.Text
+	BusinessEmail         pgtype.Text
+	BusinessPhone         pgtype.Text
+	OwnerFirstName        pgtype.Text
+	OwnerLastName         pgtype.Text
+	OwnerPhone            pgtype.Text
+	OwnerEmail            pgtype.Text
+	BusinessAddress       pgtype.Text
+	AddressLine2          pgtype.Text
+	PostalCode            pgtype.Text
+	Status                MerchantApplicationStatus
+	SubmittedAt           pgtype.Timestamp
+	ReviewedAt            pgtype.Timestamp
+	ApprovedAt            pgtype.Timestamp
+	RevisionCount         int32
+	RejectionReason       pgtype.Text
+	RevisionNotes         pgtype.Text
+	CreatedAt             pgtype.Timestamp
+	UpdatedAt             pgtype.Timestamp
+	ReasonCode            pgtype.Text
+	AssignedReviewerId    pgtype.Text
+	AssignedAt            pgtype.Timestamp
+	ReviewedById          pgtype.Text
+	EscalatedAt           pgtype.Timestamp
+	EscalatedByAdminId    pgtype.Text
+	EscalationReason      pgtype.Text
+	TermsVersion          pgtype.Text
+	TermsAcceptedAt       pgtype.Timestamp
+	WithdrawnAt           pgtype.Timestamp
+	PreviousApplicationId pgtype.Text
+	AppealId              pgtype.Text
+}
+
 type MerchantProfile struct {
 	ID                  string
 	MerchantAccountId   string
@@ -673,6 +1175,17 @@ type MerchantProfile struct {
 	RejectionReason     pgtype.Text
 	StaleNotifiedAt     pgtype.Timestamp
 	FlagDetails         []byte
+}
+
+type OperatingFormat struct {
+	ID               string
+	Code             string
+	Name             string
+	Description      pgtype.Text
+	Status           TaxonomyStatus
+	CreatedByAdminId pgtype.Text
+	CreatedAt        pgtype.Timestamp
+	UpdatedAt        pgtype.Timestamp
 }
 
 type Outlet struct {
@@ -728,4 +1241,97 @@ type Outlet struct {
 	DecommissionReason      pgtype.Text
 	DecommissionedByAdminId pgtype.Text
 	OperatingFormatId       pgtype.Text
+}
+
+type OutletApplication struct {
+	ID                      string
+	MerchantId              string
+	CountryId               string
+	Kind                    OutletApplicationKind
+	OutletId                pgtype.Text
+	Status                  OutletApplicationStatus
+	OperatingFormatId       pgtype.Text
+	CityId                  pgtype.Text
+	Name                    pgtype.Text
+	AddressLine1            pgtype.Text
+	AddressLine2            pgtype.Text
+	Neighborhood            pgtype.Text
+	PostalCode              pgtype.Text
+	Latitude                pgtype.Float8
+	Longitude               pgtype.Float8
+	Phone                   pgtype.Text
+	Email                   pgtype.Text
+	Bio                     pgtype.Text
+	DeliveryRadius          pgtype.Float8
+	DeliveryFeeMinor        pgtype.Int4
+	MinimumOrderMinor       pgtype.Int4
+	RevisionCount           int32
+	SubmittedAt             pgtype.Timestamp
+	ReviewedAt              pgtype.Timestamp
+	WithdrawnAt             pgtype.Timestamp
+	CreatedByMerchantUserId pgtype.Text
+	CreatedAt               pgtype.Timestamp
+	UpdatedAt               pgtype.Timestamp
+}
+
+type ReviewAssignment struct {
+	ID          string
+	CaseId      pgtype.Text
+	AppealId    pgtype.Text
+	Action      ReviewAssignmentAction
+	FromAdminId pgtype.Text
+	ToAdminId   pgtype.Text
+	ByAdminId   pgtype.Text
+	Reason      pgtype.Text
+	CreatedAt   pgtype.Timestamp
+}
+
+type ReviewCase struct {
+	ID                    string
+	MerchantApplicationId pgtype.Text
+	OutletApplicationId   pgtype.Text
+	CountryId             string
+	AssignedReviewerId    pgtype.Text
+	AssignedAt            pgtype.Timestamp
+	EscalatedAt           pgtype.Timestamp
+	EscalatedByAdminId    pgtype.Text
+	EscalationReason      pgtype.Text
+	RiskLevel             ReviewRiskLevel
+	RiskReasons           []string
+	RiskFlaggedByAdminId  pgtype.Text
+	RiskNote              pgtype.Text
+	MigratedAt            pgtype.Timestamp
+	CreatedAt             pgtype.Timestamp
+	UpdatedAt             pgtype.Timestamp
+}
+
+type ReviewDecision struct {
+	ID                   string
+	CaseId               string
+	SubmissionId         pgtype.Text
+	Kind                 ReviewDecisionKind
+	DecidedByAdminId     pgtype.Text
+	DecidedAt            pgtype.Timestamp
+	ReasonCode           pgtype.Text
+	Message              pgtype.Text
+	InternalNote         pgtype.Text
+	RiskLevel            ReviewRiskLevel
+	FirstApproverAdminId pgtype.Text
+	Overrides            []byte
+	Migrated             bool
+	CreatedAt            pgtype.Timestamp
+}
+
+type ReviewSubmission struct {
+	ID                        string
+	CaseId                    string
+	Round                     int32
+	SubmittedAt               pgtype.Timestamp
+	SubmittedByMerchantUserId pgtype.Text
+	Snapshot                  []byte
+	Documents                 []byte
+	RiskMatches               []byte
+	TermsVersion              pgtype.Text
+	Migrated                  bool
+	CreatedAt                 pgtype.Timestamp
 }

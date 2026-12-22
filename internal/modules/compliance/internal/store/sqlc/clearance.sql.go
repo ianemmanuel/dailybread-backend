@@ -40,7 +40,7 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 const outletCurrentDocuments = `-- name: OutletCurrentDocuments :many
 SELECT "documentTypeId", "status"::text AS "status", "expiryDate"
 FROM "OutletDocument"
-WHERE "outletId" = $1 AND "documentTypeId" = ANY($2::text[]) AND "supersededAt" IS NULL
+WHERE "outletId" = $1::text AND "documentTypeId" = ANY($2::text[]) AND "supersededAt" IS NULL
 ORDER BY "submittedAt", "id"
 `
 
@@ -75,6 +75,35 @@ func (q *Queries) OutletCurrentDocuments(ctx context.Context, arg OutletCurrentD
 		return nil, err
 	}
 	return items, nil
+}
+
+const outletFacts = `-- name: OutletFacts :one
+SELECT o."id", o."cityId", m."countryId", m."merchantTypeId"
+FROM "Outlet" o
+JOIN "MerchantAccount" m ON m."id" = o."merchantId"
+WHERE o."id" = $1 AND o."deletedAt" IS NULL
+`
+
+type OutletFactsRow struct {
+	ID             string
+	CityId         string
+	CountryId      string
+	MerchantTypeId string
+}
+
+// The same facts, unlocked, for a live answer that writes nothing. It must
+// never lock: Merchant asks while its own transaction holds the outlet's row
+// (activation), on another connection, and would wait for itself.
+func (q *Queries) OutletFacts(ctx context.Context, outletID string) (OutletFactsRow, error) {
+	row := q.db.QueryRow(ctx, outletFacts, outletID)
+	var i OutletFactsRow
+	err := row.Scan(
+		&i.ID,
+		&i.CityId,
+		&i.CountryId,
+		&i.MerchantTypeId,
+	)
+	return i, err
 }
 
 const outletForClearance = `-- name: OutletForClearance :one
@@ -112,6 +141,28 @@ func (q *Queries) OutletForClearance(ctx context.Context, outletID string) (Outl
 		&i.ClearanceUpdatedAt,
 	)
 	return i, err
+}
+
+const outletInspectionValid = `-- name: OutletInspectionValid :one
+SELECT COALESCE((
+  SELECT i."status" IN ('PASSED', 'WAIVED') AND (i."validUntil" IS NULL OR i."validUntil" > $1)
+  FROM "OutletInspection" i
+  WHERE i."outletId" = $2 AND i."status" IN ('PASSED', 'FAILED', 'WAIVED')
+  ORDER BY COALESCE(i."completedAt", i."updatedAt") DESC, i."id" LIMIT 1), false)::bool
+`
+
+type OutletInspectionValidParams struct {
+	Now      pgtype.Timestamp
+	OutletID string
+}
+
+// Whether the outlet's latest completed inspection passed (or was waived) and
+// still holds. Inspections are written by the Express backend until Part 3.
+func (q *Queries) OutletInspectionValid(ctx context.Context, arg OutletInspectionValidParams) (bool, error) {
+	row := q.db.QueryRow(ctx, outletInspectionValid, arg.Now, arg.OutletID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const outletRequirements = `-- name: OutletRequirements :many

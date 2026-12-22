@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/access"
@@ -24,9 +25,9 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/moderation"
 )
 
-// Outlet registration and editing (merchant PLAN 1.8): the merchant registers
-// an outlet (PENDING_ACTIVATION: approval is not trading), edits it, and picks
-// the primary one. Where an outlet may be registered is Geography's decision;
+// Outlet registration rules and editing (merchant PLAN 1.8): the merchant
+// edits an outlet and picks the primary one; an outlet comes to exist only by
+// an approved application (applications.go), under the rules here. Where an outlet may be registered is Geography's decision;
 // whether its documents clear it is Compliance's; moderation is the
 // platform's. Merchant owns the identity, location, delivery terms, review
 // status and primary flag, and never writes clearance (only Compliance does).
@@ -413,105 +414,10 @@ func statusFor(flags []string) sqlc.OutletReviewStatus {
 	return sqlc.OutletReviewStatusAUTOAPPROVED
 }
 
-// Create serves POST /api/merchant/v1/outlets.
-func (h *Registration) Create(w http.ResponseWriter, r *http.Request) error {
-	var b outletBody
-	if err := httpx.DecodeValid(w, r, &b); err != nil {
-		return err
-	}
-	name, addr := trimmedPtr(b.Name), trimmedPtr(b.AddressLine1)
-	if name == nil || *name == "" || addr == nil || *addr == "" || b.CityID == nil || *b.CityID == "" || !b.Latitude.has() || !b.Longitude.has() {
-		return apiErr(400, "MISSING_FIELDS", "name, addressLine1, cityId, latitude, and longitude are required")
-	}
-	ctx, c, now := r.Context(), access.From(r), h.now()
-	km, err := radius(b.DeliveryRadius)
-	if err != nil {
-		return err
-	}
-	lat, lng := b.Latitude.Num, b.Longitude.Num
-
-	var created sqlc.Outlet
-	err = h.Store.Write(ctx, func(tx *store.Tx) error {
-		q := tx.Q
-		if _, err := q.MerchantLockForOutlets(ctx, c.MerchantID); errors.Is(err, pgx.ErrNoRows) {
-			return errAccountGone
-		} else if err != nil {
-			return err
-		}
-		m, err := q.MerchantForProfile(ctx, c.MerchantID)
-		if err != nil {
-			return err
-		}
-		if m.Status != "ACTIVE" {
-			return errAccountStatus
-		}
-		city, err := q.CityForOutlet(ctx, *b.CityID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return apiErr(404, "NOT_FOUND", "City not found")
-		}
-		if err != nil {
-			return err
-		}
-		if city.CountryId != m.CountryId {
-			return apiErr(400, "CITY_COUNTRY_MISMATCH", "City does not belong to your registered country")
-		}
-		if city.Status != "ACTIVE" {
-			return apiErr(400, "CITY_INACTIVE", "This city is not currently active")
-		}
-		if err := h.checkRegistration(ctx, m.CountryId, lat, lng, now); err != nil {
-			return err
-		}
-		flags, err := flagChecks(ctx, q, c.MerchantID, city.ID, *name, lat, lng, "", trimmedPtr(b.Bio))
-		if err != nil {
-			return err
-		}
-		count, err := q.MerchantOutletCount(ctx, c.MerchantID)
-		if err != nil {
-			return err
-		}
-		var flaggedAt pgtype.Timestamp
-		if len(flags) > 0 {
-			flaggedAt = store.TS(now)
-		}
-		// The INSERT omits the clearance columns: the outlet starts
-		// PENDING_DOCUMENTS (fail-closed) until Compliance has decided.
-		created, err = q.InsertOutlet(ctx, sqlc.InsertOutletParams{MerchantID: c.MerchantID, CityID: city.ID, Name: *name,
-			AddressLine1: *addr, AddressLine2: txt(trimmedPtr(b.AddressLine2)), Neighborhood: txt(trimmedPtr(b.Neighborhood)),
-			PostalCode: txt(trimmedPtr(b.PostalCode)), Latitude: lat, Longitude: lng, Phone: txt(trimmedPtr(b.Phone)),
-			Email: txt(trimmedPtr(b.Email)), Bio: txt(trimmedPtr(b.Bio)), DeliveryRadius: radiusCol(km),
-			MinimumOrderMinor: minor(b.MinimumOrderMinor), DeliveryFeeMinor: minor(b.DeliveryFeeMinor),
-			IsMainOutlet: count == 0, ReviewStatus: statusFor(flags), FlagReasons: flags, FlaggedAt: flaggedAt, Now: store.TS(now)})
-		if err != nil {
-			return err
-		}
-		if err := tx.Audit(ctx, store.MerchantUser(c.MerchantUserID), "outlet.created", "Outlet", created.ID,
-			map[string]any{"after": map[string]any{"name": *name, "cityId": city.ID, "isMainOutlet": count == 0, "reviewStatus": string(statusFor(flags))}},
-			map[string]any{"merchantId": c.MerchantID}, now); err != nil {
-			return err
-		}
-		if len(flags) > 0 {
-			if err := tx.Audit(ctx, store.System, "outlet.flagged", "Outlet", created.ID,
-				map[string]any{"after": map[string]any{"flagReasons": flags}}, map[string]any{"context": "created"}, now); err != nil {
-				return err
-			}
-		}
-		return tx.Enqueue(ctx, events.TopicOutletChanged, created.ID,
-			events.OutletChanged{OutletID: created.ID, MerchantID: c.MerchantID, Action: "created"})
-	})
-	if err != nil {
-		return err
-	}
-	// Compliance decides the new outlet's clearance, after the commit. If it
-	// cannot, the outlet stays PENDING_DOCUMENTS (closed) and reconciliation
-	// repairs it: a failure here is never approval.
-	if h.Clearance != nil {
-		if _, err := h.Clearance.Recompute(ctx, created.ID, now); err != nil {
-			slog.WarnContext(ctx, "outlet clearance not decided at creation; it stays closed", slog.String("outletId", created.ID), slog.Any("err", err))
-		} else if fresh, err := h.Store.Q.OutletOwnedForUpdate(ctx, sqlc.OutletOwnedForUpdateParams{ID: created.ID, MerchantID: c.MerchantID}); err == nil {
-			created = fresh
-		}
-	}
-	return httpx.Success(w, http.StatusCreated, "Outlet created successfully", toOutletRow(created))
+// conflict reports a violation of the named unique constraint.
+func conflict(err error, constraint string) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.ConstraintName == constraint
 }
 
 // Update serves PATCH /api/merchant/v1/outlets/{id}. Only the fields sent are

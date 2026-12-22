@@ -43,7 +43,7 @@ var (
 	errBanned        = httpx.NewError(http.StatusBadRequest, "INVALID_STATUS", "The merchant is banned; a ban is permanent")
 	errAlreadyBanned = httpx.NewError(http.StatusBadRequest, "ALREADY_BANNED", "Merchant is already banned")
 	errBanTerminal   = httpx.NewError(http.StatusConflict, "BAN_IS_TERMINAL",
-		"A ban is permanent. The business may register again as a new merchant.")
+		"A ban is permanent. The business may apply again, as a new merchant, only if the ban is overturned on appeal.")
 	errComplianceHeld = httpx.NewError(http.StatusConflict, "COMPLIANCE_SUSPENSION_OPEN",
 		"Compliance has suspended this merchant; only Compliance can lift its suspension.")
 )
@@ -188,47 +188,60 @@ func (h *Handlers) Reinstate(w http.ResponseWriter, r *http.Request) error {
 		if acc.Status == "BANNED" {
 			return errBanned
 		}
-		open, err := tx.Q.OpenMerchantSuspensions(r.Context(), acc.ID)
-		if err != nil {
-			return err
-		}
-		var lifted []string
-		compliance := false
-		for _, s := range open {
-			if s.Source != "PLATFORM" {
-				compliance = true
-				continue
-			}
-			if _, err := tx.Q.LiftMerchantSuspension(r.Context(), sqlc.LiftMerchantSuspensionParams{
-				ID: s.ID, Now: store.TS(now), AdminID: store.Text(a.id), LiftReason: store.Text(strings.TrimSpace(b.Reason)),
-			}); err != nil {
-				return err
-			}
-			lifted = append(lifted, s.ID)
-		}
-		if len(lifted) == 0 {
-			if compliance {
-				return errComplianceHeld
-			}
-			return errNotSuspended
-		}
-		if _, err := tx.Q.RecomputeMerchantStatus(r.Context(), sqlc.RecomputeMerchantStatusParams{ID: acc.ID, Now: store.TS(now)}); err != nil {
-			return err
-		}
-		if status, err = statusOf(r.Context(), tx, acc.ID); err != nil {
-			return err
-		}
-		if err := tx.Audit(r.Context(), store.Admin(a.id), "merchant_account.reinstated", "MerchantAccount", acc.ID,
-			map[string]any{"before": map[string]any{"status": acc.Status}, "after": map[string]any{"status": status}},
-			map[string]any{"liftedSuspensionIds": lifted, "complianceSuspensionOpen": compliance}, now); err != nil {
-			return err
-		}
-		return h.changed(r.Context(), tx, acc, "reinstated")
+		status, err = LiftPlatform(r.Context(), tx, acc, a.id, strings.TrimSpace(b.Reason), nil, now)
+		return err
 	})
 	if err != nil {
 		return err
 	}
 	return httpx.Success(w, http.StatusOK, "Merchant reinstated", result{true, status})
+}
+
+// LiftPlatform lifts the merchant's open PLATFORM suspension inside the
+// caller's transaction (which holds the account's lock) and answers its new
+// status: still SUSPENDED while Compliance's stands. Reinstatement and an
+// overturned suspension appeal both end here.
+func LiftPlatform(ctx context.Context, tx *store.Tx, acc sqlc.AccountForAdminUpdateRow, adminID, reason string, meta map[string]any, now time.Time) (string, error) {
+	open, err := tx.Q.OpenMerchantSuspensions(ctx, acc.ID)
+	if err != nil {
+		return "", err
+	}
+	var lifted []string
+	compliance := false
+	for _, s := range open {
+		if s.Source != "PLATFORM" {
+			compliance = true
+			continue
+		}
+		if _, err := tx.Q.LiftMerchantSuspension(ctx, sqlc.LiftMerchantSuspensionParams{
+			ID: s.ID, Now: store.TS(now), AdminID: store.Text(adminID), LiftReason: store.Text(reason),
+		}); err != nil {
+			return "", err
+		}
+		lifted = append(lifted, s.ID)
+	}
+	if len(lifted) == 0 {
+		if compliance {
+			return "", errComplianceHeld
+		}
+		return "", errNotSuspended
+	}
+	if _, err := tx.Q.RecomputeMerchantStatus(ctx, sqlc.RecomputeMerchantStatusParams{ID: acc.ID, Now: store.TS(now)}); err != nil {
+		return "", err
+	}
+	status, err := statusOf(ctx, tx, acc.ID)
+	if err != nil {
+		return "", err
+	}
+	m := map[string]any{"liftedSuspensionIds": lifted, "complianceSuspensionOpen": compliance}
+	for k, v := range meta {
+		m[k] = v
+	}
+	if err := tx.Audit(ctx, store.Admin(adminID), "merchant_account.reinstated", "MerchantAccount", acc.ID,
+		map[string]any{"before": map[string]any{"status": acc.Status}, "after": map[string]any{"status": status}}, m, now); err != nil {
+		return "", err
+	}
+	return status, tx.Enqueue(ctx, events.TopicMerchantChanged, acc.ID, events.MerchantChanged{MerchantID: acc.ID, CountryID: acc.CountryId, Action: "reinstated"})
 }
 
 // Ban closes the merchant permanently. Open suspensions are closed as
@@ -282,6 +295,35 @@ func (h *Handlers) Unban(_ http.ResponseWriter, r *http.Request) error {
 		}
 		return errBanTerminal
 	})
+}
+
+// ReleaseIdentity is what an overturned ban appeal does, inside the caller's
+// transaction (which holds the account's lock): the merchant stays BANNED, but
+// its login, email and phone may be used to apply again, and its people stop
+// being its members, so they are free to. There is no other way to it, and no
+// way back. ended is how many memberships it ended; ok is false for a merchant
+// that is not BANNED (a ban recorded on the login before merchant bans existed).
+func ReleaseIdentity(ctx context.Context, tx *store.Tx, acc sqlc.AccountForAdminUpdateRow, adminID, appealID string, now time.Time) (ended int, ok bool, err error) {
+	n, err := tx.Q.ReleaseMerchantIdentity(ctx, sqlc.ReleaseMerchantIdentityParams{ID: acc.ID, Now: store.TS(now)})
+	if err != nil || n == 0 {
+		return 0, false, err
+	}
+	ms, err := tx.Q.EndMembershipsOf(ctx, sqlc.EndMembershipsOfParams{MerchantID: acc.ID, AdminID: adminID, Now: store.TS(now)})
+	if err != nil {
+		return 0, false, err
+	}
+	meta := map[string]any{"merchantId": acc.ID, "appealId": appealID, "reason": "ban overturned on appeal"}
+	for _, m := range ms {
+		if err := tx.Audit(ctx, store.Admin(adminID), "merchant_member.removed", "MerchantMember", m.ID,
+			map[string]any{"before": map[string]any{"status": "ACTIVE", "role": m.Role}, "after": map[string]any{"status": "REMOVED"}}, meta, now); err != nil {
+			return 0, false, err
+		}
+		if err := tx.Enqueue(ctx, events.TopicMemberChanged, m.ID, events.MemberChanged{MemberID: m.ID, MerchantID: acc.ID, Action: "removed"}); err != nil {
+			return 0, false, err
+		}
+	}
+	return len(ms), true, tx.Audit(ctx, store.Admin(adminID), "merchant_account.identity_released", "MerchantAccount", acc.ID, nil,
+		map[string]any{"appealId": appealID, "membershipsEnded": len(ms), "status": acc.Status}, now)
 }
 
 // Expirer lifts other timed suspensions (the outlets') inside the same job.

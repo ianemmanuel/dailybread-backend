@@ -51,26 +51,32 @@ func (q *Queries) AccountByID(ctx context.Context, id string) (AccountByIDRow, e
 }
 
 const applicationForUser = `-- name: ApplicationForUser :one
-SELECT "id", "status", "countryId", "merchantTypeId", "submittedAt", "reviewedAt",
-       "approvedAt", "rejectionReason", "revisionNotes", "reasonCode"
-FROM "MerchantApplication"
-WHERE "userId" = $1
+SELECT a."id", a."status", a."countryId", a."merchantTypeId", a."submittedAt", a."reviewedAt",
+       a."approvedAt", a."rejectionReason", a."revisionNotes", a."reasonCode",
+       EXISTS (SELECT 1 FROM "MerchantAccount" m WHERE m."applicationId" = a."id" AND m."identityReleasedAt" IS NOT NULL) AS "identityReleased"
+FROM "MerchantApplication" a
+WHERE a."userId" = $1
+ORDER BY (a."status" IN ('DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION')) DESC, a."createdAt" DESC, a."id"
+LIMIT 1
 `
 
 type ApplicationForUserRow struct {
-	ID              string
-	Status          MerchantApplicationStatus
-	CountryId       string
-	MerchantTypeId  string
-	SubmittedAt     pgtype.Timestamp
-	ReviewedAt      pgtype.Timestamp
-	ApprovedAt      pgtype.Timestamp
-	RejectionReason pgtype.Text
-	RevisionNotes   pgtype.Text
-	ReasonCode      pgtype.Text
+	ID               string
+	Status           MerchantApplicationStatus
+	CountryId        string
+	MerchantTypeId   string
+	SubmittedAt      pgtype.Timestamp
+	ReviewedAt       pgtype.Timestamp
+	ApprovedAt       pgtype.Timestamp
+	RejectionReason  pgtype.Text
+	RevisionNotes    pgtype.Text
+	ReasonCode       pgtype.Text
+	IdentityReleased bool
 }
 
-// loadMerchantContext stage 2 (MerchantApplication.userId is unique).
+// loadMerchantContext stage 2: the login's open application, else its latest
+// (Part 2: a finished one stays as history beside the next).
+// identityReleased: the ban of the merchant it created was overturned.
 func (q *Queries) ApplicationForUser(ctx context.Context, userid pgtype.Text) (ApplicationForUserRow, error) {
 	row := q.db.QueryRow(ctx, applicationForUser, userid)
 	var i ApplicationForUserRow
@@ -85,6 +91,7 @@ func (q *Queries) ApplicationForUser(ctx context.Context, userid pgtype.Text) (A
 		&i.RejectionReason,
 		&i.RevisionNotes,
 		&i.ReasonCode,
+		&i.IdentityReleased,
 	)
 	return i, err
 }
@@ -158,11 +165,13 @@ func (q *Queries) HasOpenComplianceCase(ctx context.Context, countryIds []string
 }
 
 const openApplicationCounts = `-- name: OpenApplicationCounts :many
-SELECT "assignedReviewerId"::text AS reviewer_id, count(*)::int AS open_count
-FROM "MerchantApplication"
-WHERE "assignedReviewerId" = ANY($1::text[])
-  AND "status" IN ('SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION')
-GROUP BY "assignedReviewerId"
+SELECT k."assignedReviewerId"::text AS reviewer_id, count(*)::int AS open_count
+FROM "ReviewCase" k
+LEFT JOIN "MerchantApplication" a ON a."id" = k."merchantApplicationId"
+LEFT JOIN "OutletApplication" o ON o."id" = k."outletApplicationId"
+WHERE k."assignedReviewerId" = ANY($1::text[])
+  AND COALESCE(a."status"::text, o."status"::text) IN ('SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION')
+GROUP BY k."assignedReviewerId"
 `
 
 type OpenApplicationCountsRow struct {
@@ -172,7 +181,8 @@ type OpenApplicationCountsRow struct {
 
 // The caseload half of listUnavailableReviewersWithCaseload
 // (admin.reviewerAvailability.service.ts): open applications per assigned
-// reviewer. A reviewer with none has no row.
+// reviewer, merchant and outlet ones (ReviewCase holds the assignment). A
+// reviewer with none has no row.
 func (q *Queries) OpenApplicationCounts(ctx context.Context, reviewerIds []string) ([]OpenApplicationCountsRow, error) {
 	rows, err := q.db.Query(ctx, openApplicationCounts, reviewerIds)
 	if err != nil {

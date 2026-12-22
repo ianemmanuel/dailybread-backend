@@ -162,6 +162,12 @@ func (m *Module) RegistrationEligibility(ctx context.Context, countryID string, 
 	return m.eval.RegistrationEligibility(ctx, countryID, p, at)
 }
 
+// OpenForMerchantOnboarding is §3's country gate on its own: whether the
+// country takes new merchants now. An unknown country does not.
+func (m *Module) OpenForMerchantOnboarding(ctx context.Context, countryID string) (bool, error) {
+	return m.eval.Store.TakesMerchants(ctx, countryID)
+}
+
 // PointPolicy is placement, capability states and destination eligibility
 // for each point, in order.
 func (m *Module) PointPolicy(ctx context.Context, ps []EvalPoint, at time.Time) ([]PointResult, error) {

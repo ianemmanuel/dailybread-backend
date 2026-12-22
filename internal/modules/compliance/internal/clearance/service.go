@@ -116,10 +116,11 @@ func lockOutlet(ctx context.Context, q *sqlc.Queries, id string) (outletRow, err
 }
 
 // Check is the live verdict now, from the documents, whatever is stored. It
-// writes nothing. Activation uses it: the stored value may be stale.
+// writes nothing and takes no lock: activation asks it while holding the
+// outlet's row in its own transaction, and the stored value may be stale.
 func (s *Service) Check(ctx context.Context, outletID string, now time.Time) (Verdict, error) {
 	q := sqlc.New(s.DB)
-	r, err := q.OutletForClearance(ctx, outletID) // FOR UPDATE inside a transaction, a plain read outside
+	r, err := q.OutletFacts(ctx, outletID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Verdict{}, ErrOutletNotFound
 	}
@@ -329,4 +330,10 @@ func RunReconcile(ctx context.Context, s *Service, now func() time.Time, every t
 			}
 		}
 	}
+}
+
+// InspectionValid reports whether the outlet's latest completed inspection
+// passed or was waived and has not lapsed.
+func (s *Service) InspectionValid(ctx context.Context, outletID string, now time.Time) (bool, error) {
+	return sqlc.New(s.DB).OutletInspectionValid(ctx, sqlc.OutletInspectionValidParams{OutletID: outletID, Now: pgtype.Timestamp{Time: now.UTC(), Valid: true}})
 }

@@ -102,6 +102,43 @@ func (q *Queries) DueMerchantSuspensions(ctx context.Context, now pgtype.Timesta
 	return items, nil
 }
 
+const endMembershipsOf = `-- name: EndMembershipsOf :many
+UPDATE "MerchantMember" SET "status" = 'REMOVED', "removedAt" = $1, "removedByAdminId" = $2::text, "updatedAt" = $1
+WHERE "merchantId" = $3 AND "status" = 'ACTIVE'
+RETURNING "id", "role"::text AS "role"
+`
+
+type EndMembershipsOfParams struct {
+	Now        pgtype.Timestamp
+	AdminID    string
+	MerchantID string
+}
+
+type EndMembershipsOfRow struct {
+	ID   string
+	Role string
+}
+
+func (q *Queries) EndMembershipsOf(ctx context.Context, arg EndMembershipsOfParams) ([]EndMembershipsOfRow, error) {
+	rows, err := q.db.Query(ctx, endMembershipsOf, arg.Now, arg.AdminID, arg.MerchantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EndMembershipsOfRow
+	for rows.Next() {
+		var i EndMembershipsOfRow
+		if err := rows.Scan(&i.ID, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertLegalEntity = `-- name: InsertLegalEntity :one
 INSERT INTO "LegalEntity" ("legalName", "jurisdictionCountryId", "registrationNumber", "taxRegistrationNumber", "createdByAdminId", "createdAt", "updatedAt")
 VALUES ($1, $2, $3, $4, $5, $6, $6)
@@ -352,6 +389,26 @@ type RecomputeMerchantStatusParams struct {
 
 func (q *Queries) RecomputeMerchantStatus(ctx context.Context, arg RecomputeMerchantStatusParams) (int64, error) {
 	result, err := q.db.Exec(ctx, recomputeMerchantStatus, arg.Now, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const releaseMerchantIdentity = `-- name: ReleaseMerchantIdentity :execrows
+UPDATE "MerchantAccount" SET "identityReleasedAt" = $1, "updatedAt" = $1
+WHERE "id" = $2 AND "status" = 'BANNED' AND "identityReleasedAt" IS NULL
+`
+
+type ReleaseMerchantIdentityParams struct {
+	Now pgtype.Timestamp
+	ID  string
+}
+
+// The ban was overturned on appeal: the business may apply again with this
+// login, email and phone (the unique keys skip the row). It stays BANNED.
+func (q *Queries) ReleaseMerchantIdentity(ctx context.Context, arg ReleaseMerchantIdentityParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseMerchantIdentity, arg.Now, arg.ID)
 	if err != nil {
 		return 0, err
 	}

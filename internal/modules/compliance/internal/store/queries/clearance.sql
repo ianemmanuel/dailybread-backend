@@ -11,6 +11,15 @@ JOIN "MerchantAccount" m ON m."id" = o."merchantId"
 WHERE o."id" = @outlet_id AND o."deletedAt" IS NULL
 FOR UPDATE OF o;
 
+-- name: OutletFacts :one
+-- The same facts, unlocked, for a live answer that writes nothing. It must
+-- never lock: Merchant asks while its own transaction holds the outlet's row
+-- (activation), on another connection, and would wait for itself.
+SELECT o."id", o."cityId", m."countryId", m."merchantTypeId"
+FROM "Outlet" o
+JOIN "MerchantAccount" m ON m."id" = o."merchantId"
+WHERE o."id" = @outlet_id AND o."deletedAt" IS NULL;
+
 -- name: OutletRequirements :many
 -- The OUTLET document types that apply to an outlet in this country and city
 -- for this merchant type. A type linked to no merchant type applies to all; a
@@ -30,7 +39,7 @@ ORDER BY d."name", d."id";
 -- latest submission last.
 SELECT "documentTypeId", "status"::text AS "status", "expiryDate"
 FROM "OutletDocument"
-WHERE "outletId" = @outlet_id AND "documentTypeId" = ANY(@type_ids::text[]) AND "supersededAt" IS NULL
+WHERE "outletId" = @outlet_id::text AND "documentTypeId" = ANY(@type_ids::text[]) AND "supersededAt" IS NULL
 ORDER BY "submittedAt", "id";
 
 -- name: SetOutletClearance :exec
@@ -54,3 +63,12 @@ SELECT pg_try_advisory_xact_lock(hashtext(@name::text));
 -- name: InsertAudit :exec
 INSERT INTO "AuditLog" ("action", "entityType", "entityId", "changes", "metadata", "createdAt")
 VALUES (@action, @entity_type, @entity_id, sqlc.narg(changes), sqlc.narg(metadata), @created_at);
+
+-- name: OutletInspectionValid :one
+-- Whether the outlet's latest completed inspection passed (or was waived) and
+-- still holds. Inspections are written by the Express backend until Part 3.
+SELECT COALESCE((
+  SELECT i."status" IN ('PASSED', 'WAIVED') AND (i."validUntil" IS NULL OR i."validUntil" > @now)
+  FROM "OutletInspection" i
+  WHERE i."outletId" = @outlet_id AND i."status" IN ('PASSED', 'FAILED', 'WAIVED')
+  ORDER BY COALESCE(i."completedAt", i."updatedAt") DESC, i."id" LIMIT 1), false)::bool;

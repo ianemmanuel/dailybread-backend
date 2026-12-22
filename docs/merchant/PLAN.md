@@ -1,6 +1,6 @@
 # Merchant & Outlet Management — plan and progress record
 
-Status: **rev 2, approved. Part 1 closed 2026-12-22** (see *Part 1 closure*); Parts 2–4 are not started.
+Status: **rev 2, approved. Part 1 closed 2026-12-22** (see *Part 1 closure*). **Part 2 built 2026-12-22 on `part-2`, not merged or deployed** (see *Part 2 record*); Parts 3–4 are not started.
 - After approval, Part 1 is implemented in one autonomous run.
 - Parts 2–4 each start from their own go-ahead.
 
@@ -850,7 +850,7 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
 
 ### Part 2 — Applications and review
 
-- [ ] **2.1 Review engine.**
+- [x] **2.1 Review engine.**
   - Packages: `merchant/internal/review`.
   - Content:
     - a case (subject, queue, risk);
@@ -863,13 +863,13 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
     - SLA policy and clocks derived from timestamps.
   - Depends: Part 1.
   - Verify: transition tables per subject; SLA clock tests.
-- [ ] **2.2 Queues, teams, permissions.**
+- [x] **2.2 Queues, teams, permissions.**
   - Separate merchant and outlet queues and contexts.
   - Queue access ≠ approval.
   - Senior or second-person approval for cases flagged high-risk per G-8 (second ≠ first).
   - Depends: 2.1; G-8.
   - Verify: permission matrix; the second approver differs from the first.
-- [ ] **2.3 MerchantApplication.**
+- [x] **2.3 MerchantApplication.**
   - WITHDRAWN where policy permits.
   - History kept (M-23).
   - Legal details captured for LegalEntity linking.
@@ -878,7 +878,7 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
   - **Anti-bypass controls** per G-8.
   - Depends: 2.1; G-8.
   - Verify: transitions; history across revisions; a disabled type gives 422.
-- [ ] **2.4 Approval creates the merchant.** One transaction:
+- [x] **2.4 Approval creates the merchant.** One transaction:
   - the account (ACTIVE);
   - the MERCHANT_ADMIN member;
   - the profile shell;
@@ -889,7 +889,7 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
   Ends the G-1(a) INSERT exception.
   - Depends: 2.3.
   - Verify: concurrent approve and reject has one winner; the applicant's session becomes MERCHANT_ADMIN.
-- [ ] **2.5 OutletApplication.**
+- [x] **2.5 OutletApplication.**
   - Only for an ACTIVE, eligible merchant (else it never enters the normal queue).
   - Geography registration eligibility.
   - Operating format required.
@@ -899,20 +899,53 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
   - The P1 create-live path is retired.
   - Depends: 2.1, Part 1.
   - Verify: no outlet trades without approval; concurrent applications are independent.
-- [ ] **2.6 Reasons and appeals.**
+- [x] **2.6 Reasons and appeals.**
   - Reason codes required.
   - Appeals default to a different authorised reviewer; assigning the original decision-maker needs a recorded justification.
   - Ban appeals per G-4.
   - Depends: 2.1; G-4.
   - Verify: reason required; same-reviewer justification recorded.
-- [ ] **2.7 SLA tracking.**
+- [x] **2.7 SLA tracking.**
   - Queue wait, processing, revision wait, inspection, total.
   - ERP breach views.
   - Depends: 2.1, 2.2.
   - Verify: clock tests across revisions.
-- [ ] **2.8 Cutover.** Express application and appeal routes retired; ERP and dashboard updated.
+- [x] **2.8 Cutover.** Express application and appeal routes retired; ERP and dashboard updated.
   - Depends: 2.2–2.7.
   - Verify: full suites; a gateway pass (apply → revise → approve → owner; outlet apply → approve → activate).
+
+#### Part 2 record (2026-12-22, `part-2` in both repositories; not merged, not deployed)
+
+**Built as planned, with these choices:**
+- One engine (`merchant/internal/review`) serves both kinds of application. Claiming starts the review. Deciding needs the case and the current submission: `submissionId` is required on every decision (400 `MISSING_FIELDS`; 409 `APPLICATION_CHANGED` when it is not the latest).
+- High risk needs a recommendation, then an approval by another admin. A match with a banned business makes a case high-risk; it never rejects it. While the ban stands, approval is refused (`BANNED_BUSINESS`).
+- An overturned rejection stays `REJECTED` and allows one new application, prefilled and linked.
+- **An overturned ban** (G-4) releases the business's identity, and only that: `MerchantAccount.identityReleasedAt` is set in the appeal's own transaction, the merchant stays `BANNED`, its memberships end, and the login may apply again with its original login, email and phone, prefilled and linked to the appeal. The new application still matches the ban, so it needs two people. The three unique keys (`userId`, `businessEmail`, `businessPhone` + country) skip released rows only: an upheld ban, or no appeal, holds them for good, and two live merchants can never share one. There is no unban.
+- **Outlet anti-bypass** (G-8): a submission and every approval compare an outlet application with the merchant's own decommissioned outlets and rejected outlet applications, by place (within about 150 m, or the same address in the city) or by name in the city. A match is shown to the reviewers and makes the case high-risk; it never rejects.
+- **The original decision-maker** (I-9) is recorded on each appeal. The migration fills it for existing appeals from decisions, suspensions and the audit trail (archive and Vendor-era names included). Where nothing reliable names one it stays empty, and whoever resolves the appeal must justify it (`ORIGINAL_DECIDER_UNKNOWN`).
+- An approved outlet is always `PENDING_ACTIVATION`; inspections and activation come after. "ACTIVE where policy permits" (2.5) was not built.
+- SLA clocks are derived from timestamps. There are no targets and no breach views (2.7), by decision.
+
+**Not built, by decision:** `ReviewSlaPolicy`; automatic assignment; MARKET reviewers (404); and:
+- **Requirement snapshots → Part 3 (3.2).** A submission freezes the fields and documents sent, not the requirements. Those are read live, so a document type changed by an admin changes what an application in progress must provide. 3.2 must freeze them, for applications already in progress too.
+- **Appeals of rejected outlet applications.** The merchant applies again; the outlet anti-bypass check sends that application to two people.
+
+**Limits:**
+- Withdrawal is possible only from `DRAFT` and `SUBMITTED`.
+- A ban recorded on the login itself, before Part 1 (`MerchantUser.isBanned`), is not a merchant ban: overturning its appeal releases nothing, because those columns are IAM's. The dev database had no merchants at all on 2026-12-20.
+- Merchant documents uploaded before the expiry date became required keep an empty one until they are replaced.
+- An appeal cannot lift a compliance suspension.
+- Document decisions on an application now need the reviewer to hold the case.
+- The Portal sends no terms version, so the ERP shows "Not captured".
+
+**Verified** on scratch databases: the migration on an empty and on a representative legacy database, both suites, and a scripted run through a local gateway, Go and Express with a local identity issuer.
+
+**Deployment, one maintenance window** (Go PR first, then DailyBread):
+1. `atlas migrate apply` (`20261222103217_merchant_applications_review`).
+2. Release Go, Express, the ERP, the Portal and the gateway together: an older Express writes tables Go now owns.
+3. `task admincatalog -- sync -apply`, then `pnpm db:seed:admin` (action reasons) and `pnpm --filter @repo/db db:seed:merchant` (operating formats).
+4. Go needs `MERCHANT_APP_URL`, `SMTP_*` and `R2_*`.
+5. In each country: enable operating formats, and grant the new review permissions to at least two reviewers (high-risk cases need two people).
 
 ### Part 3 — Documents and compliance
 
@@ -932,7 +965,7 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
   - Verify: hierarchy tables (national requirements are never dropped).
 - [ ] **3.2 Snapshots.**
   - Frozen at submission; explicit, audited re-evaluation.
-  - In-flight applications are snapshotted when 3.2 ships.
+  - In-flight applications are snapshotted when 3.2 ships (a Part 2 dependency: until then their requirements are read live, see *Part 2 record*).
   - Depends: 3.1.
   - Verify: a configuration change leaves the snapshot unchanged.
 - [ ] **3.3 Submissions and versions.**
@@ -1124,7 +1157,7 @@ The architecture and the approved membership decisions do not settle these. Each
 
   The role names were superseded on 2026-12-20 (G.0).
 - **G-4 Ban appeals and the people behind a banned merchant.** BANNED is terminal (§2.1: settled), so the ERP unban is retired. Open:
-  - **(a)** Are ACCOUNT_BAN appeals kept? If one is upheld, what happens? **Recommend:** keep them; an upheld appeal lifts the anti-bypass block so the business may apply again. It never reverses BANNED.
+  - **(a)** Are ACCOUNT_BAN appeals kept? If one is upheld, what happens? **Recommend:** keep them; an upheld appeal lifts the anti-bypass block so the business may apply again. It never reverses BANNED. **Decided 2026-12-22:** yes, with its original login, email and phone (*Part 2 record*).
   - **(b)** Does a merchant ban still ban the owners' identities in our database and in Clerk, as Express does? **Recommend:** no. Membership lockout covers every member, and IAM's person-level ban stays a separate, explicit ERP act. A banned member's ACTIVE membership still blocks that login from joining or applying elsewhere.
 - **G-5 Finance's reaction to suspension and ban.** Merchant must stop writing payout accounts (§8: settled). Finance's rule replaces it (Express suspend deactivates them; ban soft-deletes them). **Recommend:**
   - payout eligibility is derived from merchant status (held while SUSPENDED or BANNED);

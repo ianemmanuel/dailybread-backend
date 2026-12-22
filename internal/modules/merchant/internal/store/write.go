@@ -164,6 +164,9 @@ func Stale(n int64, err error) error {
 	return err
 }
 
+// DB is the store's own handle, for a contract that reads through a caller's connection.
+func (s *Store) DB() DB { return s.db }
+
 // DB is what the read-only stores read through: a pool, a connection or a
 // transaction.
 type DB = sqlc.DBTX

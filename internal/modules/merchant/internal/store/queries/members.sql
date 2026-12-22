@@ -17,26 +17,10 @@ SELECT "memberId", "outletId" FROM "MerchantMemberOutlet"
 WHERE "memberId" = ANY(@member_ids::text[])
 ORDER BY "memberId", "outletId";
 
--- name: UnreconciledAccountOf :many
--- An account Express approved for this user (MerchantAccount.userId) that has
--- no member at all yet: the applicant becomes its MERCHANT_ADMIN (PLAN G-1(a)).
--- A merchant with any member, removed ones included, is never reconciled again.
-SELECT a."id" FROM "MerchantAccount" a
-WHERE a."userId" = @merchant_user_id AND a."deletedAt" IS NULL
-  AND NOT EXISTS (SELECT 1 FROM "MerchantMember" m WHERE m."merchantId" = a."id")
-ORDER BY a."createdAt", a."id";
-
 -- name: LockMerchantForMembers :one
 -- Serialises membership changes of one merchant (the last-MERCHANT_ADMIN
 -- rule must see every concurrent change).
 SELECT "id", "status"::text AS "status" FROM "MerchantAccount" WHERE "id" = @merchant_id AND "deletedAt" IS NULL FOR UPDATE;
-
--- name: InsertReconciledAdmin :one
-INSERT INTO "MerchantMember" ("merchantId", "merchantUserId", "role", "status", "outletScope", "joinedAt", "createdAt", "updatedAt")
-SELECT @merchant_id, @merchant_user_id, 'MERCHANT_ADMIN', 'ACTIVE', 'ALL', @now, @now, @now
-WHERE NOT EXISTS (SELECT 1 FROM "MerchantMember" WHERE "merchantId" = @merchant_id)
-  AND NOT EXISTS (SELECT 1 FROM "MerchantMember" WHERE "merchantUserId" = @merchant_user_id AND "status" = 'ACTIVE')
-RETURNING "id";
 
 -- name: ListMembers :many
 -- A merchant's members that are not REMOVED, with the person's email (or the

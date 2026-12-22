@@ -262,3 +262,12 @@ func TestNoQueryMovesAnOutletToAnotherMerchant(t *testing.T) {
 		}
 	}
 }
+
+type fakeInspections struct {
+	ok  bool
+	err error
+}
+
+func (i *fakeInspections) InspectionValid(context.Context, string, time.Time) (bool, error) {
+	return i.ok, i.err
+}

@@ -3,7 +3,6 @@ package outlets
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -76,14 +75,11 @@ func (f *regFx) call(hf httpx.HandlerFunc, method, id, body string) outletResp {
 	return o
 }
 
-func (f *regFx) create(body string) outletResp { return f.call(f.h.Create, "POST", "", body) }
-
-func (f *regFx) body(extra string) string {
-	b := `{"name":"Westlands","addressLine1":"1 Road","cityId":"` + f.city + `","latitude":-1.2,"longitude":36.8`
-	if extra != "" {
-		b += "," + extra
-	}
-	return b + "}"
+// existing is an outlet the merchant already has (applications_test.go covers
+// how one comes to exist).
+func (f *regFx) existing(name string, lat, lng float64, main bool) string {
+	return f.one(`INSERT INTO "Outlet" ("merchantId","cityId","name","addressLine1","latitude","longitude","deliveryRadius","isMainOutlet")
+		VALUES ($1,$2,$3,'1 Road',$4,$5,5,$6) RETURNING "id"`, f.merchant, f.city, name, lat, lng, main)
 }
 
 func expect(t *testing.T, o outletResp, status int, code string) {
@@ -93,84 +89,9 @@ func expect(t *testing.T, o outletResp, status int, code string) {
 	}
 }
 
-func TestCreateOutletIsPendingActivationAndFailsClosed(t *testing.T) {
-	f := newRegFx(t)
-	first := f.create(f.body(""))
-	expect(t, first, 201, "")
-	if first.Data.Status != "PENDING_ACTIVATION" || !first.Data.IsMainOutlet || first.Data.ReviewStatus != "AUTO_APPROVED" {
-		t.Fatalf("first: %+v", first.Data)
-	}
-	// The row is closed until Compliance has decided: the INSERT writes no clearance.
-	if first.Data.ClearanceStatus != "PENDING_DOCUMENTS" {
-		t.Fatalf("clearance written by Merchant: %s", first.Data.ClearanceStatus)
-	}
-	second := f.create(f.body(`"name":"Karen","latitude":-1.3,"longitude":36.9`))
-	expect(t, second, 201, "")
-	if second.Data.IsMainOutlet {
-		t.Fatal("only the first outlet is main")
-	}
-	if n := f.one(`SELECT count(*)::text FROM "AuditLog" WHERE "action" = 'outlet.created' AND "entityId" IN ($1,$2)`, first.Data.ID, second.Data.ID); n != "2" {
-		t.Fatalf("audit: %s", n)
-	}
-	if n := f.one(`SELECT count(*)::text FROM "OutboxMessage" WHERE "topic" = 'merchant.outlet.changed' AND "key" = $1`, first.Data.ID); n != "1" {
-		t.Fatalf("event: %s", n)
-	}
-}
-
-func TestCreateOutletRefusals(t *testing.T) {
-	f := newRegFx(t)
-	expect(t, f.create(`{"name":"x"}`), 400, "MISSING_FIELDS")
-	expect(t, f.create(f.body(`"deliveryRadius":0.1`)), 400, "TOO_SMALL")
-	expect(t, f.create(f.body(`"deliveryRadius":99`)), 400, "TOO_LARGE")
-	expect(t, f.create(f.body(`"deliveryRadius":"abc"`)), 400, "NOT_A_NUMBER")
-
-	other := f.one(`INSERT INTO "Country" ("name","code","currency","phoneCode","slug") VALUES ('ZZ Out C','ZZOC','KES','+99963','zz-out-c') RETURNING "id"`)
-	foreign := f.one(`INSERT INTO "City" ("name","countryId","status") VALUES ('ZZ Foreign',$1,'ACTIVE') RETURNING "id"`, other)
-	expect(t, f.create(strings.Replace(f.body(""), f.city, foreign, 1)), 400, "CITY_COUNTRY_MISMATCH")
-	closed := f.one(`INSERT INTO "City" ("name","countryId","status") VALUES ('ZZ Closed',$1,'INACTIVE') RETURNING "id"`, f.country)
-	expect(t, f.create(strings.Replace(f.body(""), f.city, closed, 1)), 400, "CITY_INACTIVE")
-	expect(t, f.create(strings.Replace(f.body(""), f.city, "nope", 1)), 404, "NOT_FOUND")
-
-	// Geography refuses with its strongest reason; unreachable is 503, never allowed.
-	f.geo.allowed, f.geo.reasons = false, []string{"OUTSIDE_MARKETPLACE_AREA", "REGISTRATION_CLOSED"}
-	r := f.create(f.body(""))
-	expect(t, r, 422, "OUTSIDE_MARKETPLACE_AREA")
-	f.geo.err = errors.New("down")
-	expect(t, f.create(f.body("")), 503, "GEOGRAPHY_UNAVAILABLE")
-	f.geo.err, f.geo.allowed = nil, true
-
-	f.one(`UPDATE "MerchantAccount" SET "status" = 'SUSPENDED' WHERE "id" = $1 RETURNING "id"`, f.merchant)
-	expect(t, f.create(f.body("")), 403, "ACCOUNT_INACTIVE")
-	if n := f.one(`SELECT count(*)::text FROM "Outlet" WHERE "merchantId" = $1`, f.merchant); n != "0" {
-		t.Fatalf("a refused create wrote %s outlets", n)
-	}
-}
-
-func TestOutletFlags(t *testing.T) {
-	f := newRegFx(t)
-	expect(t, f.create(f.body("")), 201, "")
-	// Same name (any case) in the same city, and a pin within ~50 m of another outlet.
-	dup := f.create(f.body(`"name":"WESTLANDS","latitude":-1.20001,"longitude":36.80001`))
-	expect(t, dup, 201, "")
-	if dup.Data.ReviewStatus != "FLAGGED" || strings.Join(dup.Data.FlagReasons, ",") != "DUPLICATE_NAME_IN_CITY,DUPLICATE_COORDINATES" {
-		t.Fatalf("dup: %+v", dup.Data)
-	}
-	// Profanity in the name and the bio flags for review; it never refuses the save.
-	bad := f.create(f.body(`"name":"fuck palace","latitude":-1.5,"longitude":37,"bio":"shit food"`))
-	expect(t, bad, 201, "")
-	if bad.Data.ReviewStatus != "FLAGGED" || strings.Join(bad.Data.FlagReasons, ",") != "INAPPROPRIATE_NAME,INAPPROPRIATE_DESCRIPTION" {
-		t.Fatalf("bad: %+v", bad.Data)
-	}
-	if n := f.one(`SELECT count(*)::text FROM "AuditLog" WHERE "action" = 'outlet.flagged' AND "entityId" = $1`, bad.Data.ID); n != "1" {
-		t.Fatalf("flag audit: %s", n)
-	}
-}
-
 func TestUpdateOutlet(t *testing.T) {
 	f := newRegFx(t)
-	o := f.create(f.body(`"deliveryRadius":5`))
-	expect(t, o, 201, "")
-	id := o.Data.ID
+	id := f.existing("Westlands", -1.2, 36.8, true)
 
 	// Only what is sent changes; a null radius clears it to the platform default.
 	u := f.call(f.h.Update, "PATCH", id, `{"deliveryRadius":null,"phone":"+254700"}`)
@@ -208,16 +129,15 @@ func TestUpdateOutlet(t *testing.T) {
 
 func TestSetPrimaryKeepsExactlyOne(t *testing.T) {
 	f := newRegFx(t)
-	a := f.create(f.body(""))
-	b := f.create(f.body(`"name":"Karen","latitude":-1.3,"longitude":36.9`))
-	expect(t, f.call(f.h.SetPrimary, "POST", b.Data.ID, ``), 200, "")
+	a := f.existing("Westlands", -1.2, 36.8, true)
+	b := f.existing("Karen", -1.3, 36.9, false)
+	expect(t, f.call(f.h.SetPrimary, "POST", b, ``), 200, "")
 	if n := f.one(`SELECT string_agg("name", ',' ORDER BY "name") FROM "Outlet" WHERE "merchantId" = $1 AND "isMainOutlet"`, f.merchant); n != "Karen" {
 		t.Fatalf("main: %s", n)
 	}
-	_ = a
 	expect(t, f.call(f.h.SetPrimary, "POST", "nope", ``), 404, "NOT_FOUND")
-	f.one(`UPDATE "Outlet" SET "status" = 'DECOMMISSIONED', "decommissionedAt" = now(), "decommissionReason" = 'x' WHERE "id" = $1 RETURNING "id"`, a.Data.ID)
-	expect(t, f.call(f.h.SetPrimary, "POST", a.Data.ID, ``), 403, "OUTLET_DECOMMISSIONED")
+	f.one(`UPDATE "Outlet" SET "status" = 'DECOMMISSIONED', "decommissionedAt" = now(), "decommissionReason" = 'x' WHERE "id" = $1 RETURNING "id"`, a)
+	expect(t, f.call(f.h.SetPrimary, "POST", a, ``), 403, "OUTLET_DECOMMISSIONED")
 }
 
 func TestOutletReviewDecisions(t *testing.T) {

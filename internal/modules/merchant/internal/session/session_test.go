@@ -22,6 +22,7 @@ func TestLifecycleState(t *testing.T) {
 		{"UNDER_REVIEW", "", false, "PENDING_REVIEW"},
 		{"NEEDS_REVISION", "", false, "NEEDS_REVISION"},
 		{"REJECTED", "", false, "REJECTED"},
+		{"WITHDRAWN", "", false, "WITHDRAWN"},
 		{"APPROVED", "", false, "PENDING_REVIEW"}, // no account: an inconsistency, logged
 		{"", "ACTIVE", true, "ACTIVE"},
 		{"", "SUSPENDED", true, "SUSPENDED"},

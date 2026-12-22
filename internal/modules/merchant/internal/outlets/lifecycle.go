@@ -2,7 +2,8 @@
 // architecture §2.3). This file is its lifecycle in the ERP:
 //
 //	PENDING_ACTIVATION ──activate──▶ ACTIVE ⇄ SUSPENDED
-//	        any ──decommission──▶ DECOMMISSIONED (terminal)
+//	        any ──decommission──▶ DECOMMISSIONED (reopened only by an
+//	        approved reassessment application, applications.go)
 //
 // SUSPENDED is derived from open OutletSuspension records, as a merchant's
 // is. Decommissioning never deletes: the outlet, its listings, dishes and
@@ -36,7 +37,7 @@ var (
 	errAlreadySusp    = httpx.NewError(http.StatusBadRequest, "ALREADY_SUSPENDED", "This outlet is already suspended")
 	errNotSuspended   = httpx.NewError(http.StatusBadRequest, "NOT_SUSPENDED", "Only a suspended outlet can be reinstated")
 	errAlreadyActive  = httpx.NewError(http.StatusBadRequest, "NOT_PENDING_ACTIVATION", "Only an outlet pending activation can be activated")
-	errTerminal       = httpx.NewError(http.StatusConflict, "DECOMMISSION_IS_TERMINAL", "A decommissioned outlet cannot be restored; register a new outlet instead.")
+	errTerminal       = httpx.NewError(http.StatusConflict, "DECOMMISSION_IS_TERMINAL", "A decommissioned outlet cannot be restored directly; the merchant can apply for its reassessment.")
 	errGeoUnavailable = httpx.NewError(http.StatusServiceUnavailable, "GEOGRAPHY_UNAVAILABLE", "Outlet locations can't be checked right now. Please try again in a moment.")
 	errClearanceDown  = httpx.NewError(http.StatusServiceUnavailable, "CLEARANCE_UNAVAILABLE", "Document clearance can't be checked right now. Please try again in a moment.")
 	errAlreadyDecomm  = httpx.NewError(http.StatusBadRequest, "ALREADY_DECOMMISSIONED", "This outlet is already decommissioned")
@@ -58,7 +59,15 @@ type Lifecycle struct {
 	// Clearance is Compliance's LIVE verdict: activation never trusts the
 	// stored value (a stale CLEARED must not open an outlet).
 	Clearance Clearance
-	Now       func() time.Time
+	// Inspections is Compliance's answer about physical inspections, asked
+	// where the country requires one for every outlet.
+	Inspections Inspections
+	Now         func() time.Time
+}
+
+// Inspections answers whether an outlet holds a valid inspection.
+type Inspections interface {
+	InspectionValid(ctx context.Context, outletID string, at time.Time) (bool, error)
 }
 
 func (h *Lifecycle) now() time.Time {
@@ -295,6 +304,23 @@ func (h *Lifecycle) Blockers(ctx context.Context, tx *store.Tx, o sqlc.OutletFor
 	}
 	if o.AdminStatus == "SUSPENDED_COMPLIANCE" {
 		b = append(b, "OUTLET_SUSPENDED_COMPLIANCE")
+	}
+	policy, err := tx.Q.InspectionPolicyOf(ctx, o.CountryId)
+	if err != nil {
+		return nil, err
+	}
+	if policy == "ALL" { // the other policies ask for an inspection of meal plans, not of trading
+		if h.Inspections == nil {
+			return nil, errClearanceDown
+		}
+		ok, err := h.Inspections.InspectionValid(ctx, o.ID, now)
+		if err != nil {
+			slog.WarnContext(ctx, "outlet activation: inspections unavailable", slog.Any("err", err))
+			return nil, errClearanceDown
+		}
+		if !ok {
+			b = append(b, "INSPECTION_REQUIRED")
+		}
 	}
 	ms, err := tx.Q.MerchantStatusOf(ctx, o.MerchantId)
 	if err != nil {
