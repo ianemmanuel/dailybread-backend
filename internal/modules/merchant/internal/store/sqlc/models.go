@@ -20,6 +20,7 @@ const (
 	MerchantApplicationStatusAPPROVED      MerchantApplicationStatus = "APPROVED"
 	MerchantApplicationStatusREJECTED      MerchantApplicationStatus = "REJECTED"
 	MerchantApplicationStatusNEEDSREVISION MerchantApplicationStatus = "NEEDS_REVISION"
+	MerchantApplicationStatusWITHDRAWN     MerchantApplicationStatus = "WITHDRAWN"
 )
 
 func (e *MerchantApplicationStatus) Scan(src interface{}) error {

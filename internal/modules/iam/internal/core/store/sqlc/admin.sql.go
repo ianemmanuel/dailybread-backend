@@ -76,6 +76,79 @@ func (q *Queries) AdminByExternalAuthID(ctx context.Context, externalauthid pgty
 	return i, err
 }
 
+const adminByID = `-- name: AdminByID :one
+SELECT "id", "email", "firstName", "middleName", "lastName", "status", "roleId", "reviewAvailability"::text AS "reviewAvailability"
+FROM "AdminUser"
+WHERE "id" = $1
+`
+
+type AdminByIDRow struct {
+	ID                 string
+	Email              string
+	FirstName          string
+	MiddleName         pgtype.Text
+	LastName           string
+	Status             AdminUserStatus
+	RoleId             pgtype.Text
+	ReviewAvailability string
+}
+
+// The same principal by its own id, for the review contract (eligible.go).
+func (q *Queries) AdminByID(ctx context.Context, id string) (AdminByIDRow, error) {
+	row := q.db.QueryRow(ctx, adminByID, id)
+	var i AdminByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.FirstName,
+		&i.MiddleName,
+		&i.LastName,
+		&i.Status,
+		&i.RoleId,
+		&i.ReviewAvailability,
+	)
+	return i, err
+}
+
+const adminCandidateIDs = `-- name: AdminCandidateIDs :many
+SELECT u."id"
+FROM "AdminUser" u
+WHERE u."status" = 'active' AND u."reviewAvailability" = 'AVAILABLE'
+  AND EXISTS (SELECT 1 FROM "AdminUserScope" s WHERE s."adminUserId" = u."id"
+              AND (s."scopeType" = 'GLOBAL' OR (s."scopeType" = 'COUNTRY' AND s."countryId" = $1::text)))
+  AND EXISTS (SELECT 1 FROM "AdminUserPermission" g JOIN "AdminPermission" p ON p."id" = g."permissionId"
+              WHERE g."adminUserId" = u."id" AND p."key" = $2::text AND p."isActive")
+ORDER BY u."firstName", u."lastName", u."id"
+`
+
+type AdminCandidateIDsParams struct {
+	CountryID     string
+	PermissionKey string
+}
+
+// Admins who might be handed review work in a country: active, available, a
+// GLOBAL or that COUNTRY's scope, and a grant of the key. The caller decides
+// with EffectivePermissions; this only narrows the search.
+func (q *Queries) AdminCandidateIDs(ctx context.Context, arg AdminCandidateIDsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, adminCandidateIDs, arg.CountryID, arg.PermissionKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminGrantRows = `-- name: AdminGrantRows :many
 SELECT "id", "adminUserId", "permissionId", "grantedById", "grantedAt"
 FROM "AdminUserPermission"
@@ -98,6 +171,36 @@ func (q *Queries) AdminGrantRows(ctx context.Context, adminuserid string) ([]Adm
 			&i.GrantedById,
 			&i.GrantedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminNames = `-- name: AdminNames :many
+SELECT "id", "firstName", "lastName" FROM "AdminUser" WHERE "id" = ANY($1::text[])
+`
+
+type AdminNamesRow struct {
+	ID        string
+	FirstName string
+	LastName  string
+}
+
+func (q *Queries) AdminNames(ctx context.Context, ids []string) ([]AdminNamesRow, error) {
+	rows, err := q.db.Query(ctx, adminNames, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminNamesRow
+	for rows.Next() {
+		var i AdminNamesRow
+		if err := rows.Scan(&i.ID, &i.FirstName, &i.LastName); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

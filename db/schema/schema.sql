@@ -1,7 +1,7 @@
 -- Create enum type "MerchantTypeStatus"
 CREATE TYPE "MerchantTypeStatus" AS ENUM ('ACTIVE', 'SUSPENDED');
 -- Create enum type "MerchantApplicationStatus"
-CREATE TYPE "MerchantApplicationStatus" AS ENUM ('DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'NEEDS_REVISION');
+CREATE TYPE "MerchantApplicationStatus" AS ENUM ('DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'NEEDS_REVISION', 'WITHDRAWN');
 -- Create enum type "OutletAdminStatus"
 CREATE TYPE "OutletAdminStatus" AS ENUM ('ACTIVE', 'SUSPENDED', 'BANNED', 'SUSPENDED_COMPLIANCE');
 -- Create enum type "StaffRole"
@@ -889,7 +889,17 @@ CREATE TABLE "MerchantApplication" (
   "escalationReason" text NULL,
   "termsVersion" text NULL,
   "termsAcceptedAt" timestamp(3) NULL,
+  -- Part 2. The reviewer and escalation columns above are LEGACY: the current
+  -- assignment is "ReviewCase"'s. Nothing writes them; a later migration drops them.
+  "withdrawnAt" timestamp(3) NULL,
+  -- The terminal application this one follows, and the overturned appeal that
+  -- allowed it (its FK is added below, after "MerchantAppeal").
+  "previousApplicationId" text NULL,
+  "appealId" text NULL,
   PRIMARY KEY ("id"),
+  CONSTRAINT "MerchantApplication_previousApplicationId_fkey" FOREIGN KEY ("previousApplicationId") REFERENCES "MerchantApplication" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  -- Hand-written (ADR-0006 §6). As text: the migration that adds the enum value cannot use it as a value.
+  CONSTRAINT "MerchantApplication_withdrawn_check" CHECK ((("status")::text = 'WITHDRAWN') = ("withdrawnAt" IS NOT NULL)),
   CONSTRAINT "MerchantApplication_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "MerchantApplication_merchantTypeId_fkey" FOREIGN KEY ("merchantTypeId") REFERENCES "MerchantType" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "MerchantApplication_userId_fkey" FOREIGN KEY ("userId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL
@@ -900,8 +910,16 @@ CREATE INDEX "MerchantApplication_assignedReviewerId_status_idx" ON "MerchantApp
 CREATE INDEX "MerchantApplication_countryId_idx" ON "MerchantApplication" ("countryId");
 -- Create index "MerchantApplication_status_idx" to table: "MerchantApplication"
 CREATE INDEX "MerchantApplication_status_idx" ON "MerchantApplication" ("status");
--- Create index "MerchantApplication_userId_key" to table: "MerchantApplication"
-CREATE UNIQUE INDEX "MerchantApplication_userId_key" ON "MerchantApplication" ("userId");
+-- Create index "MerchantApplication_userId_idx" to table: "MerchantApplication"
+CREATE INDEX "MerchantApplication_userId_idx" ON "MerchantApplication" ("userId");
+-- Create index "MerchantApplication_userId_open_key" to table: "MerchantApplication"
+-- Hand-written (ADR-0006 §6): one open application per login; terminal ones are kept.
+CREATE UNIQUE INDEX "MerchantApplication_userId_open_key" ON "MerchantApplication" ("userId") WHERE ("status" IN ('DRAFT'::"MerchantApplicationStatus", 'SUBMITTED'::"MerchantApplicationStatus", 'UNDER_REVIEW'::"MerchantApplicationStatus", 'NEEDS_REVISION'::"MerchantApplicationStatus"));
+-- Create index "MerchantApplication_id_countryId_key" to table: "MerchantApplication"
+-- The target of the composite FK that keeps a review case in its application's country.
+CREATE UNIQUE INDEX "MerchantApplication_id_countryId_key" ON "MerchantApplication" ("id", "countryId");
+-- Create index "MerchantApplication_previousApplicationId_idx" to table: "MerchantApplication"
+CREATE INDEX "MerchantApplication_previousApplicationId_idx" ON "MerchantApplication" ("previousApplicationId");
 -- Create "LegalEntity" table
 -- The legal person behind one or more merchants (architecture §2.2). The
 -- per-jurisdiction registration and tax numbers are unique here, not per
@@ -1679,10 +1697,24 @@ CREATE TABLE "MerchantAppeal" (
   "escalationReason" text NULL,
   "claimedFromEscalation" boolean NOT NULL DEFAULT false,
   "staleNotifiedAt" timestamp(3) NULL,
+  -- Who took the appealed decision, captured when the appeal is logged (NULL:
+  -- not recorded), and why that same person reviews the appeal, when they do (PLAN I-9).
+  "originalDecisionByAdminId" text NULL,
+  "sameReviewerJustification" text NULL,
   PRIMARY KEY ("id"),
-  CONSTRAINT "MerchantAppeal_applicationId_fkey" FOREIGN KEY ("applicationId") REFERENCES "MerchantApplication" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "MerchantAppeal_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  -- An appeal is history: it outlives nothing it refers to.
+  CONSTRAINT "MerchantAppeal_applicationId_fkey" FOREIGN KEY ("applicationId") REFERENCES "MerchantApplication" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantAppeal_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  -- Hand-written (ADR-0006 §6): a rejection appeal names an application; the others a merchant.
+  CONSTRAINT "MerchantAppeal_subject_check" CHECK (
+    (("subjectType" = 'APPLICATION_REJECTION'::"AppealSubjectType") = ("applicationId" IS NOT NULL))
+    AND (("subjectType" = 'APPLICATION_REJECTION'::"AppealSubjectType") = ("merchantId" IS NULL)))
 );
+-- Create index "MerchantAppeal_applicationId_open_key" to table: "MerchantAppeal"
+-- Hand-written (ADR-0006 §6): one open appeal per subject.
+CREATE UNIQUE INDEX "MerchantAppeal_applicationId_open_key" ON "MerchantAppeal" ("applicationId") WHERE ("status" IN ('OPEN'::"AppealStatus", 'UNDER_REVIEW'::"AppealStatus", 'ESCALATED'::"AppealStatus"));
+-- Create index "MerchantAppeal_merchantId_subjectType_open_key" to table: "MerchantAppeal"
+CREATE UNIQUE INDEX "MerchantAppeal_merchantId_subjectType_open_key" ON "MerchantAppeal" ("merchantId", "subjectType") WHERE ("status" IN ('OPEN'::"AppealStatus", 'UNDER_REVIEW'::"AppealStatus", 'ESCALATED'::"AppealStatus"));
 -- Create index "MerchantAppeal_applicationId_idx" to table: "MerchantAppeal"
 CREATE INDEX "MerchantAppeal_applicationId_idx" ON "MerchantAppeal" ("applicationId");
 -- Create index "MerchantAppeal_assignedReviewerId_status_idx" to table: "MerchantAppeal"
@@ -2019,7 +2051,10 @@ CREATE UNIQUE INDEX "ModifierOption_groupId_name_key" ON "ModifierOption" ("grou
 -- Create "OutletDocument" table
 CREATE TABLE "OutletDocument" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
-  "outletId" text NOT NULL,
+  -- An outlet's document, or an outlet application's before the outlet exists
+  -- (approval gives it the outlet; the application stays recorded).
+  "outletId" text NULL,
+  "outletApplicationId" text NULL,
   "documentTypeId" text NOT NULL,
   "documentNumber" text NULL,
   "storageKey" text NOT NULL,
@@ -2042,6 +2077,8 @@ CREATE TABLE "OutletDocument" (
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "lastExpiryReminderDaysOut" integer NULL,
   PRIMARY KEY ("id"),
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "OutletDocument_owner_check" CHECK ("outletId" IS NOT NULL OR "outletApplicationId" IS NOT NULL),
   CONSTRAINT "OutletDocument_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "OutletDocument_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
 );
@@ -2055,6 +2092,11 @@ CREATE UNIQUE INDEX "OutletDocument_outletId_documentTypeId_supersededAt_key" ON
 CREATE INDEX "OutletDocument_outletId_idx" ON "OutletDocument" ("outletId");
 -- Create index "OutletDocument_status_idx" to table: "OutletDocument"
 CREATE INDEX "OutletDocument_status_idx" ON "OutletDocument" ("status");
+-- Create index "OutletDocument_outletApplicationId_idx" to table: "OutletDocument"
+CREATE INDEX "OutletDocument_outletApplicationId_idx" ON "OutletDocument" ("outletApplicationId");
+-- Create index "OutletDocument_outletApplicationId_documentTypeId_current_key" to table: "OutletDocument"
+-- Hand-written (ADR-0006 §6): one current document per type while the outlet does not exist.
+CREATE UNIQUE INDEX "OutletDocument_outletApplicationId_documentTypeId_current_key" ON "OutletDocument" ("outletApplicationId", "documentTypeId") WHERE ("supersededAt" IS NULL AND "outletId" IS NULL);
 -- Create "OutletDocumentInheritance" table
 CREATE TABLE "OutletDocumentInheritance" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -2585,3 +2627,244 @@ CREATE TABLE "OutletProfileCuisine" (
 -- Modify "AuditLog" table
 -- Declared here because "MerchantUser" is created after "AuditLog".
 ALTER TABLE "AuditLog" ADD CONSTRAINT "AuditLog_merchantUserId_fkey" FOREIGN KEY ("merchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
+-- ─── Merchant Management, Part 2 (docs/merchant/PLAN.md 2.1–2.8) ────────────
+-- Create enum type "OutletApplicationStatus"
+CREATE TYPE "OutletApplicationStatus" AS ENUM ('DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'NEEDS_REVISION', 'WITHDRAWN');
+-- Create enum type "OutletApplicationKind"
+CREATE TYPE "OutletApplicationKind" AS ENUM ('NEW_OUTLET', 'REASSESSMENT');
+-- Create enum type "ReviewRiskLevel"
+CREATE TYPE "ReviewRiskLevel" AS ENUM ('STANDARD', 'HIGH');
+-- Create enum type "ReviewAssignmentAction"
+CREATE TYPE "ReviewAssignmentAction" AS ENUM ('CLAIMED', 'REASSIGNED', 'ESCALATED', 'RECOMMENDED', 'MIGRATED');
+-- Create enum type "ReviewDecisionKind"
+CREATE TYPE "ReviewDecisionKind" AS ENUM ('APPROVAL_RECOMMENDED', 'APPROVED', 'REJECTED', 'REVISION_REQUESTED');
+-- Create enum type "ReviewItemTarget"
+CREATE TYPE "ReviewItemTarget" AS ENUM ('FIELD', 'DOCUMENT', 'GENERAL');
+-- Create "OutletApplication" table
+-- A merchant's request for one outlet (architecture §2.3, §4): a new one, or
+-- the reassessment of a DECOMMISSIONED one (PLAN I-6). Approval creates the
+-- outlet PENDING_ACTIVATION; it never activates it.
+CREATE TABLE "OutletApplication" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "merchantId" text NOT NULL,
+  "countryId" text NOT NULL,
+  "kind" "OutletApplicationKind" NOT NULL DEFAULT 'NEW_OUTLET',
+  -- The outlet approval created, or the one being reassessed.
+  "outletId" text NULL,
+  "status" "OutletApplicationStatus" NOT NULL DEFAULT 'DRAFT',
+  "operatingFormatId" text NULL,
+  "cityId" text NULL,
+  "name" text NULL,
+  "addressLine1" text NULL,
+  "addressLine2" text NULL,
+  "neighborhood" text NULL,
+  "postalCode" text NULL,
+  "latitude" double precision NULL,
+  "longitude" double precision NULL,
+  "phone" text NULL,
+  "email" text NULL,
+  "bio" text NULL,
+  "deliveryRadius" double precision NULL,
+  "deliveryFeeMinor" integer NULL,
+  "minimumOrderMinor" integer NULL,
+  "revisionCount" integer NOT NULL DEFAULT 0,
+  "submittedAt" timestamp(3) NULL,
+  "reviewedAt" timestamp(3) NULL,
+  "withdrawnAt" timestamp(3) NULL,
+  "createdByMerchantUserId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "OutletApplication_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OutletApplication_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OutletApplication_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OutletApplication_operatingFormatId_fkey" FOREIGN KEY ("operatingFormatId") REFERENCES "OperatingFormat" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OutletApplication_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OutletApplication_createdByMerchantUserId_fkey" FOREIGN KEY ("createdByMerchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "OutletApplication_withdrawn_check" CHECK (("status" = 'WITHDRAWN'::"OutletApplicationStatus") = ("withdrawnAt" IS NOT NULL)),
+  -- A new outlet's application names its outlet exactly when it is approved; a reassessment always does.
+  CONSTRAINT "OutletApplication_outlet_check" CHECK (
+    ("kind" = 'REASSESSMENT'::"OutletApplicationKind" AND "outletId" IS NOT NULL)
+    OR ("kind" = 'NEW_OUTLET'::"OutletApplicationKind" AND ("outletId" IS NOT NULL) = ("status" = 'APPROVED'::"OutletApplicationStatus"))),
+  -- Anything past DRAFT is complete enough to become an outlet.
+  CONSTRAINT "OutletApplication_complete_check" CHECK (
+    "status" IN ('DRAFT'::"OutletApplicationStatus", 'NEEDS_REVISION'::"OutletApplicationStatus", 'WITHDRAWN'::"OutletApplicationStatus")
+    OR ("operatingFormatId" IS NOT NULL AND "cityId" IS NOT NULL AND "name" IS NOT NULL AND "addressLine1" IS NOT NULL
+        AND "latitude" IS NOT NULL AND "longitude" IS NOT NULL AND "submittedAt" IS NOT NULL))
+);
+-- Create index "OutletApplication_id_countryId_key" to table: "OutletApplication"
+CREATE UNIQUE INDEX "OutletApplication_id_countryId_key" ON "OutletApplication" ("id", "countryId");
+-- Create index "OutletApplication_merchantId_status_idx" to table: "OutletApplication"
+CREATE INDEX "OutletApplication_merchantId_status_idx" ON "OutletApplication" ("merchantId", "status");
+-- Create index "OutletApplication_countryId_status_idx" to table: "OutletApplication"
+CREATE INDEX "OutletApplication_countryId_status_idx" ON "OutletApplication" ("countryId", "status");
+-- Create index "OutletApplication_outletId_new_key" to table: "OutletApplication"
+-- Hand-written (ADR-0006 §6): one application creates an outlet.
+CREATE UNIQUE INDEX "OutletApplication_outletId_new_key" ON "OutletApplication" ("outletId") WHERE ("kind" = 'NEW_OUTLET'::"OutletApplicationKind");
+-- Create index "OutletApplication_outletId_open_key" to table: "OutletApplication"
+-- Hand-written (ADR-0006 §6): one open reassessment per outlet.
+CREATE UNIQUE INDEX "OutletApplication_outletId_open_key" ON "OutletApplication" ("outletId") WHERE ("kind" = 'REASSESSMENT'::"OutletApplicationKind" AND "status" IN ('DRAFT'::"OutletApplicationStatus", 'SUBMITTED'::"OutletApplicationStatus", 'UNDER_REVIEW'::"OutletApplicationStatus", 'NEEDS_REVISION'::"OutletApplicationStatus"));
+-- Create "ReviewCase" table
+-- One application's review (PLAN 2.1): who holds it now, and its risk. The
+-- status is the application's; clocks are derived from the rows below.
+CREATE TABLE "ReviewCase" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "merchantApplicationId" text NULL,
+  "outletApplicationId" text NULL,
+  "countryId" text NOT NULL,
+  "assignedReviewerId" text NULL,
+  "assignedAt" timestamp(3) NULL,
+  "escalatedAt" timestamp(3) NULL,
+  "escalatedByAdminId" text NULL,
+  "escalationReason" text NULL,
+  "riskLevel" "ReviewRiskLevel" NOT NULL DEFAULT 'STANDARD',
+  -- Codes: what raised it (the submission's matches, or a reviewer).
+  "riskReasons" text[] NOT NULL DEFAULT '{}',
+  "riskFlaggedByAdminId" text NULL,
+  "riskNote" text NULL,
+  -- Set on a case built from Express-era columns: its earlier rounds and
+  -- assignments were never recorded.
+  "migratedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "ReviewCase_merchantApplicationId_countryId_fkey" FOREIGN KEY ("merchantApplicationId", "countryId") REFERENCES "MerchantApplication" ("id", "countryId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "ReviewCase_outletApplicationId_countryId_fkey" FOREIGN KEY ("outletApplicationId", "countryId") REFERENCES "OutletApplication" ("id", "countryId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "ReviewCase_assignedReviewerId_fkey" FOREIGN KEY ("assignedReviewerId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "ReviewCase_escalatedByAdminId_fkey" FOREIGN KEY ("escalatedByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "ReviewCase_riskFlaggedByAdminId_fkey" FOREIGN KEY ("riskFlaggedByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "ReviewCase_subject_check" CHECK (("merchantApplicationId" IS NULL) <> ("outletApplicationId" IS NULL))
+);
+-- Create index "ReviewCase_merchantApplicationId_key" to table: "ReviewCase"
+CREATE UNIQUE INDEX "ReviewCase_merchantApplicationId_key" ON "ReviewCase" ("merchantApplicationId");
+-- Create index "ReviewCase_outletApplicationId_key" to table: "ReviewCase"
+CREATE UNIQUE INDEX "ReviewCase_outletApplicationId_key" ON "ReviewCase" ("outletApplicationId");
+-- Create index "ReviewCase_assignedReviewerId_idx" to table: "ReviewCase"
+CREATE INDEX "ReviewCase_assignedReviewerId_idx" ON "ReviewCase" ("assignedReviewerId");
+-- Create index "ReviewCase_countryId_idx" to table: "ReviewCase"
+CREATE INDEX "ReviewCase_countryId_idx" ON "ReviewCase" ("countryId");
+-- Create "ReviewSubmission" table
+-- What was submitted, per round. Append-only: never updated or deleted.
+CREATE TABLE "ReviewSubmission" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "caseId" text NOT NULL,
+  "round" integer NOT NULL,
+  "submittedAt" timestamp(3) NOT NULL,
+  "submittedByMerchantUserId" text NULL,
+  "snapshot" jsonb NOT NULL,
+  "documents" jsonb NOT NULL,
+  -- The anti-bypass matches found at submission (reviewers only).
+  "riskMatches" jsonb NOT NULL DEFAULT '[]',
+  "termsVersion" text NULL,
+  "migrated" boolean NOT NULL DEFAULT false,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "ReviewSubmission_caseId_fkey" FOREIGN KEY ("caseId") REFERENCES "ReviewCase" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "ReviewSubmission_submittedByMerchantUserId_fkey" FOREIGN KEY ("submittedByMerchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "ReviewSubmission_round_check" CHECK ("round" >= 1)
+);
+-- Create index "ReviewSubmission_caseId_round_key" to table: "ReviewSubmission"
+CREATE UNIQUE INDEX "ReviewSubmission_caseId_round_key" ON "ReviewSubmission" ("caseId", "round");
+-- Create index "ReviewSubmission_id_caseId_key" to table: "ReviewSubmission"
+CREATE UNIQUE INDEX "ReviewSubmission_id_caseId_key" ON "ReviewSubmission" ("id", "caseId");
+-- Create "ReviewDecision" table
+-- Every decision on a round, with its reason. Append-only.
+CREATE TABLE "ReviewDecision" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "caseId" text NOT NULL,
+  "submissionId" text NULL,
+  "kind" "ReviewDecisionKind" NOT NULL,
+  "decidedByAdminId" text NULL,
+  "decidedAt" timestamp(3) NOT NULL,
+  "reasonCode" text NULL,
+  -- What the applicant is told, and what only reviewers see.
+  "message" text NULL,
+  "internalNote" text NULL,
+  "riskLevel" "ReviewRiskLevel" NOT NULL DEFAULT 'STANDARD',
+  -- The first of the two people a HIGH-risk approval needs.
+  "firstApproverAdminId" text NULL,
+  -- Justified overrides taken with the approval: [{code, subject, justification}].
+  "overrides" jsonb NOT NULL DEFAULT '[]',
+  "migrated" boolean NOT NULL DEFAULT false,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "ReviewDecision_caseId_fkey" FOREIGN KEY ("caseId") REFERENCES "ReviewCase" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "ReviewDecision_submissionId_caseId_fkey" FOREIGN KEY ("submissionId", "caseId") REFERENCES "ReviewSubmission" ("id", "caseId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "ReviewDecision_decidedByAdminId_fkey" FOREIGN KEY ("decidedByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "ReviewDecision_firstApproverAdminId_fkey" FOREIGN KEY ("firstApproverAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  -- Hand-written (ADR-0006 §6). Only Express-era decisions may lack a round or a person.
+  CONSTRAINT "ReviewDecision_recorded_check" CHECK ("migrated" OR ("submissionId" IS NOT NULL AND "decidedByAdminId" IS NOT NULL)),
+  CONSTRAINT "ReviewDecision_reason_check" CHECK ("migrated" OR "kind" IN ('APPROVAL_RECOMMENDED'::"ReviewDecisionKind", 'APPROVED'::"ReviewDecisionKind") OR ("reasonCode" IS NOT NULL AND "message" IS NOT NULL)),
+  -- A HIGH-risk approval has two different people.
+  CONSTRAINT "ReviewDecision_two_person_check" CHECK (
+    "migrated" OR "kind" <> 'APPROVED'::"ReviewDecisionKind" OR "riskLevel" = 'STANDARD'::"ReviewRiskLevel"
+    OR ("firstApproverAdminId" IS NOT NULL AND "firstApproverAdminId" <> "decidedByAdminId"))
+);
+-- Create index "ReviewDecision_caseId_decidedAt_idx" to table: "ReviewDecision"
+CREATE INDEX "ReviewDecision_caseId_decidedAt_idx" ON "ReviewDecision" ("caseId", "decidedAt");
+-- Create index "ReviewDecision_submissionId_outcome_key" to table: "ReviewDecision"
+-- Hand-written (ADR-0006 §6): a round has one outcome, and one recommendation.
+CREATE UNIQUE INDEX "ReviewDecision_submissionId_outcome_key" ON "ReviewDecision" ("submissionId") WHERE ("kind" <> 'APPROVAL_RECOMMENDED'::"ReviewDecisionKind");
+-- Create index "ReviewDecision_submissionId_recommended_key" to table: "ReviewDecision"
+CREATE UNIQUE INDEX "ReviewDecision_submissionId_recommended_key" ON "ReviewDecision" ("submissionId") WHERE ("kind" = 'APPROVAL_RECOMMENDED'::"ReviewDecisionKind");
+-- Create index "ReviewDecision_caseId_terminal_key" to table: "ReviewDecision"
+-- Hand-written (ADR-0006 §6): a case ends once.
+CREATE UNIQUE INDEX "ReviewDecision_caseId_terminal_key" ON "ReviewDecision" ("caseId") WHERE ("kind" IN ('APPROVED'::"ReviewDecisionKind", 'REJECTED'::"ReviewDecisionKind"));
+-- Create "ReviewRevisionItem" table
+-- What a revision request asks for, item by item. Append-only; the next round answers it.
+CREATE TABLE "ReviewRevisionItem" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "decisionId" text NOT NULL,
+  "position" integer NOT NULL,
+  "target" "ReviewItemTarget" NOT NULL,
+  "field" text NULL,
+  "documentTypeId" text NULL,
+  "message" text NOT NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "ReviewRevisionItem_decisionId_fkey" FOREIGN KEY ("decisionId") REFERENCES "ReviewDecision" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "ReviewRevisionItem_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "ReviewRevisionItem_target_check" CHECK (
+    (("target" = 'FIELD'::"ReviewItemTarget") = ("field" IS NOT NULL))
+    AND (("target" = 'DOCUMENT'::"ReviewItemTarget") = ("documentTypeId" IS NOT NULL)))
+);
+-- Create index "ReviewRevisionItem_decisionId_position_key" to table: "ReviewRevisionItem"
+CREATE UNIQUE INDEX "ReviewRevisionItem_decisionId_position_key" ON "ReviewRevisionItem" ("decisionId", "position");
+-- Create "ReviewAssignment" table
+-- Who a case or an appeal went to, from whom, and why. Append-only.
+CREATE TABLE "ReviewAssignment" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "caseId" text NULL,
+  "appealId" text NULL,
+  "action" "ReviewAssignmentAction" NOT NULL,
+  "fromAdminId" text NULL,
+  -- NULL: the senior pool.
+  "toAdminId" text NULL,
+  -- NULL: the system.
+  "byAdminId" text NULL,
+  "reason" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "ReviewAssignment_caseId_fkey" FOREIGN KEY ("caseId") REFERENCES "ReviewCase" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "ReviewAssignment_appealId_fkey" FOREIGN KEY ("appealId") REFERENCES "MerchantAppeal" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "ReviewAssignment_fromAdminId_fkey" FOREIGN KEY ("fromAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "ReviewAssignment_toAdminId_fkey" FOREIGN KEY ("toAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "ReviewAssignment_byAdminId_fkey" FOREIGN KEY ("byAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "ReviewAssignment_subject_check" CHECK (("caseId" IS NULL) <> ("appealId" IS NULL))
+);
+-- Create index "ReviewAssignment_caseId_createdAt_idx" to table: "ReviewAssignment"
+CREATE INDEX "ReviewAssignment_caseId_createdAt_idx" ON "ReviewAssignment" ("caseId", "createdAt");
+-- Create index "ReviewAssignment_appealId_createdAt_idx" to table: "ReviewAssignment"
+CREATE INDEX "ReviewAssignment_appealId_createdAt_idx" ON "ReviewAssignment" ("appealId", "createdAt");
+-- Modify "MerchantApplication" table
+ALTER TABLE "MerchantApplication" ADD CONSTRAINT "MerchantApplication_appealId_fkey" FOREIGN KEY ("appealId") REFERENCES "MerchantAppeal" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
+-- Create index "MerchantApplication_appealId_key" to table: "MerchantApplication"
+-- An overturned appeal allows one new application.
+CREATE UNIQUE INDEX "MerchantApplication_appealId_key" ON "MerchantApplication" ("appealId");
+-- Modify "OutletDocument" table
+ALTER TABLE "OutletDocument" ADD CONSTRAINT "OutletDocument_outletApplicationId_fkey" FOREIGN KEY ("outletApplicationId") REFERENCES "OutletApplication" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;

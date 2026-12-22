@@ -48,3 +48,25 @@ FROM "MarketplaceArea" WHERE "id" = ANY(@ids::text[]);
 
 -- name: ActivePermissionKeys :many
 SELECT "key" FROM "AdminPermission" WHERE "isActive" ORDER BY "key";
+
+-- name: AdminByID :one
+-- The same principal by its own id, for the review contract (eligible.go).
+SELECT "id", "email", "firstName", "middleName", "lastName", "status", "roleId", "reviewAvailability"::text AS "reviewAvailability"
+FROM "AdminUser"
+WHERE "id" = $1;
+
+-- name: AdminCandidateIDs :many
+-- Admins who might be handed review work in a country: active, available, a
+-- GLOBAL or that COUNTRY's scope, and a grant of the key. The caller decides
+-- with EffectivePermissions; this only narrows the search.
+SELECT u."id"
+FROM "AdminUser" u
+WHERE u."status" = 'active' AND u."reviewAvailability" = 'AVAILABLE'
+  AND EXISTS (SELECT 1 FROM "AdminUserScope" s WHERE s."adminUserId" = u."id"
+              AND (s."scopeType" = 'GLOBAL' OR (s."scopeType" = 'COUNTRY' AND s."countryId" = @country_id::text)))
+  AND EXISTS (SELECT 1 FROM "AdminUserPermission" g JOIN "AdminPermission" p ON p."id" = g."permissionId"
+              WHERE g."adminUserId" = u."id" AND p."key" = @permission_key::text AND p."isActive")
+ORDER BY u."firstName", u."lastName", u."id";
+
+-- name: AdminNames :many
+SELECT "id", "firstName", "lastName" FROM "AdminUser" WHERE "id" = ANY(@ids::text[]);

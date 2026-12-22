@@ -28,6 +28,35 @@ const (
 	PermMerchantsLegalEntitiesManage PermissionKey = "merchants:legal_entities:manage"
 	PermMerchantsOutletsRead         PermissionKey = "merchants:outlets:read"
 	PermMerchantsOutletsModerate     PermissionKey = "merchants:outlets:moderate"
+	// Merchant Management Part 2: applications, appeals and operating formats.
+	PermMerchantsApplicationsRead                    PermissionKey = "merchants:applications:read"
+	PermMerchantsApplicationsReview                  PermissionKey = "merchants:applications:review"
+	PermMerchantsApplicationsApprove                 PermissionKey = "merchants:applications:approve"
+	PermMerchantsApplicationsReject                  PermissionKey = "merchants:applications:reject"
+	PermMerchantsApplicationsClaim                   PermissionKey = "merchants:applications:claim"
+	PermMerchantsApplicationsReassign                PermissionKey = "merchants:applications:reassign"
+	PermMerchantsApplicationsEscalate                PermissionKey = "merchants:applications:escalate"
+	PermMerchantsApplicationsReceiveEscalation       PermissionKey = "merchants:applications:receive_escalation"
+	PermMerchantsAppealsManage                       PermissionKey = "merchants:appeals:manage"
+	PermMerchantsAppealsClaim                        PermissionKey = "merchants:appeals:claim"
+	PermMerchantsAppealsEscalate                     PermissionKey = "merchants:appeals:escalate"
+	PermMerchantsAppealsReassign                     PermissionKey = "merchants:appeals:reassign"
+	PermMerchantsAppealsReceiveEscalation            PermissionKey = "merchants:appeals:receive_escalation"
+	PermMerchantsDocumentsView                       PermissionKey = "merchants:documents:view"
+	PermMerchantsApplicationsApproveHighRisk         PermissionKey = "merchants:applications:approve_high_risk"
+	PermMerchantsApplicationsOverride                PermissionKey = "merchants:applications:override_requirements"
+	PermMerchantsOutletApplicationsRead              PermissionKey = "merchants:outlet_applications:read"
+	PermMerchantsOutletApplicationsReview            PermissionKey = "merchants:outlet_applications:review"
+	PermMerchantsOutletApplicationsApprove           PermissionKey = "merchants:outlet_applications:approve"
+	PermMerchantsOutletApplicationsReject            PermissionKey = "merchants:outlet_applications:reject"
+	PermMerchantsOutletApplicationsClaim             PermissionKey = "merchants:outlet_applications:claim"
+	PermMerchantsOutletApplicationsReassign          PermissionKey = "merchants:outlet_applications:reassign"
+	PermMerchantsOutletApplicationsEscalate          PermissionKey = "merchants:outlet_applications:escalate"
+	PermMerchantsOutletApplicationsReceiveEscalation PermissionKey = "merchants:outlet_applications:receive_escalation"
+	PermMerchantsOutletApplicationsApproveHighRisk   PermissionKey = "merchants:outlet_applications:approve_high_risk"
+	PermMerchantsOutletApplicationsOverride          PermissionKey = "merchants:outlet_applications:override_requirements"
+	PermSettingsOperatingFormatsRead                 PermissionKey = "settings:operating_formats:read"
+	PermSettingsOperatingFormatsManage               PermissionKey = "settings:operating_formats:manage"
 
 	PermAdminUsersProfilesRead               PermissionKey = "admin_users:profiles:read"
 	PermAdminUsersProfilesUpdate             PermissionKey = "admin_users:profiles:update"
@@ -78,6 +107,34 @@ var GoPermissionKeys = []PermissionKey{
 	PermMerchantsLegalEntitiesManage,
 	PermMerchantsOutletsRead,
 	PermMerchantsOutletsModerate,
+	PermMerchantsApplicationsRead,
+	PermMerchantsApplicationsReview,
+	PermMerchantsApplicationsApprove,
+	PermMerchantsApplicationsReject,
+	PermMerchantsApplicationsClaim,
+	PermMerchantsApplicationsReassign,
+	PermMerchantsApplicationsEscalate,
+	PermMerchantsApplicationsReceiveEscalation,
+	PermMerchantsAppealsManage,
+	PermMerchantsAppealsClaim,
+	PermMerchantsAppealsEscalate,
+	PermMerchantsAppealsReassign,
+	PermMerchantsAppealsReceiveEscalation,
+	PermMerchantsDocumentsView,
+	PermMerchantsApplicationsApproveHighRisk,
+	PermMerchantsApplicationsOverride,
+	PermMerchantsOutletApplicationsRead,
+	PermMerchantsOutletApplicationsReview,
+	PermMerchantsOutletApplicationsApprove,
+	PermMerchantsOutletApplicationsReject,
+	PermMerchantsOutletApplicationsClaim,
+	PermMerchantsOutletApplicationsReassign,
+	PermMerchantsOutletApplicationsEscalate,
+	PermMerchantsOutletApplicationsReceiveEscalation,
+	PermMerchantsOutletApplicationsApproveHighRisk,
+	PermMerchantsOutletApplicationsOverride,
+	PermSettingsOperatingFormatsRead,
+	PermSettingsOperatingFormatsManage,
 	PermAdminUsersProfilesRead,
 	PermAdminUsersProfilesUpdate,
 	PermAdminUsersAccountsCreate,

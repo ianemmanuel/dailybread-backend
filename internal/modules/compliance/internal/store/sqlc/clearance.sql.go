@@ -40,7 +40,7 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 const outletCurrentDocuments = `-- name: OutletCurrentDocuments :many
 SELECT "documentTypeId", "status"::text AS "status", "expiryDate"
 FROM "OutletDocument"
-WHERE "outletId" = $1 AND "documentTypeId" = ANY($2::text[]) AND "supersededAt" IS NULL
+WHERE "outletId" = $1::text AND "documentTypeId" = ANY($2::text[]) AND "supersededAt" IS NULL
 ORDER BY "submittedAt", "id"
 `
 

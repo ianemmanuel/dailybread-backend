@@ -39,7 +39,7 @@ ORDER BY d."name", d."id";
 -- latest submission last.
 SELECT "documentTypeId", "status"::text AS "status", "expiryDate"
 FROM "OutletDocument"
-WHERE "outletId" = @outlet_id AND "documentTypeId" = ANY(@type_ids::text[]) AND "supersededAt" IS NULL
+WHERE "outletId" = @outlet_id::text AND "documentTypeId" = ANY(@type_ids::text[]) AND "supersededAt" IS NULL
 ORDER BY "submittedAt", "id";
 
 -- name: SetOutletClearance :exec
