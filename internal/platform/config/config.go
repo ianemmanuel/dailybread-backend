@@ -201,7 +201,7 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 	cfg.ObjectStore = store
 	errs = append(errs, storeErrs...)
 
-	cfg.MerchantAppURL = strings.TrimRight(get("MERCHANT_APP_URL", "http://localhost:3001"), "/")
+	cfg.MerchantAppURL = strings.TrimRight(get("MERCHANT_APP_URL", "http://localhost:3000"), "/")
 
 	clerk, clerkErrs := loadClerk(get, cfg.Env)
 	cfg.Clerk = clerk
