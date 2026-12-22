@@ -77,6 +77,35 @@ func (q *Queries) OutletCurrentDocuments(ctx context.Context, arg OutletCurrentD
 	return items, nil
 }
 
+const outletFacts = `-- name: OutletFacts :one
+SELECT o."id", o."cityId", m."countryId", m."merchantTypeId"
+FROM "Outlet" o
+JOIN "MerchantAccount" m ON m."id" = o."merchantId"
+WHERE o."id" = $1 AND o."deletedAt" IS NULL
+`
+
+type OutletFactsRow struct {
+	ID             string
+	CityId         string
+	CountryId      string
+	MerchantTypeId string
+}
+
+// The same facts, unlocked, for a live answer that writes nothing. It must
+// never lock: Merchant asks while its own transaction holds the outlet's row
+// (activation), on another connection, and would wait for itself.
+func (q *Queries) OutletFacts(ctx context.Context, outletID string) (OutletFactsRow, error) {
+	row := q.db.QueryRow(ctx, outletFacts, outletID)
+	var i OutletFactsRow
+	err := row.Scan(
+		&i.ID,
+		&i.CityId,
+		&i.CountryId,
+		&i.MerchantTypeId,
+	)
+	return i, err
+}
+
 const outletForClearance = `-- name: OutletForClearance :one
 
 SELECT o."id", o."cityId", m."countryId", m."merchantTypeId",

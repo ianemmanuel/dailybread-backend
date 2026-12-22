@@ -11,6 +11,15 @@ JOIN "MerchantAccount" m ON m."id" = o."merchantId"
 WHERE o."id" = @outlet_id AND o."deletedAt" IS NULL
 FOR UPDATE OF o;
 
+-- name: OutletFacts :one
+-- The same facts, unlocked, for a live answer that writes nothing. It must
+-- never lock: Merchant asks while its own transaction holds the outlet's row
+-- (activation), on another connection, and would wait for itself.
+SELECT o."id", o."cityId", m."countryId", m."merchantTypeId"
+FROM "Outlet" o
+JOIN "MerchantAccount" m ON m."id" = o."merchantId"
+WHERE o."id" = @outlet_id AND o."deletedAt" IS NULL;
+
 -- name: OutletRequirements :many
 -- The OUTLET document types that apply to an outlet in this country and city
 -- for this merchant type. A type linked to no merchant type applies to all; a
