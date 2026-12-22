@@ -22,13 +22,21 @@ const (
 	// decision; admin fan-out (in-app, email) is still Express's, read from this
 	// topic's outbox rows: a MIGRATION BRIDGE (merchant PLAN 1.7).
 	TopicProfileFlagged = "merchant.profile.flagged"
+	// TopicApplicationNotice: an applicant is to be told what happened to their
+	// application. Its handler (internal/notify) sends the email; it is not in
+	// Topics, which only acknowledges.
+	TopicApplicationNotice = "merchant.application.notice"
+	// TopicAppealNotice: admins are to be told about an appeal. Go owns the
+	// decision; the in-app notification is still Express's, read from this
+	// topic's outbox rows, as TopicProfileFlagged's is (MIGRATION BRIDGE).
+	TopicAppealNotice = "merchant.appeal.notice"
 )
 
 // Topics lists them, for registration.
-var Topics = []string{TopicMerchantChanged, TopicOutletChanged, TopicMemberChanged, TopicProfileFlagged}
+var Topics = []string{TopicMerchantChanged, TopicOutletChanged, TopicMemberChanged, TopicProfileFlagged, TopicAppealNotice}
 
 // MerchantChanged is TopicMerchantChanged's payload. Action is one of
-// suspended, reinstated, banned, legal_entity_linked, legal_entity_unlinked,
+// approved, suspended, reinstated, banned, legal_entity_linked, legal_entity_unlinked,
 // profile_changed, profile_moderated, published, unpublished.
 type MerchantChanged struct {
 	MerchantID string `json:"merchantId"`
@@ -37,7 +45,7 @@ type MerchantChanged struct {
 }
 
 // OutletChanged is TopicOutletChanged's payload. Action is one of created,
-// updated, activated, suspended, reinstated, decommissioned, moderated,
+// reopened, updated, activated, suspended, reinstated, decommissioned, moderated,
 // availability_changed, hours_changed, profile_changed.
 type OutletChanged struct {
 	OutletID   string `json:"outletId"`
@@ -77,4 +85,30 @@ type ProfileFlagged struct {
 	DisplayName  string `json:"displayName"`
 	Flags        any    `json:"flags"`   // [{field, reason, match?}]
 	Context      string `json:"context"` // created | updated
+}
+
+// The kinds of application a notice is about.
+const (
+	NoticeMerchant = "merchant"
+	NoticeOutlet   = "outlet"
+)
+
+// ApplicationNotice is TopicApplicationNotice's payload: ids only, no address
+// and no words. Event is one of submitted, revision_requested, approved, rejected.
+type ApplicationNotice struct {
+	Kind          string `json:"kind"`
+	ApplicationID string `json:"applicationId"`
+	Event         string `json:"event"`
+}
+
+// AppealNotice is TopicAppealNotice's payload. Event is one of escalated (to
+// the country's escalation receivers), stale_unclaimed (to its stale-alert
+// receivers) and resolved (to RecipientAdminID, who logged it).
+type AppealNotice struct {
+	AppealID         string `json:"appealId"`
+	Event            string `json:"event"`
+	CountryID        string `json:"countryId"`
+	SubjectName      string `json:"subjectName"`
+	Outcome          string `json:"outcome,omitempty"` // UPHELD | OVERTURNED
+	RecipientAdminID string `json:"recipientAdminId,omitempty"`
 }

@@ -84,7 +84,7 @@ func newFixture(t *testing.T, conn db) *fixture {
 	now := func() time.Time { f.clock = f.clock.Add(time.Second); return f.clock }
 	st := store.New(conn, nil)
 	f.h = &Handlers{Store: st, Mail: f.mail, Verifier: f.verifier, AppURL: "https://merchant.test", Now: now}
-	f.tenants = &access.Tenants{Store: st, Now: now}
+	f.tenants = &access.Tenants{Store: st}
 	countryA := f.one(`INSERT INTO "Country" ("name","code","currency","phoneCode","slug") VALUES ('ZZ Members A','ZZMA','KES','+99981','zz-members-a') RETURNING "id"`)
 	countryB := f.one(`INSERT INTO "Country" ("name","code","currency","phoneCode","slug") VALUES ('ZZ Members B','ZZMB','KES','+99982','zz-members-b') RETURNING "id"`)
 	city := f.one(`INSERT INTO "City" ("name","countryId","status") VALUES ('ZZ Members City',$1,'ACTIVE') RETURNING "id"`, countryA)
@@ -111,10 +111,8 @@ func newFixture(t *testing.T, conn db) *fixture {
 	}
 	f.outlets = []string{outlet(f.merchant, city, "ZZ Outlet One"), outlet(f.merchant, city, "ZZ Outlet Two")}
 	f.foreign = outlet(f.other, cityB, "ZZ Foreign Outlet")
-	// The applicant becomes MERCHANT_ADMIN by reconciliation.
-	if got, err := f.tenants.MerchantsFor(context.Background(), f.applicant); err != nil || len(got) != 1 {
-		t.Fatalf("reconcile: %+v %v", got, err)
-	}
+	// The approval of an application makes its applicant MERCHANT_ADMIN (PLAN 2.4).
+	f.one(`INSERT INTO "MerchantMember" ("merchantId","merchantUserId","role","status","outletScope","joinedAt") VALUES ($1,$2,'MERCHANT_ADMIN','ACTIVE','ALL',now()) RETURNING "id"`, f.merchant, f.applicant)
 	return f
 }
 
@@ -196,25 +194,21 @@ func want(t *testing.T, r result, status int, code string) {
 	}
 }
 
-func TestReconciliationMakesTheApplicantMerchantAdmin(t *testing.T) {
+// Only a membership gives access: an account without one is not repaired on the
+// way in any more (the Part 2 migration gave every earlier applicant theirs).
+func TestAccessComesOnlyFromMembership(t *testing.T) {
 	f := newFixture(t, testdb.Tx(t))
 	got, err := f.tenants.MerchantsFor(context.Background(), f.applicant)
 	if err != nil || len(got) != 1 || got[0].MerchantID != f.merchant || got[0].Role != access.MerchantAdmin || !got[0].Outlets.All {
 		t.Fatalf("applicant: %+v %v", got, err)
 	}
-	if n := f.count(`SELECT count(*) FROM "MerchantMember" WHERE "merchantId" = $1`, f.merchant); n != 1 {
-		t.Fatalf("members: %d (reconciliation must not repeat)", n)
+	for _, n := range []string{"stranger", "otherowner"} {
+		if got, err := f.tenants.MerchantsFor(context.Background(), f.users[n]); err != nil || len(got) != 0 {
+			t.Fatalf("%s: %+v %v", n, got, err)
+		}
 	}
-	if n := f.count(`SELECT count(*) FROM "AuditLog" WHERE "action" = 'merchant_member.reconciled' AND "entityType" = 'MerchantMember'
-		AND "adminUserId" IS NULL AND "merchantUserId" IS NULL AND "metadata"->>'merchantId' = $1`, f.merchant); n != 1 {
-		t.Fatalf("reconciliation audit rows: %d", n)
-	}
-	if n := f.count(`SELECT count(*) FROM "OutboxMessage" WHERE "topic" = 'merchant.member.changed' AND "payload"->>'merchantId' = $1`, f.merchant); n != 1 {
-		t.Fatalf("reconciliation events: %d", n)
-	}
-	// A login with no account and no membership acts for nobody.
-	if got, err := f.tenants.MerchantsFor(context.Background(), f.users["stranger"]); err != nil || len(got) != 0 {
-		t.Fatalf("stranger: %+v %v", got, err)
+	if n := f.count(`SELECT count(*) FROM "MerchantMember" WHERE "merchantId" = $1`, f.other); n != 0 {
+		t.Fatalf("reading access wrote %d members", n)
 	}
 }
 
@@ -270,7 +264,8 @@ func TestAcceptRefusals(t *testing.T) {
 	want(t, f.accept(f.users["staff"], strings.Repeat("x", 43)), http.StatusNotFound, "INVITATION_NOT_FOUND")
 	// A login with an active membership elsewhere.
 	_, _, t2 := f.invite(f.applicant, "zz-members-otherowner@example.test", "STAFF", "ALL")
-	if _, err := f.tenants.MerchantsFor(context.Background(), f.users["otherowner"]); err != nil {
+	if _, err := f.db.Exec(context.Background(), `INSERT INTO "MerchantMember" ("merchantId","merchantUserId","role","status","outletScope","joinedAt")
+		VALUES ($1,$2,'MERCHANT_ADMIN','ACTIVE','ALL',now())`, f.other, f.users["otherowner"]); err != nil {
 		t.Fatal(err)
 	}
 	want(t, f.accept(f.users["otherowner"], t2), http.StatusConflict, "ALREADY_A_MEMBER")

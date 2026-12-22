@@ -175,3 +175,8 @@ func jsonbTime(s string) (time.Time, error) {
 	}
 	return t, nil
 }
+
+// TakesMerchants is the country gate for merchant onboarding.
+func (p *Policy) TakesMerchants(ctx context.Context, countryID string) (bool, error) {
+	return p.q.CountryTakesMerchants(ctx, countryID)
+}

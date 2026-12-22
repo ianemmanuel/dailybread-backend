@@ -331,3 +331,9 @@ func RunReconcile(ctx context.Context, s *Service, now func() time.Time, every t
 		}
 	}
 }
+
+// InspectionValid reports whether the outlet's latest completed inspection
+// passed or was waived and has not lapsed.
+func (s *Service) InspectionValid(ctx context.Context, outletID string, now time.Time) (bool, error) {
+	return sqlc.New(s.DB).OutletInspectionValid(ctx, sqlc.OutletInspectionValidParams{OutletID: outletID, Now: pgtype.Timestamp{Time: now.UTC(), Valid: true}})
+}

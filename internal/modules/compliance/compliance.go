@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/applications"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/clearance"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/events"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/store"
@@ -32,6 +33,16 @@ const (
 // ClearanceVerdict is an outlet's clearance at an instant: the status and
 // each in-force critical document's standing.
 type ClearanceVerdict = clearance.Verdict
+
+// DB is a caller's transaction: application documents move in the approval's own.
+type DB = applications.DB
+
+// ApplicationRequirement is one document type an application needs and where
+// it stands; ApplicationDocument the document answering it.
+type (
+	ApplicationRequirement = applications.Requirement
+	ApplicationDocument    = applications.Document
+)
 
 // ErrOutletNotFound: no such outlet.
 var ErrOutletNotFound = clearance.ErrOutletNotFound
@@ -86,6 +97,39 @@ func (m *Module) OutletClearance(ctx context.Context, outletID string, now time.
 // RecomputeOutletClearance decides and stores the outlet's clearance.
 func (m *Module) RecomputeOutletClearance(ctx context.Context, outletID string, now time.Time) (ClearanceVerdict, error) {
 	return m.clearance.Recompute(ctx, outletID, now)
+}
+
+// OutletInspectionValid reports whether the outlet holds a passed or waived
+// inspection that has not lapsed.
+func (m *Module) OutletInspectionValid(ctx context.Context, outletID string, now time.Time) (bool, error) {
+	return m.clearance.InspectionValid(ctx, outletID, now)
+}
+
+// MerchantApplicationRequirements is what a merchant application needs.
+func (*Module) MerchantApplicationRequirements(ctx context.Context, db DB, applicationID, countryID, merchantTypeID string, now time.Time) ([]ApplicationRequirement, error) {
+	return applications.ForMerchant(ctx, db, applicationID, countryID, merchantTypeID, now)
+}
+
+// OutletApplicationRequirements is what an outlet application needs in its
+// city; outletID is a reassessment's outlet ("" for a new one).
+func (*Module) OutletApplicationRequirements(ctx context.Context, db DB, applicationID, outletID, countryID, cityID, merchantTypeID string, now time.Time) ([]ApplicationRequirement, error) {
+	return applications.ForOutlet(ctx, db, applicationID, outletID, countryID, cityID, merchantTypeID, now)
+}
+
+// AttachToMerchant gives an approved application's documents to its merchant.
+func (*Module) AttachToMerchant(ctx context.Context, db DB, applicationID, merchantID string, now time.Time) error {
+	return applications.AttachToMerchant(ctx, db, applicationID, merchantID, now)
+}
+
+// AttachToOutlet gives an approved outlet application's documents to its outlet.
+func (*Module) AttachToOutlet(ctx context.Context, db DB, applicationID, outletID string, now time.Time) error {
+	return applications.AttachToOutlet(ctx, db, applicationID, outletID, now)
+}
+
+// DiscardDraftDocuments deletes a never-submitted application's documents and
+// returns their storage keys.
+func (*Module) DiscardDraftDocuments(ctx context.Context, db DB, applicationID string) ([]string, error) {
+	return applications.DiscardDraft(ctx, db, applicationID)
 }
 
 // RunJobs runs the module's scheduled work until ctx ends: the clearance

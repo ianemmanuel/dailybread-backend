@@ -11,6 +11,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countryTakesMerchants = `-- name: CountryTakesMerchants :one
+SELECT EXISTS (SELECT 1 FROM "Country" WHERE "id" = $1 AND "status" = 'ACTIVE' AND "readyForMerchantOnboarding")
+`
+
+// countryOpen(c, true) in internal/policy, for a question with no point.
+func (q *Queries) CountryTakesMerchants(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRow(ctx, countryTakesMerchants, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const evaluationFacts = `-- name: EvaluationFacts :many
 
 WITH pts AS (

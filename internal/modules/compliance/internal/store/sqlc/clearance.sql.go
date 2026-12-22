@@ -143,6 +143,28 @@ func (q *Queries) OutletForClearance(ctx context.Context, outletID string) (Outl
 	return i, err
 }
 
+const outletInspectionValid = `-- name: OutletInspectionValid :one
+SELECT COALESCE((
+  SELECT i."status" IN ('PASSED', 'WAIVED') AND (i."validUntil" IS NULL OR i."validUntil" > $1)
+  FROM "OutletInspection" i
+  WHERE i."outletId" = $2 AND i."status" IN ('PASSED', 'FAILED', 'WAIVED')
+  ORDER BY COALESCE(i."completedAt", i."updatedAt") DESC, i."id" LIMIT 1), false)::bool
+`
+
+type OutletInspectionValidParams struct {
+	Now      pgtype.Timestamp
+	OutletID string
+}
+
+// Whether the outlet's latest completed inspection passed (or was waived) and
+// still holds. Inspections are written by the Express backend until Part 3.
+func (q *Queries) OutletInspectionValid(ctx context.Context, arg OutletInspectionValidParams) (bool, error) {
+	row := q.db.QueryRow(ctx, outletInspectionValid, arg.Now, arg.OutletID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const outletRequirements = `-- name: OutletRequirements :many
 SELECT d."id", d."name", d."isRequired", d."complianceSeverity"::text AS "severity", d."enforcedFrom",
        l."isRequired" AS "linkRequired"

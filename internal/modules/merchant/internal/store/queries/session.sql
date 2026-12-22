@@ -10,11 +10,14 @@ FROM "MerchantAccount"
 WHERE "id" = $1 AND "deletedAt" IS NULL;
 
 -- name: ApplicationForUser :one
--- loadMerchantContext stage 2 (MerchantApplication.userId is unique).
+-- loadMerchantContext stage 2: the login's open application, else its latest
+-- (Part 2: a finished one stays as history beside the next).
 SELECT "id", "status", "countryId", "merchantTypeId", "submittedAt", "reviewedAt",
        "approvedAt", "rejectionReason", "revisionNotes", "reasonCode"
 FROM "MerchantApplication"
-WHERE "userId" = $1;
+WHERE "userId" = $1
+ORDER BY ("status" IN ('DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION')) DESC, "createdAt" DESC, "id"
+LIMIT 1;
 
 -- name: VerifiedPayoutAccountCount :one
 -- getMerchantGoLiveStatus (merchant.profile.service.ts) from here down.
@@ -70,9 +73,12 @@ SELECT EXISTS (
 -- name: OpenApplicationCounts :many
 -- The caseload half of listUnavailableReviewersWithCaseload
 -- (admin.reviewerAvailability.service.ts): open applications per assigned
--- reviewer. A reviewer with none has no row.
-SELECT "assignedReviewerId"::text AS reviewer_id, count(*)::int AS open_count
-FROM "MerchantApplication"
-WHERE "assignedReviewerId" = ANY(@reviewer_ids::text[])
-  AND "status" IN ('SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION')
-GROUP BY "assignedReviewerId";
+-- reviewer, merchant and outlet ones (ReviewCase holds the assignment). A
+-- reviewer with none has no row.
+SELECT k."assignedReviewerId"::text AS reviewer_id, count(*)::int AS open_count
+FROM "ReviewCase" k
+LEFT JOIN "MerchantApplication" a ON a."id" = k."merchantApplicationId"
+LEFT JOIN "OutletApplication" o ON o."id" = k."outletApplicationId"
+WHERE k."assignedReviewerId" = ANY(@reviewer_ids::text[])
+  AND COALESCE(a."status"::text, o."status"::text) IN ('SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION')
+GROUP BY k."assignedReviewerId";

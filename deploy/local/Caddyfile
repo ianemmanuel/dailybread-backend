@@ -140,16 +140,20 @@
 	handle @goMerchantProfile {
 		reverse_proxy {$GO_UPSTREAM}
 	}
-	# Outlet registration, editing and the primary outlet (PLAN 1.8). The reads,
-	# availability, hours and documents under /outlets stay Express's, so these
-	# are matched by method AND path.
-	@goOutletCreate {
-		method POST
-		path_regexp ^/api/merchant/v1/outlets/?$
+	# Applications, their review, appeals and operating formats (merchant PLAN
+	# Part 2): every method and sub-path. An outlet is no longer created by
+	# POST /api/merchant/v1/outlets, but by an approved outlet application.
+	# Document upload (/api/merchant/v1/documents*) and the ERP's document
+	# decisions stay Express's.
+	@goApplications {
+		path_regexp ^/api/(merchant/v1/(application|outlet-applications|operating-formats)|admin/v1/merchants/(applications|outlet-applications|appeals|operating-formats))(/.*)?$
 	}
-	handle @goOutletCreate {
+	handle @goApplications {
 		reverse_proxy {$GO_UPSTREAM}
 	}
+	# Outlet editing and the primary outlet (PLAN 1.8). The reads,
+	# availability, hours and documents under /outlets stay Express's, so these
+	# are matched by method AND path.
 	@goOutletEdit {
 		method PATCH
 		path_regexp ^/api/merchant/v1/outlets/[^/]+/?$

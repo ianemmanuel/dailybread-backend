@@ -178,6 +178,8 @@ func lifecycleState(applicationStatus, accountStatus string, hasAccount bool) st
 		return "NEEDS_REVISION"
 	case "REJECTED":
 		return "REJECTED"
+	case "WITHDRAWN":
+		return "WITHDRAWN"
 	default:
 		return "PENDING_REVIEW"
 	}

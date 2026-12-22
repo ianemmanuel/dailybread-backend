@@ -188,47 +188,60 @@ func (h *Handlers) Reinstate(w http.ResponseWriter, r *http.Request) error {
 		if acc.Status == "BANNED" {
 			return errBanned
 		}
-		open, err := tx.Q.OpenMerchantSuspensions(r.Context(), acc.ID)
-		if err != nil {
-			return err
-		}
-		var lifted []string
-		compliance := false
-		for _, s := range open {
-			if s.Source != "PLATFORM" {
-				compliance = true
-				continue
-			}
-			if _, err := tx.Q.LiftMerchantSuspension(r.Context(), sqlc.LiftMerchantSuspensionParams{
-				ID: s.ID, Now: store.TS(now), AdminID: store.Text(a.id), LiftReason: store.Text(strings.TrimSpace(b.Reason)),
-			}); err != nil {
-				return err
-			}
-			lifted = append(lifted, s.ID)
-		}
-		if len(lifted) == 0 {
-			if compliance {
-				return errComplianceHeld
-			}
-			return errNotSuspended
-		}
-		if _, err := tx.Q.RecomputeMerchantStatus(r.Context(), sqlc.RecomputeMerchantStatusParams{ID: acc.ID, Now: store.TS(now)}); err != nil {
-			return err
-		}
-		if status, err = statusOf(r.Context(), tx, acc.ID); err != nil {
-			return err
-		}
-		if err := tx.Audit(r.Context(), store.Admin(a.id), "merchant_account.reinstated", "MerchantAccount", acc.ID,
-			map[string]any{"before": map[string]any{"status": acc.Status}, "after": map[string]any{"status": status}},
-			map[string]any{"liftedSuspensionIds": lifted, "complianceSuspensionOpen": compliance}, now); err != nil {
-			return err
-		}
-		return h.changed(r.Context(), tx, acc, "reinstated")
+		status, err = LiftPlatform(r.Context(), tx, acc, a.id, strings.TrimSpace(b.Reason), nil, now)
+		return err
 	})
 	if err != nil {
 		return err
 	}
 	return httpx.Success(w, http.StatusOK, "Merchant reinstated", result{true, status})
+}
+
+// LiftPlatform lifts the merchant's open PLATFORM suspension inside the
+// caller's transaction (which holds the account's lock) and answers its new
+// status: still SUSPENDED while Compliance's stands. Reinstatement and an
+// overturned suspension appeal both end here.
+func LiftPlatform(ctx context.Context, tx *store.Tx, acc sqlc.AccountForAdminUpdateRow, adminID, reason string, meta map[string]any, now time.Time) (string, error) {
+	open, err := tx.Q.OpenMerchantSuspensions(ctx, acc.ID)
+	if err != nil {
+		return "", err
+	}
+	var lifted []string
+	compliance := false
+	for _, s := range open {
+		if s.Source != "PLATFORM" {
+			compliance = true
+			continue
+		}
+		if _, err := tx.Q.LiftMerchantSuspension(ctx, sqlc.LiftMerchantSuspensionParams{
+			ID: s.ID, Now: store.TS(now), AdminID: store.Text(adminID), LiftReason: store.Text(reason),
+		}); err != nil {
+			return "", err
+		}
+		lifted = append(lifted, s.ID)
+	}
+	if len(lifted) == 0 {
+		if compliance {
+			return "", errComplianceHeld
+		}
+		return "", errNotSuspended
+	}
+	if _, err := tx.Q.RecomputeMerchantStatus(ctx, sqlc.RecomputeMerchantStatusParams{ID: acc.ID, Now: store.TS(now)}); err != nil {
+		return "", err
+	}
+	status, err := statusOf(ctx, tx, acc.ID)
+	if err != nil {
+		return "", err
+	}
+	m := map[string]any{"liftedSuspensionIds": lifted, "complianceSuspensionOpen": compliance}
+	for k, v := range meta {
+		m[k] = v
+	}
+	if err := tx.Audit(ctx, store.Admin(adminID), "merchant_account.reinstated", "MerchantAccount", acc.ID,
+		map[string]any{"before": map[string]any{"status": acc.Status}, "after": map[string]any{"status": status}}, m, now); err != nil {
+		return "", err
+	}
+	return status, tx.Enqueue(ctx, events.TopicMerchantChanged, acc.ID, events.MerchantChanged{MerchantID: acc.ID, CountryID: acc.CountryId, Action: "reinstated"})
 }
 
 // Ban closes the merchant permanently. Open suspensions are closed as

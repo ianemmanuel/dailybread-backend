@@ -83,7 +83,7 @@ var fixtureTables = map[string]bool{
 	"MarketplaceArea": true, "OperationalZone": true, "GeographicRestriction": true,
 	"AdminUser": true, "AdminUserScope": true, "AdminUserPermission": true,
 	"AdminPermissionSetup": true, "AdminPermission": true,
-	"MerchantUser": true, "MerchantApplication": true, "MerchantAccount": true, "MerchantProfile": true,
+	"MerchantUser": true, "MerchantApplication": true, "MerchantAccount": true, "MerchantMember": true, "MerchantProfile": true,
 	"Outlet": true, "CountryPaymentMethod": true, "MerchantPayoutAccount": true,
 	"MerchantComplianceCase": true, "MerchantAppeal": true, "MenuItem": true,
 	"ConsumerAccount": true, "ConsumerAddress": true, "ConsumerMarket": true,

@@ -55,6 +55,8 @@ SELECT "id", "status", "countryId", "merchantTypeId", "submittedAt", "reviewedAt
        "approvedAt", "rejectionReason", "revisionNotes", "reasonCode"
 FROM "MerchantApplication"
 WHERE "userId" = $1
+ORDER BY ("status" IN ('DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION')) DESC, "createdAt" DESC, "id"
+LIMIT 1
 `
 
 type ApplicationForUserRow struct {
@@ -70,7 +72,8 @@ type ApplicationForUserRow struct {
 	ReasonCode      pgtype.Text
 }
 
-// loadMerchantContext stage 2 (MerchantApplication.userId is unique).
+// loadMerchantContext stage 2: the login's open application, else its latest
+// (Part 2: a finished one stays as history beside the next).
 func (q *Queries) ApplicationForUser(ctx context.Context, userid pgtype.Text) (ApplicationForUserRow, error) {
 	row := q.db.QueryRow(ctx, applicationForUser, userid)
 	var i ApplicationForUserRow
@@ -158,11 +161,13 @@ func (q *Queries) HasOpenComplianceCase(ctx context.Context, countryIds []string
 }
 
 const openApplicationCounts = `-- name: OpenApplicationCounts :many
-SELECT "assignedReviewerId"::text AS reviewer_id, count(*)::int AS open_count
-FROM "MerchantApplication"
-WHERE "assignedReviewerId" = ANY($1::text[])
-  AND "status" IN ('SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION')
-GROUP BY "assignedReviewerId"
+SELECT k."assignedReviewerId"::text AS reviewer_id, count(*)::int AS open_count
+FROM "ReviewCase" k
+LEFT JOIN "MerchantApplication" a ON a."id" = k."merchantApplicationId"
+LEFT JOIN "OutletApplication" o ON o."id" = k."outletApplicationId"
+WHERE k."assignedReviewerId" = ANY($1::text[])
+  AND COALESCE(a."status"::text, o."status"::text) IN ('SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION')
+GROUP BY k."assignedReviewerId"
 `
 
 type OpenApplicationCountsRow struct {
@@ -172,7 +177,8 @@ type OpenApplicationCountsRow struct {
 
 // The caseload half of listUnavailableReviewersWithCaseload
 // (admin.reviewerAvailability.service.ts): open applications per assigned
-// reviewer. A reviewer with none has no row.
+// reviewer, merchant and outlet ones (ReviewCase holds the assignment). A
+// reviewer with none has no row.
 func (q *Queries) OpenApplicationCounts(ctx context.Context, reviewerIds []string) ([]OpenApplicationCountsRow, error) {
 	rows, err := q.db.Query(ctx, openApplicationCounts, reviewerIds)
 	if err != nil {

@@ -17,6 +17,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/config"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/mail"
 )
 
@@ -95,6 +96,11 @@ func newModules(d Deps) modules {
 	m.merchant.UseRegistrationGeography(outletGeography{m.geography})
 	// Compliance owns outlet clearance; Merchant reads it live and asks for it to be decided.
 	m.merchant.UseClearance(outletClearance{m.compliance})
+	// Applications: IAM answers who may review, Geography which countries take
+	// merchants, Compliance which documents an application needs.
+	m.merchant.UseReviewAdmins(m.iam)
+	m.merchant.UseOnboarding(m.geography)
+	m.merchant.UseApplicationDocuments(applicationDocuments{m.compliance})
 	// The platform's private bucket serves the profile's images; disabled
 	// (R2_* unset) it answers 503 STORAGE_NOT_CONFIGURED on upload only.
 	if o := d.Config.ObjectStore; o.Enabled {
@@ -150,6 +156,66 @@ func (o outletClearance) Status(ctx context.Context, outletID string, at time.Ti
 func (o outletClearance) Recompute(ctx context.Context, outletID string, at time.Time) (string, error) {
 	v, err := o.c.RecomputeOutletClearance(ctx, outletID, at)
 	return v.Status, err
+}
+
+// InspectionValid answers merchant.OutletInspections from Compliance.
+func (o outletClearance) InspectionValid(ctx context.Context, outletID string, at time.Time) (bool, error) {
+	return o.c.OutletInspectionValid(ctx, outletID, at)
+}
+
+// applicationDocuments answers merchant.ApplicationDocuments from Compliance.
+type applicationDocuments struct{ c *compliance.Module }
+
+func toRequirements(rs []compliance.ApplicationRequirement, err error) ([]merchant.ApplicationRequirement, error) {
+	if err != nil {
+		return nil, err
+	}
+	text := func(s string) *string {
+		if s == "" {
+			return nil
+		}
+		return &s
+	}
+	at := func(t *time.Time) *httpx.Time {
+		if t == nil {
+			return nil
+		}
+		v := httpx.Time(*t)
+		return &v
+	}
+	out := make([]merchant.ApplicationRequirement, len(rs))
+	for i, r := range rs {
+		out[i] = merchant.ApplicationRequirement{DocumentTypeID: r.DocumentTypeID, Name: r.Name, Description: text(r.Description),
+			Instructions: text(r.Instructions), RequiresExpiry: r.RequiresExpiry, Required: r.Required, Overridable: r.Overridable, Standing: r.Standing}
+		if d := r.Document; d != nil {
+			out[i].Uploaded = true
+			out[i].Document = &merchant.ApplicationDocument{ID: d.ID, DocumentTypeID: d.DocumentTypeID, DocumentNumber: text(d.DocumentNumber),
+				StorageKey: d.StorageKey, DocumentName: text(d.DocumentName), FileSize: d.FileSize, MimeType: text(d.MimeType), Status: d.Status,
+				IssueDate: at(d.IssueDate), ExpiryDate: at(d.ExpiryDate), CreatedAt: httpx.Time(d.UploadedAt), ReviewedAt: at(d.ReviewedAt),
+				RejectionReason: text(d.RejectionReason), RevisionNotes: text(d.RevisionNotes), Version: d.Version}
+		}
+	}
+	return out, nil
+}
+
+func (a applicationDocuments) ForMerchant(ctx context.Context, db merchant.DB, applicationID, countryID, merchantTypeID string, now time.Time) ([]merchant.ApplicationRequirement, error) {
+	return toRequirements(a.c.MerchantApplicationRequirements(ctx, db, applicationID, countryID, merchantTypeID, now))
+}
+
+func (a applicationDocuments) ForOutlet(ctx context.Context, db merchant.DB, applicationID, outletID, countryID, cityID, merchantTypeID string, now time.Time) ([]merchant.ApplicationRequirement, error) {
+	return toRequirements(a.c.OutletApplicationRequirements(ctx, db, applicationID, outletID, countryID, cityID, merchantTypeID, now))
+}
+
+func (a applicationDocuments) AttachToMerchant(ctx context.Context, db merchant.DB, applicationID, merchantID string, now time.Time) error {
+	return a.c.AttachToMerchant(ctx, db, applicationID, merchantID, now)
+}
+
+func (a applicationDocuments) AttachToOutlet(ctx context.Context, db merchant.DB, applicationID, outletID string, now time.Time) error {
+	return a.c.AttachToOutlet(ctx, db, applicationID, outletID, now)
+}
+
+func (a applicationDocuments) DiscardDraft(ctx context.Context, db merchant.DB, applicationID string) ([]string, error) {
+	return a.c.DiscardDraftDocuments(ctx, db, applicationID)
 }
 
 // enabled is THE list of modules the process runs, in mount order.

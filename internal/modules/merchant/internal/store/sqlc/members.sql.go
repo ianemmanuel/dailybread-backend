@@ -264,27 +264,6 @@ func (q *Queries) InsertInvitedMember(ctx context.Context, arg InsertInvitedMemb
 	return id, err
 }
 
-const insertReconciledAdmin = `-- name: InsertReconciledAdmin :one
-INSERT INTO "MerchantMember" ("merchantId", "merchantUserId", "role", "status", "outletScope", "joinedAt", "createdAt", "updatedAt")
-SELECT $1, $2, 'MERCHANT_ADMIN', 'ACTIVE', 'ALL', $3, $3, $3
-WHERE NOT EXISTS (SELECT 1 FROM "MerchantMember" WHERE "merchantId" = $1)
-  AND NOT EXISTS (SELECT 1 FROM "MerchantMember" WHERE "merchantUserId" = $2 AND "status" = 'ACTIVE')
-RETURNING "id"
-`
-
-type InsertReconciledAdminParams struct {
-	MerchantID     string
-	MerchantUserID pgtype.Text
-	Now            pgtype.Timestamp
-}
-
-func (q *Queries) InsertReconciledAdmin(ctx context.Context, arg InsertReconciledAdminParams) (string, error) {
-	row := q.db.QueryRow(ctx, insertReconciledAdmin, arg.MerchantID, arg.MerchantUserID, arg.Now)
-	var id string
-	err := row.Scan(&id)
-	return id, err
-}
-
 const invitationByTokenHash = `-- name: InvitationByTokenHash :one
 SELECT i."id", i."merchantId", i."memberId", i."email", i."role", i."outletScope", i."expiresAt", i."status",
        a."legalBusinessName", COALESCE(p."displayName", a."legalBusinessName")::text AS "merchantName", a."status"::text AS "merchantStatus"
@@ -702,34 +681,4 @@ func (q *Queries) SetMemberRoleScope(ctx context.Context, arg SetMemberRoleScope
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const unreconciledAccountOf = `-- name: UnreconciledAccountOf :many
-SELECT a."id" FROM "MerchantAccount" a
-WHERE a."userId" = $1 AND a."deletedAt" IS NULL
-  AND NOT EXISTS (SELECT 1 FROM "MerchantMember" m WHERE m."merchantId" = a."id")
-ORDER BY a."createdAt", a."id"
-`
-
-// An account Express approved for this user (MerchantAccount.userId) that has
-// no member at all yet: the applicant becomes its MERCHANT_ADMIN (PLAN G-1(a)).
-// A merchant with any member, removed ones included, is never reconciled again.
-func (q *Queries) UnreconciledAccountOf(ctx context.Context, merchantUserID pgtype.Text) ([]string, error) {
-	rows, err := q.db.Query(ctx, unreconciledAccountOf, merchantUserID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }

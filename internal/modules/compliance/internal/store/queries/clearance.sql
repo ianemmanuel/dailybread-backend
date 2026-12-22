@@ -63,3 +63,12 @@ SELECT pg_try_advisory_xact_lock(hashtext(@name::text));
 -- name: InsertAudit :exec
 INSERT INTO "AuditLog" ("action", "entityType", "entityId", "changes", "metadata", "createdAt")
 VALUES (@action, @entity_type, @entity_id, sqlc.narg(changes), sqlc.narg(metadata), @created_at);
+
+-- name: OutletInspectionValid :one
+-- Whether the outlet's latest completed inspection passed (or was waived) and
+-- still holds. Inspections are written by the Express backend until Part 3.
+SELECT COALESCE((
+  SELECT i."status" IN ('PASSED', 'WAIVED') AND (i."validUntil" IS NULL OR i."validUntil" > @now)
+  FROM "OutletInspection" i
+  WHERE i."outletId" = @outlet_id AND i."status" IN ('PASSED', 'FAILED', 'WAIVED')
+  ORDER BY COALESCE(i."completedAt", i."updatedAt") DESC, i."id" LIMIT 1), false)::bool;
