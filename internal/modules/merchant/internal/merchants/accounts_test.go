@@ -124,7 +124,9 @@ func TestAccountDirectoryScopeAndFilters(t *testing.T) {
 func TestAccountExport(t *testing.T) {
 	f := newFixture(t)
 	f.one(`UPDATE "MerchantAccount" SET "commissionRateBps" = 1250, "legalBusinessName" = 'ZZ "quoted", one' WHERE "id" = $1 RETURNING "id"`, f.merchant)
-	f.one(`INSERT INTO "Outlet" ("merchantId","name","cityId","addressLine1","latitude","longitude") SELECT $1,'o1',(SELECT "id" FROM "City" LIMIT 1),'a',0,0 WHERE EXISTS (SELECT 1 FROM "City") RETURNING "id"`, f.merchant)
+	// Its own City: CI's database has none.
+	city := f.one(`INSERT INTO "City" ("name","countryId","status") VALUES ('ZZ Export City',$1,'ACTIVE') RETURNING "id"`, f.country)
+	f.one(`INSERT INTO "Outlet" ("merchantId","name","cityId","addressLine1","latitude","longitude") VALUES ($1,'o1',$2,'a',0,0) RETURNING "id"`, f.merchant, city)
 
 	r, body := f.get(iam.GlobalScope, f.h.Export, "", "search=quoted")
 	want(t, r, 200, "")
@@ -132,7 +134,7 @@ func TestAccountExport(t *testing.T) {
 	if lines[0] != "Business Name,Business Email,Country,Category,Status,Outlets,Commission Rate,Joined" {
 		t.Fatalf("header: %q", lines[0])
 	}
-	if len(lines) != 2 || !strings.HasPrefix(lines[1], `"ZZ ""quoted"", one",zz-life-biz-one@example.test,ZZ Life A,ZZ Life Type,ACTIVE,`) || !strings.Contains(lines[1], ",12.5%,") {
+	if len(lines) != 2 || !strings.HasPrefix(lines[1], `"ZZ ""quoted"", one",zz-life-biz-one@example.test,ZZ Life A,ZZ Life Type,ACTIVE,`) || !strings.Contains(lines[1], ",ACTIVE,1,12.5%,") {
 		t.Fatalf("row: %q", lines)
 	}
 
