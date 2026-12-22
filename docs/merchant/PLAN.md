@@ -1,6 +1,6 @@
 # Merchant & Outlet Management — plan and progress record
 
-Status: **draft rev 2, awaiting Emmanuel's approval** (2026-12-20). Nothing below is built.
+Status: **rev 2, approved. Part 1 closed 2026-12-22** (see *Part 1 closure*); Parts 2–4 are not started.
 - After approval, Part 1 is implemented in one autonomous run.
 - Parts 2–4 each start from their own go-ahead.
 
@@ -581,7 +581,7 @@ Every item is **pending**. Each lists the packages it touches (**Packages**), wh
 
 ### Part 1 — Foundation
 
-**Status (2026-12-20, branches `merchant-part-1` in both repositories, not pushed).** `[x]` done, `[~]` partly done (the gap is named in *Part 1 record* below), `[ ]` not started.
+**Status (closed 2026-12-22; developed on the `merchant-part-1` branches).** `[x]` done, `[~]` partly done (the gap is named in *Part 1 record* below), `[ ]` not started.
 
 #### Part 1 record
 
@@ -684,6 +684,27 @@ Every item is **pending**. Each lists the packages it touches (**Packages**), wh
 - Deferred, not blocking: 1.9 screens, taxonomy CRUD and enablement, profile category selector, country matrix retirement.
 
 **With the two unchecked boxes done, Part 1 is complete.** Nothing else blocks Part 2.
+
+#### Part 1 closure (2026-12-22)
+
+Emmanuel decided to merge Part 1 after green CI, Go first. Where this section and the record above disagree about what is outstanding, this section wins.
+
+**Signed-in gateway check.** With a development super admin, the ERP's account list and CSV export answered through the gateway from Go (200; Express no longer has those routes). No business data was created. The merchant-realm half (a signed-in login with no membership is refused) was not run: the merchant app was signed out.
+
+**Deferred until before the first country launch.** Every country in the dev database was INACTIVE, with 0 merchants, applications and outlets, so none of these could run. Required before launch:
+- invite, accept and restricted OUTLET_MANAGER, including a real invitation link;
+- suspend and reinstate a merchant; decommission an outlet;
+- profile save, flag, approve and reject; logo upload and replacement in R2; publish;
+- outlet create, edit, pin move and set-primary; ERP approve and reject;
+- outlet document replacement closing and reopening the outlet; activation refused, then allowed.
+
+**Deployment (nothing has been deployed; there is no deploy workflow).**
+1. Release Go, Express, the apps and the gateway routes together: each depends on the others' new shapes.
+2. `atlas migrate apply`, which runs in order `20261220182650_merchant_foundation` (hand-written backfill; drops the per-country registration and tax number uniques; adds an enum value), `20261220230401_outlet_clearance_fails_closed`, `20261220234206_profile_flag_delivery_bridge`. There is no down migration: fix forward.
+3. `task admincatalog -- sync -apply` (dry run first).
+4. `pnpm db:seed:merchant` (business categories and operating formats).
+5. Set `MERCHANT_APP_URL` (the default is for development only), `SMTP_*` and `R2_*` on Go.
+6. Verify: `atlas migrate status` has 0 pending, `pnpm db:check` is clean, `/ready` answers on Go, Express is healthy, and the gateway reaches both.
 
 **Membership key (verified against G-2).** The architecture PDF does not name `clerk_user_id`. `MerchantMember.merchantUserId` references `MerchantUser.id` (G-2 option (a), adopted by G.0); the Clerk id stays IAM's `MerchantUser.externalAuthId`. Consequence: one indirection member → MerchantUser → Clerk id, IAM unchanged, FK RESTRICT. Status INVITED / ACTIVE / REMOVED with CHECKs and one ACTIVE membership per login. Not changed.
 
