@@ -231,10 +231,10 @@ SELECT c."id", 1, a."submittedAt", a."userId",
          'businessEmail', a."businessEmail", 'businessPhone', a."businessPhone", 'ownerFirstName', a."ownerFirstName",
          'ownerLastName', a."ownerLastName", 'ownerPhone', a."ownerPhone", 'ownerEmail', a."ownerEmail",
          'businessAddress', a."businessAddress", 'addressLine2', a."addressLine2", 'postalCode', a."postalCode"),
-       COALESCE((SELECT jsonb_agg(jsonb_build_object('id', d."id", 'documentTypeId', d."documentTypeId", 'storageKey', d."storageKey",
-                   'documentName', d."documentName", 'documentNumber', d."documentNumber", 'version', d."version", 'status', d."status"::text)
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('documentId', d."id", 'documentTypeId', d."documentTypeId", 'name', y."name", 'storageKey', d."storageKey",
+                   'documentName', d."documentName", 'mimeType', d."mimeType", 'documentNumber', d."documentNumber", 'version', d."version", 'status', d."status"::text)
                    ORDER BY d."uploadedAt", d."id")
-                 FROM "MerchantDocument" d
+                 FROM "MerchantDocument" d JOIN "DocumentTypeConfig" y ON y."id" = d."documentTypeId"
                  WHERE d."applicationId" = a."id" AND d."supersededAt" IS NULL AND d."status"::text NOT IN ('WITHDRAWN', 'SUPERSEDED')), '[]'::jsonb),
        a."termsVersion", true
 FROM "MerchantApplication" a JOIN "ReviewCase" c ON c."merchantApplicationId" = a."id"
