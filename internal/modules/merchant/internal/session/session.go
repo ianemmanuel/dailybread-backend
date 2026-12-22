@@ -141,6 +141,10 @@ func (c *Contributor) MerchantLifecycle(ctx context.Context, merchantUserID stri
 	case err != nil:
 		return out, err
 	}
+	if app.IdentityReleased { // an overturned ban: nothing is in progress, and they may apply again
+		out.State = lifecycleState("", "", false)
+		return out, nil
+	}
 	out.Application = sessionApplication{
 		ID: app.ID, Status: string(app.Status), CountryID: app.CountryId, MerchantTypeID: app.MerchantTypeId,
 		SubmittedAt: ts(app.SubmittedAt), ReviewedAt: ts(app.ReviewedAt), ApprovedAt: ts(app.ApprovedAt),

@@ -231,6 +231,11 @@ func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 	}
 	out["canWithdraw"] = withdrawable(string(a.Status))
 	out["canStartNew"] = a.Status == review.Rejected || a.Status == review.Withdrawn
+	if a.Status == review.Approved { // only after an appeal overturned its merchant's ban
+		if out["canStartNew"], err = h.Store.Q.MayReapplyAfterBan(ctx, sqlc.MayReapplyAfterBanParams{ApplicationID: a.ID, MerchantUserID: applicant(r)}); err != nil {
+			return err
+		}
+	}
 	return httpx.Success(w, 200, "Application fetched successfully", out)
 }
 
@@ -336,7 +341,7 @@ func (h *Handlers) Create(w http.ResponseWriter, r *http.Request) error {
 			p.PreviousID = store.Text(prev.ID)
 			appeal, err := q.OverturnedAppealOf(ctx, prev.ID)
 			switch {
-			case err == nil: // the rejection was wrong: start from what was sent
+			case err == nil: // the rejection, or the ban since, was wrong: start from what was sent
 				p.AppealID = store.Text(appeal)
 				p.LegalBusinessName, p.RegistrationNumber, p.TaxID = prev.LegalBusinessName, prev.RegistrationNumber, prev.TaxId
 				p.BusinessEmail, p.BusinessPhone, p.BusinessAddress = prev.BusinessEmail, prev.BusinessPhone, prev.BusinessAddress

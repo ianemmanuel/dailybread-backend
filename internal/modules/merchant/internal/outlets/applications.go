@@ -44,6 +44,40 @@ var _ review.Kind = (*Kind)(nil)
 // riskReassessment: bringing a decommissioned outlet back takes two people.
 const riskReassessment = "OUTLET_REASSESSMENT"
 
+// The kinds of match (and risk codes): what the merchant closed, or was refused.
+const (
+	matchDecommissioned = "DECOMMISSIONED_OUTLET"
+	matchRejected       = "REJECTED_OUTLET_APPLICATION"
+
+	// samePlaceDegrees is how far (about 150 m) the pin may sit from a closed
+	// outlet's or a refused application's and still be the same place. Wider
+	// than DUPLICATE_COORDINATES: a nudged pin must not avoid senior review.
+	samePlaceDegrees = 0.00135
+)
+
+// riskMatches are the merchant's own decommissioned outlets and rejected
+// outlet applications that a resembles (PLAN G-8). They send it to senior
+// review, whichever kind it is; none rejects it.
+func riskMatches(ctx context.Context, q *sqlc.Queries, a sqlc.OutletApplication) ([]review.Match, error) {
+	rows, err := q.OutletRiskMatches(ctx, sqlc.OutletRiskMatchesParams{ApplicationID: a.ID, Degrees: samePlaceDegrees})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]review.Match, len(rows))
+	for i, m := range rows {
+		out[i] = review.Match{Kind: m.Kind, ID: m.ID, Name: m.Name, CountryID: m.CountryId, Strong: m.OnLocation}
+		for _, x := range []struct {
+			hit  bool
+			code string
+		}{{m.OnLocation, "LOCATION"}, {m.OnAddress, "ADDRESS"}, {m.OnName, "NAME"}} {
+			if x.hit {
+				out[i].On = append(out[i].On, x.code)
+			}
+		}
+	}
+	return out, nil
+}
+
 // maxOpen bounds a merchant's unfinished applications.
 const maxOpen = 50
 
@@ -514,7 +548,11 @@ func (h *Applications) Submit(w http.ResponseWriter, r *http.Request) error {
 		if a.Kind == sqlc.OutletApplicationKindREASSESSMENT {
 			risk = []string{riskReassessment}
 		}
-		round, err := review.Record(ctx, tx, rc, review.Submission{MerchantUserID: c.MerchantUserID, Snapshot: appFields(a), Documents: rs, Risk: risk}, now)
+		ms, err := riskMatches(ctx, q, a)
+		if err != nil {
+			return err
+		}
+		round, err := review.Record(ctx, tx, rc, review.Submission{MerchantUserID: c.MerchantUserID, Snapshot: appFields(a), Documents: rs, Matches: ms, Risk: risk}, now)
 		if err != nil {
 			return err
 		}
@@ -627,7 +665,7 @@ func asFinding(err error) (*review.Finding, error) {
 	return nil, err
 }
 
-func (k *Kind) assess(ctx context.Context, q *sqlc.Queries, db store.DB, a sqlc.OutletApplication, now time.Time) (review.Assessment, []review.Requirement, error) {
+func (k *Kind) assess(ctx context.Context, q *sqlc.Queries, db store.DB, a sqlc.OutletApplication, now time.Time) (review.Assessment, []review.Match, error) {
 	var out review.Assessment
 	if a.Kind == sqlc.OutletApplicationKindREASSESSMENT {
 		out.RiskReasons = []string{riskReassessment}
@@ -669,11 +707,17 @@ func (k *Kind) assess(ctx context.Context, q *sqlc.Queries, db store.DB, a sqlc.
 		return out, nil, err
 	}
 	out.Findings = append(out.Findings, review.DocumentFindings(rs)...)
-	return out, rs, nil
+	ms, err := riskMatches(ctx, q, a)
+	if err != nil {
+		return out, nil, err
+	}
+	out.RiskReasons = append(out.RiskReasons, review.RiskCodes(ms)...)
+	return out, ms, nil
 }
 
 // Assess implements review.Kind. It holds the merchant's row, so the merchant
-// cannot be suspended or banned between the check and the approval.
+// cannot be suspended or banned between the check and the approval. A match
+// that appeared since the submission raises the case to HIGH here.
 func (k *Kind) Assess(ctx context.Context, tx *store.Tx, id string, now time.Time) (review.Assessment, error) {
 	a, err := tx.Q.OutletApplicationByID(ctx, id)
 	if err != nil {
@@ -764,7 +808,7 @@ func (k *Kind) Approve(ctx context.Context, tx *store.Tx, id, adminID string, no
 }
 
 // Present implements review.Kind: the ERP's application detail.
-func (k *Kind) Present(ctx context.Context, id string, _ iam.Scope) (map[string]any, error) {
+func (k *Kind) Present(ctx context.Context, id string, scope iam.Scope) (map[string]any, error) {
 	st, now := k.Reg.Store, k.Reg.now()
 	a, err := st.Q.OutletApplicationByID(ctx, id)
 	if err != nil {
@@ -792,14 +836,15 @@ func (k *Kind) Present(ctx context.Context, id string, _ iam.Scope) (map[string]
 	if review.Terminal(string(a.Status)) {
 		return out, nil
 	}
-	as, _, err := k.assess(ctx, st.Q, st.DB(), a, now)
+	as, ms, err := k.assess(ctx, st.Q, st.DB(), a, now)
 	if errors.Is(err, errGeoDown) { // shown, not guessed: the approval itself answers 503
-		as.Findings, err = append(as.Findings, review.Finding{Code: "GEOGRAPHY_UNAVAILABLE", Message: "The location can't be checked right now"}), nil
+		as.Findings = append(as.Findings, review.Finding{Code: "GEOGRAPHY_UNAVAILABLE", Message: "The location can't be checked right now"})
+		ms, err = riskMatches(ctx, st.Q, a)
 	}
 	if err != nil {
 		return nil, err
 	}
-	out["findings"] = append([]review.Finding{}, as.Findings...)
+	out["findings"], out["matches"] = append([]review.Finding{}, as.Findings...), review.Mask(ms, scope)
 	return out, nil
 }
 

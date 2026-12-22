@@ -18,7 +18,7 @@ SELECT * FROM "MerchantApplication" WHERE "id" = @id FOR UPDATE;
 
 -- name: InsertApplication :one
 -- previous and appeal are set when this follows a finished application; the
--- business details are copied only from one whose rejection was overturned.
+-- business details are copied only when an appeal overturned what ended it.
 INSERT INTO "MerchantApplication" ("userId", "countryId", "merchantTypeId", "otherMerchantType", "status", "previousApplicationId", "appealId",
     "legalBusinessName", "registrationNumber", "taxId", "businessEmail", "businessPhone", "ownerFirstName", "ownerLastName",
     "ownerPhone", "ownerEmail", "businessAddress", "addressLine2", "postalCode", "createdAt", "updatedAt")
@@ -83,9 +83,13 @@ SELECT "id", "name", "code", "slug", "currency", "currencySymbol", "phoneCode" F
 SELECT "id", "name", "slug", "description" FROM "MerchantType" WHERE "id" = @id;
 
 -- name: OverturnedAppealOf :one
--- An application's overturned rejection appeal nobody has used yet.
+-- The overturned appeal, not yet used, of an application's rejection or of the
+-- ban of the merchant it created.
 SELECT p."id" FROM "MerchantAppeal" p
-WHERE p."applicationId" = @application_id::text AND p."subjectType" = 'APPLICATION_REJECTION' AND p."status" = 'OVERTURNED'
+LEFT JOIN "MerchantAccount" m ON m."id" = p."merchantId" AND m."identityReleasedAt" IS NOT NULL
+WHERE ((p."subjectType" = 'APPLICATION_REJECTION' AND p."applicationId" = @application_id::text)
+    OR (p."subjectType" = 'ACCOUNT_BAN' AND m."applicationId" = @application_id::text))
+  AND p."status" = 'OVERTURNED'
   AND NOT EXISTS (SELECT 1 FROM "MerchantApplication" x WHERE x."appealId" = p."id")
 ORDER BY p."resolvedAt" DESC, p."id"
 LIMIT 1;
@@ -96,17 +100,19 @@ SELECT "id", "email", "isActive", "isDeleted", "isBanned" FROM "MerchantUser" WH
 
 -- name: ContactHolders :many
 -- Accounts already using the email (anywhere) or phone (in the country):
--- both are unique, whatever the account's status.
+-- both are unique, whatever the account's status, except one whose ban was
+-- overturned.
 SELECT "id", "status"::text AS "status", (lower("businessEmail") = lower(@email::text))::bool AS "onEmail"
 FROM "MerchantAccount"
-WHERE lower("businessEmail") = lower(@email::text) OR ("businessPhone" = @phone::text AND "countryId" = @country_id);
+WHERE "identityReleasedAt" IS NULL
+  AND (lower("businessEmail") = lower(@email::text) OR ("businessPhone" = @phone::text AND "countryId" = @country_id));
 
 -- name: RiskMerchants :many
 -- Banned or suspended merchants the applicant has something in common with
 -- (PLAN G-8). A number is compared without punctuation or case, inside the
 -- country it was issued in; a phone by its last nine digits, in the country;
--- an email or login anywhere. A ban whose latest appeal was overturned is
--- still listed, and says so.
+-- an email or login anywhere. A ban overturned on appeal is still listed, and
+-- says so.
 WITH app AS (
   SELECT a."id", a."userId", a."countryId",
          NULLIF(upper(regexp_replace(COALESCE(a."registrationNumber", ''), '[^A-Za-z0-9]', '', 'g')), '') AS reg,
@@ -116,7 +122,7 @@ WITH app AS (
   FROM "MerchantApplication" a LEFT JOIN "MerchantUser" u ON u."id" = a."userId"
   WHERE a."id" = @application_id
 ), hits AS (
-  SELECT m."id", m."status"::text AS "status", m."legalBusinessName", m."countryId",
+  SELECT m."id", m."status"::text AS "status", m."legalBusinessName", m."countryId", m."identityReleasedAt" IS NOT NULL AS released,
          COALESCE(m."countryId" = app."countryId" AND app.reg IN (upper(regexp_replace(COALESCE(m."companyRegNumber", ''), '[^A-Za-z0-9]', '', 'g')),
                                                         upper(regexp_replace(COALESCE(l."registrationNumber", ''), '[^A-Za-z0-9]', '', 'g'))), false) AS on_reg,
          COALESCE(m."countryId" = app."countryId" AND app.tax IN (upper(regexp_replace(COALESCE(m."taxRegistrationNumber", ''), '[^A-Za-z0-9]', '', 'g')),
@@ -131,9 +137,7 @@ WITH app AS (
   LEFT JOIN "MerchantUser" mu ON mu."id" = m."userId"
 )
 SELECT h."id", h."status", h."legalBusinessName", h."countryId", h.on_reg::bool AS "onReg", h.on_tax::bool AS "onTax", h.on_email::bool AS "onEmail",
-       h.on_phone::bool AS "onPhone", h.on_login::bool AS "onLogin",
-       COALESCE((SELECT p."status" = 'OVERTURNED' FROM "MerchantAppeal" p
-                 WHERE p."merchantId" = h."id" AND p."subjectType" = 'ACCOUNT_BAN' ORDER BY p."createdAt" DESC, p."id" LIMIT 1), false)::bool AS "banOverturned"
+       h.on_phone::bool AS "onPhone", h.on_login::bool AS "onLogin", h.released::bool AS "banOverturned"
 FROM hits h
 WHERE h.on_reg OR h.on_tax OR h.on_email OR h.on_phone OR h.on_login
 ORDER BY (h."status" = 'BANNED') DESC, h."id";
@@ -242,6 +246,12 @@ SELECT pg_advisory_xact_lock(hashtext('merchant-application:' || @merchant_user_
 
 -- name: ActiveMembershipExists :one
 SELECT EXISTS (SELECT 1 FROM "MerchantMember" WHERE "merchantUserId" = @merchant_user_id::text AND "status" = 'ACTIVE');
+
+-- name: MayReapplyAfterBan :one
+-- The merchant this application created gave its identity back (its ban was
+-- overturned), and the login has joined no other since.
+SELECT (EXISTS (SELECT 1 FROM "MerchantAccount" m WHERE m."applicationId" = @application_id AND m."identityReleasedAt" IS NOT NULL)
+   AND NOT EXISTS (SELECT 1 FROM "MerchantMember" x WHERE x."merchantUserId" = @merchant_user_id::text AND x."status" = 'ACTIVE'))::bool AS "may";
 
 -- name: ApplicationNotice :one
 -- What an applicant's email needs, read when it is sent.

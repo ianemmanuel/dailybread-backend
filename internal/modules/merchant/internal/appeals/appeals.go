@@ -7,8 +7,9 @@
 //
 // UPHELD: the decision stands. OVERTURNED has an effect, never a rewrite of
 // history: a rejection stays rejected and allows one new, linked application;
-// a suspension is lifted in the same transaction; a ban stays terminal and
-// stops blocking a new application by the same business.
+// a suspension is lifted in the same transaction; a ban stays terminal, and the
+// business may apply again with its own login, email and phone
+// (merchants.ReleaseIdentity).
 package appeals
 
 import (
@@ -58,8 +59,8 @@ const (
 	ban        = "ACCOUNT_BAN"
 
 	maxText = 2000
-	// minJustification is what the original decider must write to resolve the
-	// appeal of their own decision.
+	// minJustification is what must be written to resolve the appeal of one's
+	// own decision, or of a decision nobody is recorded as having taken.
 	minJustification = 20
 )
 
@@ -83,6 +84,7 @@ var (
 	errAlreadyWon   = refuse(409, "ALREADY_OVERTURNED", "This decision was already overturned on appeal")
 	errReinstate    = refuse(403, "REINSTATE_NOT_ALLOWED", "Overturning a suspension reinstates the merchant, which you do not have permission to do. Reassign the appeal to an admin who can.")
 	errOwnDecision  = refuse(400, "SAME_REVIEWER_JUSTIFICATION_REQUIRED", "You took the decision under appeal. Reassign the appeal, or explain in at least 20 characters why you are the one resolving it.")
+	errNoDecider    = refuse(400, "ORIGINAL_DECIDER_UNKNOWN", "Nobody is recorded as having taken the decision under appeal, so it may have been you. Explain in at least 20 characters why you are the one resolving it.")
 )
 
 func str(t pgtype.Text) *string {
@@ -117,7 +119,8 @@ type capabilities struct {
 	CanEscalate bool `json:"canEscalate"`
 	CanReassign bool `json:"canReassign"`
 	CanResolve  bool `json:"canResolve"`
-	// NeedsJustification: the caller took the appealed decision.
+	// NeedsJustification: the caller took the appealed decision, or nobody
+	// knows who did (originalDecisionByAdminId is null).
 	NeedsJustification bool `json:"needsJustification"`
 	// CanOverturn is false when overturning would need a permission the caller lacks.
 	CanOverturn bool `json:"canOverturn"`
@@ -131,8 +134,21 @@ func can(a review.Actor, p sqlc.MerchantAppeal) capabilities {
 	return capabilities{CanClaim: a.Perms.Has(iam.PermMerchantsAppealsClaim) && claimable(a, p) == nil,
 		CanEscalate: a.Perms.Has(iam.PermMerchantsAppealsEscalate) && escalatable(a, p) == nil,
 		CanReassign: a.Perms.Has(iam.PermMerchantsAppealsReassign), CanResolve: held && a.Perms.Has(iam.PermMerchantsAppealsManage),
-		NeedsJustification: p.OriginalDecisionByAdminId.Valid && p.OriginalDecisionByAdminId.String == a.ID,
+		NeedsJustification: justify(a, p) != nil,
 		CanOverturn:        p.SubjectType != suspension || a.Perms.Has(iam.PermMerchantsAccountsReinstate)}
+}
+
+// justify is why a may not resolve p without a justification: the decision
+// under appeal is their own, or its author was never recorded, so nothing
+// shows that it is not (PLAN I-9).
+func justify(a review.Actor, p sqlc.MerchantAppeal) error {
+	switch {
+	case !p.OriginalDecisionByAdminId.Valid:
+		return errNoDecider
+	case p.OriginalDecisionByAdminId.String == a.ID:
+		return errOwnDecision
+	}
+	return nil
 }
 
 type names func(pgtype.Text) *string
@@ -296,7 +312,7 @@ func subject(ctx context.Context, tx *store.Tx, a review.Actor, b logBody) (by p
 		if m.Status != "BANNED" {
 			return by, refuse(400, "INVALID_STATUS", "This merchant is not banned — nothing to appeal")
 		}
-		by, err = tx.Q.BannedBy(ctx, store.Text(m.ID))
+		by, err = tx.Q.BannedBy(ctx, m.ID)
 		return by, none(err)
 	}
 	by, err = tx.Q.SuspendedBy(ctx, m.ID)
@@ -661,9 +677,9 @@ func (h *Handlers) Resolve(w http.ResponseWriter, r *http.Request) error {
 			return errResolveHeld
 		}
 		why := ""
-		if p.OriginalDecisionByAdminId.Valid && p.OriginalDecisionByAdminId.String == a.ID {
+		if need := justify(a, p); need != nil {
 			if why = b.SameReviewerJustification; len([]rune(why)) < minJustification {
-				return errOwnDecision
+				return need
 			}
 		}
 		effect := map[string]any{}
@@ -677,6 +693,17 @@ func (h *Handlers) Resolve(w http.ResponseWriter, r *http.Request) error {
 			}
 			effect["merchantStatus"] = status
 		}
+		if b.Outcome == overturn && p.SubjectType == ban {
+			acc, err := tx.Q.AccountForAdminUpdate(ctx, p.MerchantId.String)
+			if err != nil {
+				return err
+			}
+			ended, released, err := merchants.ReleaseIdentity(ctx, tx, acc, a.ID, id, now)
+			if err != nil {
+				return err
+			}
+			effect["identityReleased"], effect["membershipsEnded"] = released, ended
+		}
 		n, err := tx.Q.ResolveAppeal(ctx, sqlc.ResolveAppealParams{ID: id, Outcome: sqlc.AppealStatus(b.Outcome), AdminID: a.ID,
 			Note: store.Text(b.ResolutionNote), Justification: store.Text(why), Now: store.TS(now)})
 		if err != nil {
@@ -687,7 +714,7 @@ func (h *Handlers) Resolve(w http.ResponseWriter, r *http.Request) error {
 		}
 		if err := audit(ctx, tx, store.Admin(a.ID), "resolved", id, map[string]any{"before": map[string]any{"status": string(p.Status)},
 			"after": map[string]any{"status": b.Outcome, "resolutionNote": b.ResolutionNote}},
-			map[string]any{"sameReviewer": why != "", "effect": effect}, now); err != nil {
+			map[string]any{"sameReviewer": p.OriginalDecisionByAdminId.String == a.ID, "originalDeciderKnown": p.OriginalDecisionByAdminId.Valid, "effect": effect}, now); err != nil {
 			return err
 		}
 		if p.CreatedByAdminId == a.ID {

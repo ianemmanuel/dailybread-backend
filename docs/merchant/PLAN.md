@@ -917,17 +917,23 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
 #### Part 2 record (2026-12-22, `part-2` in both repositories; not merged, not deployed)
 
 **Built as planned, with these choices:**
-- One engine (`merchant/internal/review`) serves both kinds of application. Claiming starts the review. Deciding needs the case and the current submission (`submissionId`).
+- One engine (`merchant/internal/review`) serves both kinds of application. Claiming starts the review. Deciding needs the case and the current submission: `submissionId` is required on every decision (400 `MISSING_FIELDS`; 409 `APPLICATION_CHANGED` when it is not the latest).
 - High risk needs a recommendation, then an approval by another admin. A match with a banned business makes a case high-risk; it never rejects it. While the ban stands, approval is refused (`BANNED_BUSINESS`).
-- An overturned rejection stays `REJECTED` and allows one new application, prefilled and linked. An overturned ban stays on record and stops blocking.
+- An overturned rejection stays `REJECTED` and allows one new application, prefilled and linked.
+- **An overturned ban** (G-4) releases the business's identity, and only that: `MerchantAccount.identityReleasedAt` is set in the appeal's own transaction, the merchant stays `BANNED`, its memberships end, and the login may apply again with its original login, email and phone, prefilled and linked to the appeal. The new application still matches the ban, so it needs two people. The three unique keys (`userId`, `businessEmail`, `businessPhone` + country) skip released rows only: an upheld ban, or no appeal, holds them for good, and two live merchants can never share one. There is no unban.
+- **Outlet anti-bypass** (G-8): a submission and every approval compare an outlet application with the merchant's own decommissioned outlets and rejected outlet applications, by place (within about 150 m, or the same address in the city) or by name in the city. A match is shown to the reviewers and makes the case high-risk; it never rejects.
+- **The original decision-maker** (I-9) is recorded on each appeal. The migration fills it for existing appeals from decisions, suspensions and the audit trail (archive and Vendor-era names included). Where nothing reliable names one it stays empty, and whoever resolves the appeal must justify it (`ORIGINAL_DECIDER_UNKNOWN`).
 - An approved outlet is always `PENDING_ACTIVATION`; inspections and activation come after. "ACTIVE where policy permits" (2.5) was not built.
 - SLA clocks are derived from timestamps. There are no targets and no breach views (2.7), by decision.
 
-**Not built, by decision:** `ReviewSlaPolicy`; an appeal against a rejected outlet application; automatic assignment; MARKET reviewers (404); requirement snapshots (Part 3).
+**Not built, by decision:** `ReviewSlaPolicy`; automatic assignment; MARKET reviewers (404); and:
+- **Requirement snapshots → Part 3 (3.2).** A submission freezes the fields and documents sent, not the requirements. Those are read live, so a document type changed by an admin changes what an application in progress must provide. 3.2 must freeze them, for applications already in progress too.
+- **Appeals of rejected outlet applications.** The merchant applies again; the outlet anti-bypass check sends that application to two people.
 
 **Limits:**
 - Withdrawal is possible only from `DRAFT` and `SUBMITTED`.
-- After an overturned ban the business applies with a new login and a different business email and phone.
+- A ban recorded on the login itself, before Part 1 (`MerchantUser.isBanned`), is not a merchant ban: overturning its appeal releases nothing, because those columns are IAM's. The dev database had no merchants at all on 2026-12-20.
+- Merchant documents uploaded before the expiry date became required keep an empty one until they are replaced.
 - An appeal cannot lift a compliance suspension.
 - Document decisions on an application now need the reviewer to hold the case.
 - The Portal sends no terms version, so the ERP shows "Not captured".
@@ -959,7 +965,7 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
   - Verify: hierarchy tables (national requirements are never dropped).
 - [ ] **3.2 Snapshots.**
   - Frozen at submission; explicit, audited re-evaluation.
-  - In-flight applications are snapshotted when 3.2 ships.
+  - In-flight applications are snapshotted when 3.2 ships (a Part 2 dependency: until then their requirements are read live, see *Part 2 record*).
   - Depends: 3.1.
   - Verify: a configuration change leaves the snapshot unchanged.
 - [ ] **3.3 Submissions and versions.**
@@ -1151,7 +1157,7 @@ The architecture and the approved membership decisions do not settle these. Each
 
   The role names were superseded on 2026-12-20 (G.0).
 - **G-4 Ban appeals and the people behind a banned merchant.** BANNED is terminal (§2.1: settled), so the ERP unban is retired. Open:
-  - **(a)** Are ACCOUNT_BAN appeals kept? If one is upheld, what happens? **Recommend:** keep them; an upheld appeal lifts the anti-bypass block so the business may apply again. It never reverses BANNED.
+  - **(a)** Are ACCOUNT_BAN appeals kept? If one is upheld, what happens? **Recommend:** keep them; an upheld appeal lifts the anti-bypass block so the business may apply again. It never reverses BANNED. **Decided 2026-12-22:** yes, with its original login, email and phone (*Part 2 record*).
   - **(b)** Does a merchant ban still ban the owners' identities in our database and in Clerk, as Express does? **Recommend:** no. Membership lockout covers every member, and IAM's person-level ban stays a separate, explicit ERP act. A banned member's ACTIVE membership still blocks that login from joining or applying elsewhere.
 - **G-5 Finance's reaction to suspension and ban.** Merchant must stop writing payout accounts (§8: settled). Finance's rule replaces it (Express suspend deactivates them; ban soft-deletes them). **Recommend:**
   - payout eligibility is derived from merchant status (held while SUSPENDED or BANNED);

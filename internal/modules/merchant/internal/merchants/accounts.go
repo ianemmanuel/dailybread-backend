@@ -410,7 +410,7 @@ func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 			Status string `json:"status"`
 		}{ID: m.ApplicationId, Status: m.ApplicationStatus},
 		User: user, Outlets: outlets, Count: outletCount{Outlets: m.OutletCount}, GoLiveStatus: live,
-		LegalEntity: legal, OpenSuspensions: open,
+		LegalEntity: legal, OpenSuspensions: open, IdentityReleasedAt: ts(m.IdentityReleasedAt),
 	})
 }
 
@@ -429,4 +429,6 @@ type detailAccount struct {
 	GoLiveStatus    session.GoLiveStatus `json:"goLiveStatus"`
 	LegalEntity     *LegalEntity         `json:"legalEntity"`
 	OpenSuspensions []openSuspension     `json:"openSuspensions"`
+	// IdentityReleasedAt: the ban was overturned, so the business may apply again.
+	IdentityReleasedAt *httpx.Time `json:"identityReleasedAt"`
 }

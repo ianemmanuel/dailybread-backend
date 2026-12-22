@@ -12,6 +12,20 @@ CREATE TYPE "ReviewAssignmentAction" AS ENUM ('CLAIMED', 'REASSIGNED', 'ESCALATE
 CREATE TYPE "ReviewDecisionKind" AS ENUM ('APPROVAL_RECOMMENDED', 'APPROVED', 'REJECTED', 'REVISION_REQUESTED');
 -- Create enum type "ReviewItemTarget"
 CREATE TYPE "ReviewItemTarget" AS ENUM ('FIELD', 'DOCUMENT', 'GENERAL');
+-- Modify "MerchantAccount" table
+ALTER TABLE "MerchantAccount" ADD CONSTRAINT "MerchantAccount_identity_released_check" CHECK (("identityReleasedAt" IS NULL) OR ((status)::text = 'BANNED'::text)), ADD COLUMN "identityReleasedAt" timestamp(3) NULL;
+-- Drop index "MerchantAccount_businessEmail_key" from table: "MerchantAccount"
+DROP INDEX "MerchantAccount_businessEmail_key";
+-- Create index "MerchantAccount_businessEmail_key" to table: "MerchantAccount"
+CREATE UNIQUE INDEX "MerchantAccount_businessEmail_key" ON "MerchantAccount" ("businessEmail") WHERE ("identityReleasedAt" IS NULL);
+-- Drop index "MerchantAccount_businessPhone_countryId_key" from table: "MerchantAccount"
+DROP INDEX "MerchantAccount_businessPhone_countryId_key";
+-- Create index "MerchantAccount_businessPhone_countryId_key" to table: "MerchantAccount"
+CREATE UNIQUE INDEX "MerchantAccount_businessPhone_countryId_key" ON "MerchantAccount" ("businessPhone", "countryId") WHERE ("identityReleasedAt" IS NULL);
+-- Drop index "MerchantAccount_userId_key" from table: "MerchantAccount"
+DROP INDEX "MerchantAccount_userId_key";
+-- Create index "MerchantAccount_userId_key" to table: "MerchantAccount"
+CREATE UNIQUE INDEX "MerchantAccount_userId_key" ON "MerchantAccount" ("userId") WHERE ("identityReleasedAt" IS NULL);
 -- Modify "MerchantAppeal" table
 ALTER TABLE "MerchantAppeal" DROP CONSTRAINT "MerchantAppeal_applicationId_fkey", DROP CONSTRAINT "MerchantAppeal_merchantId_fkey", ADD CONSTRAINT "MerchantAppeal_subject_check" CHECK ((("subjectType" = 'APPLICATION_REJECTION'::"AppealSubjectType") = ("applicationId" IS NOT NULL)) AND (("subjectType" = 'APPLICATION_REJECTION'::"AppealSubjectType") = ("merchantId" IS NULL))), ADD COLUMN "originalDecisionByAdminId" text NULL, ADD COLUMN "sameReviewerJustification" text NULL, ADD CONSTRAINT "MerchantAppeal_applicationId_fkey" FOREIGN KEY ("applicationId") REFERENCES "MerchantApplication" ("id") ON UPDATE CASCADE ON DELETE RESTRICT, ADD CONSTRAINT "MerchantAppeal_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 -- Create index "MerchantAppeal_applicationId_open_key" to table: "MerchantAppeal"
@@ -272,3 +286,66 @@ SELECT 'merchant_member.reconciled', 'MerchantMember', "id",
        jsonb_build_object('after', jsonb_build_object('role', 'MERCHANT_ADMIN', 'status', 'ACTIVE', 'outletScope', 'ALL', 'merchantUserId', "merchantUserId")),
        jsonb_build_object('merchantId', "merchantId", 'reason', 'applicant of an approved application (Part 2 migration)')
 FROM added;
+-- 6. Who took the decision an existing appeal disputes: the review's own
+--    decision or the suspension record, else the audit trail (its archive and
+--    its Vendor-era names included). The latest entry before the appeal must be
+--    the decision itself, so an entry that was lost never credits an older one,
+--    and must name an existing admin. Otherwise the column stays NULL, and
+--    whoever resolves the appeal must justify it.
+WITH trail AS (
+  SELECT "adminUserId", "action", "entityId", "createdAt", "id" FROM "AuditLog" WHERE "entityType" IN ('MerchantApplication', 'VendorApplication', 'MerchantAccount', 'VendorAccount')
+  UNION ALL
+  SELECT "adminUserId", "action", "entityId", "createdAt", "id" FROM "AuditLogArchive" WHERE "entityType" IN ('MerchantApplication', 'VendorApplication', 'MerchantAccount', 'VendorAccount')
+), found AS (
+  SELECT p."id",
+         COALESCE(
+           CASE p."subjectType"
+             WHEN 'APPLICATION_REJECTION' THEN (
+               SELECT d."decidedByAdminId" FROM "ReviewDecision" d JOIN "ReviewCase" c ON c."id" = d."caseId"
+               WHERE c."merchantApplicationId" = p."applicationId" AND d."kind" = 'REJECTED' AND d."decidedAt" <= p."createdAt")
+             WHEN 'ACCOUNT_SUSPENSION' THEN (
+               SELECT s."createdByAdminId" FROM "MerchantSuspension" s
+               WHERE s."merchantId" = p."merchantId" AND s."source" = 'PLATFORM' AND s."startsAt" <= p."createdAt" AND (s."liftedAt" IS NULL OR s."liftedAt" >= p."createdAt")
+               ORDER BY s."startsAt" DESC, s."id" LIMIT 1)
+           END,
+           (SELECT CASE WHEN t."action" ~ (CASE p."subjectType" WHEN 'APPLICATION_REJECTION' THEN '_application\.rejected$'
+                WHEN 'ACCOUNT_SUSPENSION' THEN '_account\.suspended$' ELSE '_account\.banned$' END) THEN t."adminUserId" END
+            FROM trail t
+            WHERE t."entityId" = COALESCE(p."applicationId", p."merchantId") AND t."createdAt" <= p."createdAt"
+              AND t."action" ~ (CASE p."subjectType"
+                WHEN 'APPLICATION_REJECTION' THEN '^(merchant|vendor)_application\.(approved|rejected|needs_revision|submitted|resubmitted)$'
+                WHEN 'ACCOUNT_SUSPENSION' THEN '^(merchant|vendor)_account\.(suspended|reinstated|suspension_expired|banned)$'
+                ELSE '^(merchant|vendor)_account\.(banned|unbanned)$' END)
+            ORDER BY t."createdAt" DESC, t."id" LIMIT 1)) AS "by"
+  FROM "MerchantAppeal" p
+)
+UPDATE "MerchantAppeal" p SET "originalDecisionByAdminId" = a."id", "updatedAt" = CURRENT_TIMESTAMP
+FROM found f JOIN "AdminUser" a ON a."id" = f."by"
+WHERE f."id" = p."id";
+-- 7. A ban already overturned on appeal gets what overturning one now does: the
+--    account stays BANNED, its login, email and phone may be used to apply
+--    again, and its memberships end (merchant PLAN Part 2).
+WITH overturned AS (
+  SELECT DISTINCT ON (p."merchantId") p."merchantId", p."id" AS "appealId", p."status", p."createdAt", p."resolvedAt", r."id" AS "adminId"
+  FROM "MerchantAppeal" p LEFT JOIN "AdminUser" r ON r."id" = p."resolvedByAdminId"
+  WHERE p."subjectType" = 'ACCOUNT_BAN'
+  ORDER BY p."merchantId", p."createdAt" DESC, p."id"
+), released AS (
+  UPDATE "MerchantAccount" a SET "identityReleasedAt" = COALESCE(o."resolvedAt", CURRENT_TIMESTAMP), "updatedAt" = CURRENT_TIMESTAMP
+  FROM overturned o
+  WHERE o."merchantId" = a."id" AND o."status" = 'OVERTURNED' AND a."status" = 'BANNED' AND o."createdAt" >= a."bannedAt"
+  RETURNING a."id", o."appealId", o."adminId"
+), ended AS (
+  UPDATE "MerchantMember" m SET "status" = 'REMOVED', "removedAt" = CURRENT_TIMESTAMP, "removedByAdminId" = r."adminId", "updatedAt" = CURRENT_TIMESTAMP
+  FROM released r WHERE m."merchantId" = r."id" AND m."status" = 'ACTIVE'
+  RETURNING m."id", m."merchantId", m."role", r."appealId"
+)
+INSERT INTO "AuditLog" ("action", "entityType", "entityId", "changes", "metadata")
+SELECT 'merchant_account.identity_released', 'MerchantAccount', "id", NULL::jsonb,
+       jsonb_build_object('appealId', "appealId", 'resolvedByAdminId', "adminId", 'reason', 'ban overturned on appeal (Part 2 migration)')
+FROM released
+UNION ALL
+SELECT 'merchant_member.removed', 'MerchantMember', "id",
+       jsonb_build_object('before', jsonb_build_object('status', 'ACTIVE', 'role', "role"), 'after', jsonb_build_object('status', 'REMOVED')),
+       jsonb_build_object('merchantId', "merchantId", 'appealId', "appealId", 'reason', 'ban overturned on appeal (Part 2 migration)')
+FROM ended;

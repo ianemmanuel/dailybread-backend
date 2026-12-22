@@ -21,12 +21,13 @@ import (
 // application that was refused or closed. It asks for a review, and decides
 // nothing by itself (except a proven ban, see the subject's Assess).
 type Match struct {
-	Kind      string   `json:"kind"` // BANNED_MERCHANT, SUSPENDED_MERCHANT, REJECTED_APPLICATION
+	Kind      string   `json:"kind"` // BANNED_MERCHANT, SUSPENDED_MERCHANT, REJECTED_APPLICATION; DECOMMISSIONED_OUTLET, REJECTED_OUTLET_APPLICATION
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
 	CountryID string   `json:"countryId"`
-	On        []string `json:"on"` // REGISTRATION_NUMBER, TAX_NUMBER, EMAIL, PHONE, LOGIN
-	// Strong: the same registered business, not just a shared contact.
+	On        []string `json:"on"` // REGISTRATION_NUMBER, TAX_NUMBER, EMAIL, PHONE, LOGIN; LOCATION, ADDRESS, NAME
+	// Strong: the same registered business or the same place, not just a
+	// shared contact, address line or name.
 	Strong bool `json:"strong"`
 	// BanOverturned: the ban was overturned on appeal, which lifts its block.
 	BanOverturned bool `json:"banOverturned"`

@@ -48,6 +48,17 @@ UPDATE "MerchantAccount"
 SET "status" = 'BANNED', "bannedAt" = @now, "banReason" = @reason, "updatedAt" = @now
 WHERE "id" = @id AND "status" <> 'BANNED';
 
+-- name: ReleaseMerchantIdentity :execrows
+-- The ban was overturned on appeal: the business may apply again with this
+-- login, email and phone (the unique keys skip the row). It stays BANNED.
+UPDATE "MerchantAccount" SET "identityReleasedAt" = @now, "updatedAt" = @now
+WHERE "id" = @id AND "status" = 'BANNED' AND "identityReleasedAt" IS NULL;
+
+-- name: EndMembershipsOf :many
+UPDATE "MerchantMember" SET "status" = 'REMOVED', "removedAt" = @now, "removedByAdminId" = @admin_id::text, "updatedAt" = @now
+WHERE "merchantId" = @merchant_id AND "status" = 'ACTIVE'
+RETURNING "id", "role"::text AS "role";
+
 -- name: LiftAllMerchantSuspensions :execrows
 -- Closing the records of a banned merchant: BANNED supersedes them.
 UPDATE "MerchantSuspension"

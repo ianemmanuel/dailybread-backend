@@ -12,11 +12,13 @@ WHERE "id" = $1 AND "deletedAt" IS NULL;
 -- name: ApplicationForUser :one
 -- loadMerchantContext stage 2: the login's open application, else its latest
 -- (Part 2: a finished one stays as history beside the next).
-SELECT "id", "status", "countryId", "merchantTypeId", "submittedAt", "reviewedAt",
-       "approvedAt", "rejectionReason", "revisionNotes", "reasonCode"
-FROM "MerchantApplication"
-WHERE "userId" = $1
-ORDER BY ("status" IN ('DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION')) DESC, "createdAt" DESC, "id"
+-- identityReleased: the ban of the merchant it created was overturned.
+SELECT a."id", a."status", a."countryId", a."merchantTypeId", a."submittedAt", a."reviewedAt",
+       a."approvedAt", a."rejectionReason", a."revisionNotes", a."reasonCode",
+       EXISTS (SELECT 1 FROM "MerchantAccount" m WHERE m."applicationId" = a."id" AND m."identityReleasedAt" IS NOT NULL) AS "identityReleased"
+FROM "MerchantApplication" a
+WHERE a."userId" = $1
+ORDER BY (a."status" IN ('DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION')) DESC, a."createdAt" DESC, a."id"
 LIMIT 1;
 
 -- name: VerifiedPayoutAccountCount :one

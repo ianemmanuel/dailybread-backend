@@ -777,6 +777,84 @@ func (q *Queries) OutletApplicationForUpdate(ctx context.Context, id string) (Ou
 	return i, err
 }
 
+const outletRiskMatches = `-- name: OutletRiskMatches :many
+WITH app AS (
+  SELECT a."id", a."merchantId", a."outletId", a."cityId", a."latitude", a."longitude",
+         NULLIF(regexp_replace(lower(a."name"), '[[:space:][:punct:]]', '', 'g'), '') AS name_key,
+         NULLIF(regexp_replace(lower(a."addressLine1"), '[[:space:][:punct:]]', '', 'g'), '') AS address_key
+  FROM "OutletApplication" a WHERE a."id" = $1
+), past AS (
+  SELECT 'DECOMMISSIONED_OUTLET' AS kind, o."id", o."name", m."countryId", o."cityId", o."latitude", o."longitude", o."addressLine1"
+  FROM app JOIN "Outlet" o ON o."merchantId" = app."merchantId" JOIN "MerchantAccount" m ON m."id" = o."merchantId"
+  WHERE o."status" = 'DECOMMISSIONED' AND o."id" IS DISTINCT FROM app."outletId"
+  UNION ALL
+  SELECT 'REJECTED_OUTLET_APPLICATION', r."id", r."name", r."countryId", r."cityId", r."latitude", r."longitude", r."addressLine1"
+  FROM app JOIN "OutletApplication" r ON r."merchantId" = app."merchantId"
+  WHERE r."status" = 'REJECTED' AND r."id" <> app."id"
+), hits AS (
+  SELECT p.kind, p.id, p.name, p."countryId", p."cityId", p.latitude, p.longitude, p."addressLine1",
+         COALESCE(abs(p."latitude" - app."latitude") <= $2::float8
+              AND abs(p."longitude" - app."longitude") * cos(radians(app."latitude")) <= $2::float8, false) AS on_location,
+         COALESCE(p."cityId" = app."cityId" AND regexp_replace(lower(p."addressLine1"), '[[:space:][:punct:]]', '', 'g') = app.address_key, false) AS on_address,
+         COALESCE(p."cityId" = app."cityId" AND regexp_replace(lower(p."name"), '[[:space:][:punct:]]', '', 'g') = app.name_key, false) AS on_name
+  FROM app CROSS JOIN past p
+)
+SELECT h.kind::text AS "kind", h."id"::text AS "id", COALESCE(h."name", '')::text AS "name", h."countryId"::text AS "countryId",
+       h.on_location::bool AS "onLocation", h.on_address::bool AS "onAddress", h.on_name::bool AS "onName"
+FROM hits h
+WHERE h.on_location OR h.on_address OR h.on_name
+ORDER BY h.on_location DESC, h.kind, h."id"
+LIMIT 50
+`
+
+type OutletRiskMatchesParams struct {
+	ApplicationID string
+	Degrees       float64
+}
+
+type OutletRiskMatchesRow struct {
+	Kind       string
+	ID         string
+	Name       string
+	CountryId  string
+	OnLocation bool
+	OnAddress  bool
+	OnName     bool
+}
+
+// What the merchant closed or was refused that the application resembles
+// (merchant PLAN G-8): its decommissioned outlets and rejected outlet
+// applications, by place (@degrees of the pin, or the same address in the
+// city) or by name in the city. Text is compared without case, spaces or
+// punctuation. The outlet a reassessment is about is not a match of itself.
+func (q *Queries) OutletRiskMatches(ctx context.Context, arg OutletRiskMatchesParams) ([]OutletRiskMatchesRow, error) {
+	rows, err := q.db.Query(ctx, outletRiskMatches, arg.ApplicationID, arg.Degrees)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OutletRiskMatchesRow
+	for rows.Next() {
+		var i OutletRiskMatchesRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.ID,
+			&i.Name,
+			&i.CountryId,
+			&i.OnLocation,
+			&i.OnAddress,
+			&i.OnName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reopenOutlet = `-- name: ReopenOutlet :one
 UPDATE "Outlet"
 SET "status" = 'PENDING_ACTIVATION', "decommissionedAt" = NULL, "decommissionReason" = NULL, "decommissionedByAdminId" = NULL,

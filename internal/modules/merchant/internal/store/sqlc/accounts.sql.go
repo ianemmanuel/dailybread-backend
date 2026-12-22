@@ -19,7 +19,7 @@ SELECT a."id", a."userId", a."merchantTypeId", a."otherMerchantType", a."status"
        a."suspensionReason", a."deactivatedAt", a."deletedAt", a."suspendedAt", a."suspensionUntil",
        a."createdAt", a."updatedAt", a."nextPayoutDate", a."payoutSchedule"::text AS "payoutSchedule",
        a."payoutHoldPlacedAt", a."payoutHoldPlacedBy", a."payoutHoldReason", a."payoutHoldStatus"::text AS "payoutHoldStatus",
-       a."commissionRateBps", a."legalEntityId", a."bannedAt", a."banReason",
+       a."commissionRateBps", a."legalEntityId", a."bannedAt", a."banReason", a."identityReleasedAt",
        c."name" AS "countryName", c."code" AS "countryCode", c."slug" AS "countrySlug",
        t."name" AS "merchantTypeName",
        ap."status"::text AS "applicationStatus",
@@ -72,6 +72,7 @@ type AccountForAdminReadRow struct {
 	LegalEntityId         pgtype.Text
 	BannedAt              pgtype.Timestamp
 	BanReason             pgtype.Text
+	IdentityReleasedAt    pgtype.Timestamp
 	CountryName           string
 	CountryCode           string
 	CountrySlug           string
@@ -125,6 +126,7 @@ func (q *Queries) AccountForAdminRead(ctx context.Context, id string) (AccountFo
 		&i.LegalEntityId,
 		&i.BannedAt,
 		&i.BanReason,
+		&i.IdentityReleasedAt,
 		&i.CountryName,
 		&i.CountryCode,
 		&i.CountrySlug,

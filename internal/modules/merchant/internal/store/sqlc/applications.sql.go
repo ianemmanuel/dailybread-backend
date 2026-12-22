@@ -247,7 +247,8 @@ func (q *Queries) ChangeApplicationScope(ctx context.Context, arg ChangeApplicat
 const contactHolders = `-- name: ContactHolders :many
 SELECT "id", "status"::text AS "status", (lower("businessEmail") = lower($1::text))::bool AS "onEmail"
 FROM "MerchantAccount"
-WHERE lower("businessEmail") = lower($1::text) OR ("businessPhone" = $2::text AND "countryId" = $3)
+WHERE "identityReleasedAt" IS NULL
+  AND (lower("businessEmail") = lower($1::text) OR ("businessPhone" = $2::text AND "countryId" = $3))
 `
 
 type ContactHoldersParams struct {
@@ -263,7 +264,8 @@ type ContactHoldersRow struct {
 }
 
 // Accounts already using the email (anywhere) or phone (in the country):
-// both are unique, whatever the account's status.
+// both are unique, whatever the account's status, except one whose ban was
+// overturned.
 func (q *Queries) ContactHolders(ctx context.Context, arg ContactHoldersParams) ([]ContactHoldersRow, error) {
 	rows, err := q.db.Query(ctx, contactHolders, arg.Email, arg.Phone, arg.CountryID)
 	if err != nil {
@@ -448,7 +450,7 @@ type InsertApplicationParams struct {
 }
 
 // previous and appeal are set when this follows a finished application; the
-// business details are copied only from one whose rejection was overturned.
+// business details are copied only when an appeal overturned what ended it.
 func (q *Queries) InsertApplication(ctx context.Context, arg InsertApplicationParams) (MerchantApplication, error) {
 	row := q.db.QueryRow(ctx, insertApplication,
 		arg.MerchantUserID,
@@ -746,6 +748,25 @@ func (q *Queries) LockApplicant(ctx context.Context, merchantUserID string) erro
 	return err
 }
 
+const mayReapplyAfterBan = `-- name: MayReapplyAfterBan :one
+SELECT (EXISTS (SELECT 1 FROM "MerchantAccount" m WHERE m."applicationId" = $1 AND m."identityReleasedAt" IS NOT NULL)
+   AND NOT EXISTS (SELECT 1 FROM "MerchantMember" x WHERE x."merchantUserId" = $2::text AND x."status" = 'ACTIVE'))::bool AS "may"
+`
+
+type MayReapplyAfterBanParams struct {
+	ApplicationID  string
+	MerchantUserID string
+}
+
+// The merchant this application created gave its identity back (its ban was
+// overturned), and the login has joined no other since.
+func (q *Queries) MayReapplyAfterBan(ctx context.Context, arg MayReapplyAfterBanParams) (bool, error) {
+	row := q.db.QueryRow(ctx, mayReapplyAfterBan, arg.ApplicationID, arg.MerchantUserID)
+	var may bool
+	err := row.Scan(&may)
+	return may, err
+}
+
 const merchantTypeLabel = `-- name: MerchantTypeLabel :one
 SELECT "id", "name", "slug", "description" FROM "MerchantType" WHERE "id" = $1
 `
@@ -871,13 +892,17 @@ func (q *Queries) OutletApplicationNotice(ctx context.Context, id string) ([]Out
 
 const overturnedAppealOf = `-- name: OverturnedAppealOf :one
 SELECT p."id" FROM "MerchantAppeal" p
-WHERE p."applicationId" = $1::text AND p."subjectType" = 'APPLICATION_REJECTION' AND p."status" = 'OVERTURNED'
+LEFT JOIN "MerchantAccount" m ON m."id" = p."merchantId" AND m."identityReleasedAt" IS NOT NULL
+WHERE ((p."subjectType" = 'APPLICATION_REJECTION' AND p."applicationId" = $1::text)
+    OR (p."subjectType" = 'ACCOUNT_BAN' AND m."applicationId" = $1::text))
+  AND p."status" = 'OVERTURNED'
   AND NOT EXISTS (SELECT 1 FROM "MerchantApplication" x WHERE x."appealId" = p."id")
 ORDER BY p."resolvedAt" DESC, p."id"
 LIMIT 1
 `
 
-// An application's overturned rejection appeal nobody has used yet.
+// The overturned appeal, not yet used, of an application's rejection or of the
+// ban of the merchant it created.
 func (q *Queries) OverturnedAppealOf(ctx context.Context, applicationID string) (string, error) {
 	row := q.db.QueryRow(ctx, overturnedAppealOf, applicationID)
 	var id string
@@ -965,7 +990,7 @@ WITH app AS (
   FROM "MerchantApplication" a LEFT JOIN "MerchantUser" u ON u."id" = a."userId"
   WHERE a."id" = $1
 ), hits AS (
-  SELECT m."id", m."status"::text AS "status", m."legalBusinessName", m."countryId",
+  SELECT m."id", m."status"::text AS "status", m."legalBusinessName", m."countryId", m."identityReleasedAt" IS NOT NULL AS released,
          COALESCE(m."countryId" = app."countryId" AND app.reg IN (upper(regexp_replace(COALESCE(m."companyRegNumber", ''), '[^A-Za-z0-9]', '', 'g')),
                                                         upper(regexp_replace(COALESCE(l."registrationNumber", ''), '[^A-Za-z0-9]', '', 'g'))), false) AS on_reg,
          COALESCE(m."countryId" = app."countryId" AND app.tax IN (upper(regexp_replace(COALESCE(m."taxRegistrationNumber", ''), '[^A-Za-z0-9]', '', 'g')),
@@ -980,9 +1005,7 @@ WITH app AS (
   LEFT JOIN "MerchantUser" mu ON mu."id" = m."userId"
 )
 SELECT h."id", h."status", h."legalBusinessName", h."countryId", h.on_reg::bool AS "onReg", h.on_tax::bool AS "onTax", h.on_email::bool AS "onEmail",
-       h.on_phone::bool AS "onPhone", h.on_login::bool AS "onLogin",
-       COALESCE((SELECT p."status" = 'OVERTURNED' FROM "MerchantAppeal" p
-                 WHERE p."merchantId" = h."id" AND p."subjectType" = 'ACCOUNT_BAN' ORDER BY p."createdAt" DESC, p."id" LIMIT 1), false)::bool AS "banOverturned"
+       h.on_phone::bool AS "onPhone", h.on_login::bool AS "onLogin", h.released::bool AS "banOverturned"
 FROM hits h
 WHERE h.on_reg OR h.on_tax OR h.on_email OR h.on_phone OR h.on_login
 ORDER BY (h."status" = 'BANNED') DESC, h."id"
@@ -1004,8 +1027,8 @@ type RiskMerchantsRow struct {
 // Banned or suspended merchants the applicant has something in common with
 // (PLAN G-8). A number is compared without punctuation or case, inside the
 // country it was issued in; a phone by its last nine digits, in the country;
-// an email or login anywhere. A ban whose latest appeal was overturned is
-// still listed, and says so.
+// an email or login anywhere. A ban overturned on appeal is still listed, and
+// says so.
 func (q *Queries) RiskMerchants(ctx context.Context, applicationID string) ([]RiskMerchantsRow, error) {
 	rows, err := q.db.Query(ctx, riskMerchants, applicationID)
 	if err != nil {

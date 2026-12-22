@@ -101,7 +101,13 @@ WHERE "merchantId" = @merchant_id AND "source" = 'PLATFORM' AND "liftedAt" IS NU
 ORDER BY "startsAt" DESC, "id" LIMIT 1;
 
 -- name: BannedBy :one
--- The ban's own audit row: the account does not store who banned it.
-SELECT "adminUserId" FROM "AuditLog"
-WHERE "entityType" = 'MerchantAccount' AND "entityId" = @merchant_id AND "action" = 'merchant_account.banned'
-ORDER BY "createdAt" DESC, "id" LIMIT 1;
+-- The ban's own audit row (archived, or named Vendor, when it is old): the
+-- account does not store who banned it. NULL when that admin is gone.
+SELECT a."id" FROM (
+  SELECT "id", "adminUserId", "createdAt" FROM "AuditLog"
+  WHERE "entityId" = @merchant_id::text AND "entityType" IN ('MerchantAccount', 'VendorAccount') AND "action" IN ('merchant_account.banned', 'vendor_account.banned')
+  UNION ALL
+  SELECT "id", "adminUserId", "createdAt" FROM "AuditLogArchive"
+  WHERE "entityId" = @merchant_id::text AND "entityType" IN ('MerchantAccount', 'VendorAccount') AND "action" IN ('merchant_account.banned', 'vendor_account.banned')
+) l LEFT JOIN "AdminUser" a ON a."id" = l."adminUserId"
+ORDER BY l."createdAt" DESC, l."id" LIMIT 1;

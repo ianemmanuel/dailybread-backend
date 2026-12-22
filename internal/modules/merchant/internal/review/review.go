@@ -190,6 +190,7 @@ var (
 	errNoReceiver      = refuse(400, "NO_ESCALATION_RECEIVER", "No admin can currently receive escalations for this country — reassign it directly to a specific reviewer instead, or ask a supervisor to grant the receive-escalation permission to someone in this country.")
 	errNoSenior        = refuse(409, "NO_SENIOR_APPROVER", "This is a high-risk application and no other admin can currently give the second approval in this country. Ask a supervisor to grant the high-risk approval permission.")
 	errNoSubmission    = refuse(409, "NO_SUBMISSION", "This application has no recorded submission to decide on")
+	errNoSubmissionID  = refuse(400, "MISSING_FIELDS", "submissionId is required: the submission you reviewed")
 	errStale           = refuse(409, "APPLICATION_CHANGED", "This application changed while you were reviewing it. Reload and try again.")
 	errReasonRequired  = refuse(400, "MISSING_FIELDS", "reason is required")
 	errUnknownReason   = refuse(400, "INVALID_REASON_CODE", "Unknown or inactive reason code")
@@ -766,7 +767,7 @@ type decisionBody struct {
 	InternalNote    string          `json:"internalNote"`
 	Items           []itemInput     `json:"items"`
 	Overrides       []overrideInput `json:"overrides"`
-	// SubmissionID, when sent, is the submission the reviewer was looking at.
+	// SubmissionID is the submission the reviewer was looking at (required).
 	SubmissionID string `json:"submissionId"`
 }
 
@@ -818,7 +819,10 @@ func (e *Engine) deciding(ctx context.Context, tx *store.Tx, a Actor, id, verb, 
 	if c.Submission == "" {
 		return c, errNoSubmission
 	}
-	if submission != "" && submission != c.Submission {
+	if submission == "" {
+		return c, errNoSubmissionID
+	}
+	if submission != c.Submission {
 		return c, errStale
 	}
 	return c, nil

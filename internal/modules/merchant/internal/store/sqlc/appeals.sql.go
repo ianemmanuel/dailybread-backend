@@ -122,17 +122,23 @@ func (q *Queries) AssignAppeal(ctx context.Context, arg AssignAppealParams) (int
 }
 
 const bannedBy = `-- name: BannedBy :one
-SELECT "adminUserId" FROM "AuditLog"
-WHERE "entityType" = 'MerchantAccount' AND "entityId" = $1 AND "action" = 'merchant_account.banned'
-ORDER BY "createdAt" DESC, "id" LIMIT 1
+SELECT a."id" FROM (
+  SELECT "id", "adminUserId", "createdAt" FROM "AuditLog"
+  WHERE "entityId" = $1::text AND "entityType" IN ('MerchantAccount', 'VendorAccount') AND "action" IN ('merchant_account.banned', 'vendor_account.banned')
+  UNION ALL
+  SELECT "id", "adminUserId", "createdAt" FROM "AuditLogArchive"
+  WHERE "entityId" = $1::text AND "entityType" IN ('MerchantAccount', 'VendorAccount') AND "action" IN ('merchant_account.banned', 'vendor_account.banned')
+) l LEFT JOIN "AdminUser" a ON a."id" = l."adminUserId"
+ORDER BY l."createdAt" DESC, l."id" LIMIT 1
 `
 
-// The ban's own audit row: the account does not store who banned it.
-func (q *Queries) BannedBy(ctx context.Context, merchantID pgtype.Text) (pgtype.Text, error) {
+// The ban's own audit row (archived, or named Vendor, when it is old): the
+// account does not store who banned it. NULL when that admin is gone.
+func (q *Queries) BannedBy(ctx context.Context, merchantID string) (pgtype.Text, error) {
 	row := q.db.QueryRow(ctx, bannedBy, merchantID)
-	var adminUserId pgtype.Text
-	err := row.Scan(&adminUserId)
-	return adminUserId, err
+	var id pgtype.Text
+	err := row.Scan(&id)
+	return id, err
 }
 
 const countAppeals = `-- name: CountAppeals :one

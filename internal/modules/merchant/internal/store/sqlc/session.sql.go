@@ -51,29 +51,32 @@ func (q *Queries) AccountByID(ctx context.Context, id string) (AccountByIDRow, e
 }
 
 const applicationForUser = `-- name: ApplicationForUser :one
-SELECT "id", "status", "countryId", "merchantTypeId", "submittedAt", "reviewedAt",
-       "approvedAt", "rejectionReason", "revisionNotes", "reasonCode"
-FROM "MerchantApplication"
-WHERE "userId" = $1
-ORDER BY ("status" IN ('DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION')) DESC, "createdAt" DESC, "id"
+SELECT a."id", a."status", a."countryId", a."merchantTypeId", a."submittedAt", a."reviewedAt",
+       a."approvedAt", a."rejectionReason", a."revisionNotes", a."reasonCode",
+       EXISTS (SELECT 1 FROM "MerchantAccount" m WHERE m."applicationId" = a."id" AND m."identityReleasedAt" IS NOT NULL) AS "identityReleased"
+FROM "MerchantApplication" a
+WHERE a."userId" = $1
+ORDER BY (a."status" IN ('DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION')) DESC, a."createdAt" DESC, a."id"
 LIMIT 1
 `
 
 type ApplicationForUserRow struct {
-	ID              string
-	Status          MerchantApplicationStatus
-	CountryId       string
-	MerchantTypeId  string
-	SubmittedAt     pgtype.Timestamp
-	ReviewedAt      pgtype.Timestamp
-	ApprovedAt      pgtype.Timestamp
-	RejectionReason pgtype.Text
-	RevisionNotes   pgtype.Text
-	ReasonCode      pgtype.Text
+	ID               string
+	Status           MerchantApplicationStatus
+	CountryId        string
+	MerchantTypeId   string
+	SubmittedAt      pgtype.Timestamp
+	ReviewedAt       pgtype.Timestamp
+	ApprovedAt       pgtype.Timestamp
+	RejectionReason  pgtype.Text
+	RevisionNotes    pgtype.Text
+	ReasonCode       pgtype.Text
+	IdentityReleased bool
 }
 
 // loadMerchantContext stage 2: the login's open application, else its latest
 // (Part 2: a finished one stays as history beside the next).
+// identityReleased: the ban of the merchant it created was overturned.
 func (q *Queries) ApplicationForUser(ctx context.Context, userid pgtype.Text) (ApplicationForUserRow, error) {
 	row := q.db.QueryRow(ctx, applicationForUser, userid)
 	var i ApplicationForUserRow
@@ -88,6 +91,7 @@ func (q *Queries) ApplicationForUser(ctx context.Context, userid pgtype.Text) (A
 		&i.RejectionReason,
 		&i.RevisionNotes,
 		&i.ReasonCode,
+		&i.IdentityReleased,
 	)
 	return i, err
 }

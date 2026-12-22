@@ -285,6 +285,17 @@ func (f *Fx) Want(r Reply, status int, code string) Reply {
 	return r
 }
 
+// Reviewed is a decision's body: the application's latest submission, and body's fields.
+func (f *Fx) Reviewed(app, body string) string {
+	f.T.Helper()
+	id := f.One(`SELECT COALESCE((SELECT s."id" FROM "ReviewSubmission" s JOIN "ReviewCase" c ON c."id" = s."caseId"
+		WHERE $1 IN (c."merchantApplicationId", c."outletApplicationId") ORDER BY s."round" DESC LIMIT 1), '')`, app)
+	if body = strings.TrimPrefix(strings.TrimSpace(body), "{"); body != "" && body != "}" {
+		return `{"submissionId":"` + id + `",` + body
+	}
+	return `{"submissionId":"` + id + `"}`
+}
+
 // Upload gives a merchant application a document, as the Express backend does.
 func (f *Fx) Upload(app, docType, status string) string {
 	return f.One(`INSERT INTO "MerchantDocument" ("applicationId","documentTypeId","storageKey","documentName","status") VALUES ($1,$2,$3,'a.pdf',$4) RETURNING "id"`,

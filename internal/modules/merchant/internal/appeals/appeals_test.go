@@ -104,6 +104,31 @@ func TestComplianceSuspensionIsNotLiftedByAnAppeal(t *testing.T) {
 	f.Want(f.As(a, f.h.Log, "", `{"subjectType":"ACCOUNT_SUSPENSION","merchantId":"`+m+`","reason":"again"}`), 400, "INVALID_STATUS")
 }
 
+const unknown = "The decision was imported without its author."
+
+// A known decider is not the resolver: nothing to justify, and it is recorded so.
+func TestBanAppealWithAKnownDecider(t *testing.T) {
+	f := setup(t, testdb.Tx(t))
+	in := iam.CountryScope(f.Country)
+	decider, a := f.Admin(in, keys...), f.Admin(in, keys...)
+	m, _ := f.Merchant(f.Country)
+	f.Exec(`UPDATE "MerchantAccount" SET "status" = 'BANNED', "bannedAt" = now(), "banReason" = 'fraud' WHERE "id" = $1`, m)
+	f.Exec(`INSERT INTO "AuditLogArchive" ("adminUserId","action","entityType","entityId","createdAt") VALUES ($1,'vendor_account.banned','VendorAccount',$2,now())`, decider.ID, m)
+	id := f.log(a, "ACCOUNT_BAN", "merchantId", m)
+	f.Want(f.As(a, f.h.Claim, id, ""), 200, "")
+	f.Want(f.As(a, f.h.Resolve, id, `{"outcome":"UPHELD"}`), 200, "")
+	if n := f.Count(`SELECT count(*) FROM "MerchantAppeal" WHERE "id" = $1 AND "originalDecisionByAdminId" = $2 AND "sameReviewerJustification" IS NULL`, id, decider.ID); n != 1 {
+		t.Fatal("the decider is not recorded")
+	}
+	// Upheld: the ban keeps everything it holds.
+	if n := f.Count(`SELECT count(*) FROM "MerchantAccount" a JOIN "MerchantMember" x ON x."merchantId" = a."id" AND x."status" = 'ACTIVE' WHERE a."id" = $1 AND a."identityReleasedAt" IS NULL`, m); n != 1 {
+		t.Fatal("an upheld ban released the merchant's identity")
+	}
+	own := f.log(decider, "ACCOUNT_BAN", "merchantId", m)
+	f.Want(f.As(decider, f.h.Claim, own, ""), 200, "")
+	f.Want(f.As(decider, f.h.Resolve, own, `{"outcome":"OVERTURNED"}`), 400, "SAME_REVIEWER_JUSTIFICATION_REQUIRED")
+}
+
 func TestBanAndRejectionStayTerminal(t *testing.T) {
 	f := setup(t, testdb.Tx(t))
 	a := f.Admin(iam.CountryScope(f.Country), keys...)
@@ -115,7 +140,23 @@ func TestBanAndRejectionStayTerminal(t *testing.T) {
 		id := f.log(a, x[0], x[1], x[2])
 		f.Want(f.As(a, f.h.Log, "", `{"subjectType":"`+x[0]+`","`+x[1]+`":"`+x[2]+`","reason":"twice"}`), 409, "APPEAL_ALREADY_OPEN")
 		f.Want(f.As(a, f.h.Claim, id, ""), 200, "")
-		f.Want(f.As(a, f.h.Resolve, id, `{"outcome":"OVERTURNED"}`), 200, "")
+		// Nobody is recorded as having decided: whoever resolves it says why it is them.
+		var seen struct {
+			OriginalDecisionByAdminID *string
+			Capabilities              struct{ NeedsJustification bool }
+		}
+		f.Want(f.As(a, f.h.Get, id, ""), 200, "").Into(t, &seen)
+		if seen.OriginalDecisionByAdminID != nil || !seen.Capabilities.NeedsJustification {
+			t.Fatalf("unknown decider: %+v", seen)
+		}
+		f.Want(f.As(a, f.h.Resolve, id, `{"outcome":"OVERTURNED"}`), 400, "ORIGINAL_DECIDER_UNKNOWN")
+		f.Want(f.As(a, f.h.Resolve, id, `{"outcome":"UPHELD","sameReviewerJustification":"short"}`), 400, "ORIGINAL_DECIDER_UNKNOWN")
+		f.Want(f.As(a, f.h.Resolve, id, `{"outcome":"OVERTURNED","sameReviewerJustification":"`+unknown+`"}`), 200, "")
+		if n := f.Count(`SELECT count(*) FROM "MerchantAppeal" p JOIN "AuditLog" l ON l."entityId" = p."id" AND l."action" = 'merchant_appeal.resolved'
+			WHERE p."id" = $1 AND p."sameReviewerJustification" = $2 AND p."originalDecisionByAdminId" IS NULL
+			  AND l."metadata"->>'originalDeciderKnown' = 'false' AND l."metadata"->>'sameReviewer' = 'false'`, id, unknown); n != 1 {
+			t.Fatal("the justification is not recorded, or an identity was made up")
+		}
 		f.Want(f.As(a, f.h.Log, "", `{"subjectType":"`+x[0]+`","`+x[1]+`":"`+x[2]+`","reason":"twice"}`), 409, "ALREADY_OVERTURNED")
 	}
 	if s := f.state(m); s != "BANNED" {

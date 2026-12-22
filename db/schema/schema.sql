@@ -1048,6 +1048,9 @@ CREATE TABLE "MerchantAccount" (
   -- Set when the merchant is banned (terminal, architecture §2.1).
   "bannedAt" timestamp(3) NULL,
   "banReason" text NULL,
+  -- Set only when an appeal overturns the ban: the business may apply again
+  -- with this login, email and phone. The account itself stays BANNED.
+  "identityReleasedAt" timestamp(3) NULL,
   PRIMARY KEY ("id"),
   CONSTRAINT "MerchantAccount_applicationId_fkey" FOREIGN KEY ("applicationId") REFERENCES "MerchantApplication" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "MerchantAccount_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
@@ -1056,16 +1059,20 @@ CREATE TABLE "MerchantAccount" (
   CONSTRAINT "MerchantAccount_legalEntityId_fkey" FOREIGN KEY ("legalEntityId") REFERENCES "LegalEntity" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   -- Hand-written (ADR-0006 §6): BANNED carries its time. Compared as text:
   -- the migration that adds the enum value cannot use it as a value.
-  CONSTRAINT "MerchantAccount_banned_check" CHECK ((("status")::text = 'BANNED') = ("bannedAt" IS NOT NULL))
+  CONSTRAINT "MerchantAccount_banned_check" CHECK ((("status")::text = 'BANNED') = ("bannedAt" IS NOT NULL)),
+  -- Hand-written (ADR-0006 §6): only a banned account ever gives up its identity.
+  CONSTRAINT "MerchantAccount_identity_released_check" CHECK ("identityReleasedAt" IS NULL OR ("status")::text = 'BANNED')
 );
 -- Create index "MerchantAccount_applicationId_key" to table: "MerchantAccount"
 CREATE UNIQUE INDEX "MerchantAccount_applicationId_key" ON "MerchantAccount" ("applicationId");
 -- Create index "MerchantAccount_businessEmail_idx" to table: "MerchantAccount"
 CREATE INDEX "MerchantAccount_businessEmail_idx" ON "MerchantAccount" ("businessEmail");
 -- Create index "MerchantAccount_businessEmail_key" to table: "MerchantAccount"
-CREATE UNIQUE INDEX "MerchantAccount_businessEmail_key" ON "MerchantAccount" ("businessEmail");
+-- Hand-written (ADR-0006 §6), as are the phone and login keys below: unique
+-- among all accounts, an upheld ban included, except one whose ban was overturned.
+CREATE UNIQUE INDEX "MerchantAccount_businessEmail_key" ON "MerchantAccount" ("businessEmail") WHERE ("identityReleasedAt" IS NULL);
 -- Create index "MerchantAccount_businessPhone_countryId_key" to table: "MerchantAccount"
-CREATE UNIQUE INDEX "MerchantAccount_businessPhone_countryId_key" ON "MerchantAccount" ("businessPhone", "countryId");
+CREATE UNIQUE INDEX "MerchantAccount_businessPhone_countryId_key" ON "MerchantAccount" ("businessPhone", "countryId") WHERE ("identityReleasedAt" IS NULL);
 -- Create index "MerchantAccount_countryId_idx" to table: "MerchantAccount"
 CREATE INDEX "MerchantAccount_countryId_idx" ON "MerchantAccount" ("countryId");
 -- Create index "MerchantAccount_countryId_status_idx" to table: "MerchantAccount"
@@ -1081,7 +1088,7 @@ CREATE INDEX "MerchantAccount_legalEntityId_idx" ON "MerchantAccount" ("legalEnt
 -- Create index "MerchantAccount_userId_idx" to table: "MerchantAccount"
 CREATE INDEX "MerchantAccount_userId_idx" ON "MerchantAccount" ("userId");
 -- Create index "MerchantAccount_userId_key" to table: "MerchantAccount"
-CREATE UNIQUE INDEX "MerchantAccount_userId_key" ON "MerchantAccount" ("userId");
+CREATE UNIQUE INDEX "MerchantAccount_userId_key" ON "MerchantAccount" ("userId") WHERE ("identityReleasedAt" IS NULL);
 -- Create "Discount" table
 CREATE TABLE "Discount" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -1698,7 +1705,8 @@ CREATE TABLE "MerchantAppeal" (
   "claimedFromEscalation" boolean NOT NULL DEFAULT false,
   "staleNotifiedAt" timestamp(3) NULL,
   -- Who took the appealed decision, captured when the appeal is logged (NULL:
-  -- not recorded), and why that same person reviews the appeal, when they do (PLAN I-9).
+  -- not recorded), and why this person resolves it when they took that decision
+  -- themselves or nobody knows who did (PLAN I-9).
   "originalDecisionByAdminId" text NULL,
   "sameReviewerJustification" text NULL,
   PRIMARY KEY ("id"),
