@@ -91,7 +91,7 @@ func newWorld(t *testing.T, dir fakeDir, mfa bool) world {
 	}
 	m := iam.New(map[auth.Audience]config.ClerkRealm{
 		auth.Admin: realm(w.admin, erp), auth.Merchant: realm(w.merchant, dash), auth.Customer: realm(w.customer, shop),
-	}, iam.Deps{Directory: dir, Tenants: fakeTenants{"mu_1": {{MerchantID: "m_1", Role: iam.RoleOwner, Outlets: iam.OutletScope{All: true}}}}})
+	}, iam.Deps{Directory: dir, Tenants: fakeTenants{"mu_1": {{MerchantID: "m_1", Role: iam.RoleMerchantAdmin, Outlets: iam.OutletScope{All: true}}}}})
 	authns := m.Authenticators()
 
 	rt := httpx.NewRouter()

@@ -97,6 +97,82 @@
 		reverse_proxy {$GO_UPSTREAM}
 	}
 
+	# Merchant Management Part 1 (docs/merchant/PLAN.md 1.10): the team and
+	# invitation API (new, all methods); the merchant account lifecycle and
+	# legal entities; the outlet lifecycle (POST only: the outlet reads,
+	# approve/reject, documents and inspections stay in Express).
+	# A named matcher ANDs different matcher types, so paths and the regexp
+	# are two matchers.
+	@goMerchantTeam {
+		path /api/merchant/v1/members /api/merchant/v1/members/* /api/merchant/v1/invitations/*
+		path /api/admin/v1/merchants/legal-entities/*
+	}
+	handle @goMerchantTeam {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+	# The account directory reads (list, export, one account; PLAN 1.6). Deeper
+	# paths (/accounts/{id}/operations, commission, payouts) stay in Express.
+	@goMerchantDirectory {
+		method GET
+		path_regexp ^/api/admin/v1/merchants/accounts(/export|/[^/]+)?/?$
+	}
+	handle @goMerchantDirectory {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+	# Outlet profile overrides (PLAN 1.9): new routes, Go only.
+	@goOutletProfile {
+		path_regexp ^/api/(merchant/v1/outlets|admin/v1/merchants/outlets)/[^/]+/profile/?$
+	}
+	handle @goOutletProfile {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+	@goMerchantLifecycle {
+		path_regexp ^/api/admin/v1/merchants/(accounts/[^/]+/(suspend|reinstate|ban|unban|legal-entity)|outlets/[^/]+/(suspend|reinstate|ban|unban|decommission|activate))/?$
+	}
+	handle @goMerchantLifecycle {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+
+	# The merchant's public profile (PLAN 1.7): every method and sub-path.
+	@goMerchantProfile {
+		path_regexp ^/api/merchant/v1/profile(/.*)?$
+	}
+	handle @goMerchantProfile {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+	# Outlet registration, editing and the primary outlet (PLAN 1.8). The reads,
+	# availability, hours and documents under /outlets stay Express's, so these
+	# are matched by method AND path.
+	@goOutletCreate {
+		method POST
+		path_regexp ^/api/merchant/v1/outlets/?$
+	}
+	handle @goOutletCreate {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+	@goOutletEdit {
+		method PATCH
+		path_regexp ^/api/merchant/v1/outlets/[^/]+/?$
+	}
+	handle @goOutletEdit {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+	@goOutletPrimary {
+		method POST
+		path_regexp ^/api/merchant/v1/outlets/[^/]+/set-primary/?$
+	}
+	handle @goOutletPrimary {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+	# The ERP's profile and outlet review decisions (PLAN 1.7, 1.8).
+	@goMerchantReview {
+		method POST
+		path_regexp ^/api/admin/v1/merchants/(profiles|outlets)/[^/]+/(approve|reject)/?$
+	}
+	handle @goMerchantReview {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+
 	handle {
 		reverse_proxy {$EXPRESS_UPSTREAM}
 	}

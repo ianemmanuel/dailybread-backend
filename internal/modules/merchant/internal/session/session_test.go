@@ -25,7 +25,7 @@ func TestLifecycleState(t *testing.T) {
 		{"APPROVED", "", false, "PENDING_REVIEW"}, // no account: an inconsistency, logged
 		{"", "ACTIVE", true, "ACTIVE"},
 		{"", "SUSPENDED", true, "SUSPENDED"},
-		{"", "BANNED", true, "ACTIVE"}, // deriveState knows only SUSPENDED; a ban is the user's
+		{"", "BANNED", true, "BANNED"}, // a banned merchant is terminal (architecture §2.1); the app shows the ban
 	} {
 		if got := lifecycleState(c.app, c.acc, c.hasAccount); got != c.want {
 			t.Errorf("%+v: %s", c, got)

@@ -1,6 +1,11 @@
 package app
 
 import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/objectstore"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance"
@@ -12,6 +17,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/config"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/mail"
 )
 
 // modules holds every module the process builds, wired to each other.
@@ -35,12 +41,18 @@ type modules struct {
 // newModules builds the modules. It touches no database (connections are
 // used lazily), so the route tests can call it with zero Deps.
 func newModules(d Deps) modules {
+	ob := outbox.New(d.DB, d.Log)
 	m := modules{
-		internal:   auth.SharedSecret{Secret: d.Config.InternalAPISecret},
-		outbox:     outbox.New(d.DB, d.Log),
-		merchant:   merchant.New(d.DB),
+		internal: auth.SharedSecret{Secret: d.Config.InternalAPISecret},
+		outbox:   ob,
+		merchant: merchant.New(d.DB, merchant.Deps{
+			Outbox: ob,
+			Mail: &mail.SMTP{Config: mail.Config{Host: d.Config.SMTP.Host, Port: d.Config.SMTP.Port,
+				User: d.Config.SMTP.User, Pass: d.Config.SMTP.Pass, From: d.Config.SMTP.From}},
+			MerchantAppURL: d.Config.MerchantAppURL,
+		}),
 		meals:      meals.New(d.DB),
-		compliance: compliance.New(d.DB),
+		compliance: compliance.New(d.DB, compliance.Deps{Outbox: ob}),
 		finance: finance.New(d.DB, finance.Environment{
 			Production:   d.Config.IsProduction(),
 			SecretNames:  d.Config.FinanceProviderSecretNames,
@@ -76,7 +88,68 @@ func newModules(d Deps) modules {
 			Customer:    m.customer,
 		},
 	})
+	// IAM answers the verified email an invitation is accepted with.
+	m.merchant.UseEmailVerifier(m.iam)
+	// Geography answers what an outlet's point permits (manual activation).
+	m.merchant.UseGeography(outletGeography{m.geography})
+	m.merchant.UseRegistrationGeography(outletGeography{m.geography})
+	// Compliance owns outlet clearance; Merchant reads it live and asks for it to be decided.
+	m.merchant.UseClearance(outletClearance{m.compliance})
+	// The platform's private bucket serves the profile's images; disabled
+	// (R2_* unset) it answers 503 STORAGE_NOT_CONFIGURED on upload only.
+	if o := d.Config.ObjectStore; o.Enabled {
+		m.merchant.UseObjectStore(objectstore.New(objectstore.Config{Endpoint: o.Endpoint, AccessKeyID: o.AccessKeyID,
+			SecretAccessKey: o.SecretAccessKey, Bucket: o.Bucket, UploadExpiry: o.UploadExpiry, ViewExpiry: o.ViewExpiry}))
+	}
 	return m
+}
+
+// outletGeography answers merchant.OutletGeography from Geography's point
+// policy: whether ordering is effective at the point, and Geography's
+// reasons when it is not.
+type outletGeography struct{ g *geography.Module }
+
+func (o outletGeography) OrderingAt(ctx context.Context, lat, lng float64, at time.Time) (bool, []string, error) {
+	rs, err := o.g.PointPolicy(ctx, []geography.EvalPoint{{Latitude: lat, Longitude: lng}}, at)
+	if err != nil {
+		return false, nil, err
+	}
+	if len(rs) != 1 {
+		return false, nil, fmt.Errorf("point policy: %d results for 1 point", len(rs))
+	}
+	st := rs[0].Capabilities[geography.CapabilityOrdering]
+	reasons := make([]string, len(st.Reasons))
+	for i, r := range st.Reasons {
+		reasons[i] = string(r)
+	}
+	return st.Effective, reasons, nil
+}
+
+// RegistrationAt answers merchant.RegistrationGeography from Geography's
+// registration eligibility (§5.1).
+func (o outletGeography) RegistrationAt(ctx context.Context, countryID string, lat, lng float64, at time.Time) (bool, []string, error) {
+	res, err := o.g.RegistrationEligibility(ctx, countryID, geography.EvalPoint{Latitude: lat, Longitude: lng}, at)
+	if err != nil {
+		return false, nil, err
+	}
+	reasons := make([]string, len(res.Reasons))
+	for i, r := range res.Reasons {
+		reasons[i] = string(r)
+	}
+	return res.Allowed, reasons, nil
+}
+
+// outletClearance answers merchant.OutletClearance from Compliance.
+type outletClearance struct{ c *compliance.Module }
+
+func (o outletClearance) Status(ctx context.Context, outletID string, at time.Time) (string, error) {
+	v, err := o.c.OutletClearance(ctx, outletID, at)
+	return v.Status, err
+}
+
+func (o outletClearance) Recompute(ctx context.Context, outletID string, at time.Time) (string, error) {
+	v, err := o.c.RecomputeOutletClearance(ctx, outletID, at)
+	return v.Status, err
 }
 
 // enabled is THE list of modules the process runs, in mount order.

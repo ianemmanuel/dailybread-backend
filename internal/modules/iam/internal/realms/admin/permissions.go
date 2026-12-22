@@ -19,6 +19,15 @@ const (
 	PermMerchantsMealsModerate    PermissionKey = "merchants:meals:moderate"
 	// Reviewer availability (8F-2d, A2/A3).
 	PermMerchantsReviewersManageAvailability PermissionKey = "merchants:reviewers:manage_availability"
+	// Merchant Management Part 1: the merchant and outlet lifecycle in Go.
+	PermMerchantsAccountsRead        PermissionKey = "merchants:accounts:read"
+	PermMerchantsAccountsExport      PermissionKey = "merchants:accounts:export"
+	PermMerchantsAccountsSuspend     PermissionKey = "merchants:accounts:suspend"
+	PermMerchantsAccountsReinstate   PermissionKey = "merchants:accounts:reinstate"
+	PermMerchantsAccountsBan         PermissionKey = "merchants:accounts:ban"
+	PermMerchantsLegalEntitiesManage PermissionKey = "merchants:legal_entities:manage"
+	PermMerchantsOutletsRead         PermissionKey = "merchants:outlets:read"
+	PermMerchantsOutletsModerate     PermissionKey = "merchants:outlets:moderate"
 
 	PermAdminUsersProfilesRead               PermissionKey = "admin_users:profiles:read"
 	PermAdminUsersProfilesUpdate             PermissionKey = "admin_users:profiles:update"
@@ -61,6 +70,14 @@ var GoPermissionKeys = []PermissionKey{
 	PermMerchantsProfilesModerate,
 	PermMerchantsMealsModerate,
 	PermMerchantsReviewersManageAvailability,
+	PermMerchantsAccountsRead,
+	PermMerchantsAccountsExport,
+	PermMerchantsAccountsSuspend,
+	PermMerchantsAccountsReinstate,
+	PermMerchantsAccountsBan,
+	PermMerchantsLegalEntitiesManage,
+	PermMerchantsOutletsRead,
+	PermMerchantsOutletsModerate,
 	PermAdminUsersProfilesRead,
 	PermAdminUsersProfilesUpdate,
 	PermAdminUsersAccountsCreate,

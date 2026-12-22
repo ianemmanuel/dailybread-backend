@@ -1,17 +1,19 @@
 package main
 
 import (
-	"github.com/ianemmanuel/dailybread-backend/cmd/internal/harness"
-
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ianemmanuel/dailybread-backend/cmd/internal/harness"
 )
 
 // Fixture mode: create a principal for every case the session endpoints
@@ -581,6 +583,12 @@ func (r *runner) compare(c *tcase) outcome {
 	}
 	o.size = len(eb)
 	o.what = describe(string(c.realm), eb)
+	if c.realm == harness.Merchant {
+		var bad string
+		if gb, bad = stripMembership(eb, gb); bad != "" {
+			o.diffs = append(o.diffs, bad)
+		}
+	}
 	if c.provisions {
 		return r.compareProvisioned(c, o, get, eb, gb)
 	}
@@ -696,4 +704,32 @@ func runFixtures(ctx context.Context, r *runner) (ok bool, err error) {
 		return false, err
 	}
 	return ok && idOK && countriesOK, nil
+}
+
+// membershipRe is the merchant session's one additive field (merchant PLAN
+// 1.2, the only expected difference from Express): the member's role,
+// permissions and outlet scope, a flat object under data.
+var membershipRe = regexp.MustCompile(`(,)?"membership":(?:null|\{"merchantId":"[^"]*","role":"(MERCHANT_ADMIN|OUTLET_MANAGER|STAFF)","permissions":\[[^\]]*\],"outletScope":"(ALL|RESTRICTED)","outletIds":\[[^\]]*\]\})(,)?`)
+
+// stripMembership removes Go's membership field so the rest of the body must
+// still be byte-equal to Express's. It is narrow on purpose: the field must
+// appear exactly once in Go's body, never in Express's, and have exactly the
+// approved shape; anything else is reported and nothing else is excused.
+func stripMembership(express, goBody []byte) ([]byte, string) {
+	if bytes.Contains(express, []byte(`"membership"`)) {
+		return goBody, "express already serves membership: retire the harness rule"
+	}
+	found := membershipRe.FindAllIndex(goBody, -1)
+	if len(found) == 0 {
+		return goBody, "" // no membership (an unprovisioned or non-member case): compared as is
+	}
+	if len(found) != 1 || bytes.Count(goBody, []byte(`"membership"`)) != 1 {
+		return goBody, fmt.Sprintf("go-only membership: %d in go (want 1)", len(found))
+	}
+	m := membershipRe.FindSubmatch(goBody)
+	repl := []byte("")
+	if len(m[1]) > 0 && len(m[4]) > 0 {
+		repl = []byte(",") // between two fields
+	}
+	return membershipRe.ReplaceAllLiteral(goBody, repl), ""
 }

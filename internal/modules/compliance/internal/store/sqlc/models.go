@@ -3,3 +3,50 @@
 //   sqlc v1.31.1
 
 package sqlc
+
+import (
+	"database/sql/driver"
+	"fmt"
+)
+
+type OutletClearanceStatus string
+
+const (
+	OutletClearanceStatusPENDINGDOCUMENTS OutletClearanceStatus = "PENDING_DOCUMENTS"
+	OutletClearanceStatusCLEARED          OutletClearanceStatus = "CLEARED"
+)
+
+func (e *OutletClearanceStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = OutletClearanceStatus(s)
+	case string:
+		*e = OutletClearanceStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for OutletClearanceStatus: %T", src)
+	}
+	return nil
+}
+
+type NullOutletClearanceStatus struct {
+	OutletClearanceStatus OutletClearanceStatus
+	Valid                 bool // Valid is true if OutletClearanceStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullOutletClearanceStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.OutletClearanceStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.OutletClearanceStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullOutletClearanceStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.OutletClearanceStatus), nil
+}

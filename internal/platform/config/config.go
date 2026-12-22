@@ -54,6 +54,11 @@ type Config struct {
 	// FINANCE_PROVIDER_SECRET__* variables (finance.go). TEMPORARY, for the
 	// read-only finance readiness copy (Go ADR-0003 decision 10).
 	FinanceProviderSecretNames []string
+	// ObjectStore is the private R2 bucket (R2_*), the same variables as the
+	// Express backend. Enabled is false when none is set: the routes that
+	// need storage then answer 503 STORAGE_NOT_CONFIGURED; a partial set is
+	// a configuration error.
+	ObjectStore ObjectStore
 	// OSMUserAgent (GEO_USER_AGENT) identifies the ERP's boundary preview to
 	// OpenStreetMap's Nominatim, whose usage policy requires an identifying
 	// User-Agent. Optional; a generic one is used when unset.
@@ -63,6 +68,22 @@ type Config struct {
 	// characters, and never INTERNAL_PROXY_SECRET, which the Next.js apps
 	// hold. Unset: every internal route refuses (401).
 	InternalAPISecret string
+	// SMTP is the mail server, with the Express backend's names (SMTP_HOST,
+	// SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM). No SMTP_HOST: email is
+	// logged, not sent (merchant PLAN I-3).
+	SMTP SMTP
+	// MerchantAppURL (MERCHANT_APP_URL) is the merchant app's origin, for
+	// links in merchant email (invitations). Optional in development.
+	MerchantAppURL string
+}
+
+// SMTP is the mail server's settings.
+type SMTP struct {
+	Host string
+	Port int
+	User string
+	Pass string
+	From string
 }
 
 // IsProduction reports whether the process runs in production.
@@ -166,6 +187,21 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 			errs = append(errs, errors.New("INTERNAL_API_SECRET: must differ from INTERNAL_PROXY_SECRET"))
 		}
 	}
+
+	cfg.SMTP = SMTP{Host: get("SMTP_HOST", ""), User: get("SMTP_USER", ""), Pass: get("SMTP_PASS", ""),
+		From: get("SMTP_FROM", "DailyBread <no-reply@dailybread.local>")}
+	if v := get("SMTP_PORT", "587"); v != "" {
+		p, err := strconv.Atoi(v)
+		if err != nil || p <= 0 || p > 65535 {
+			errs = append(errs, fmt.Errorf("SMTP_PORT: %q is not a port", v))
+		}
+		cfg.SMTP.Port = p
+	}
+	store, storeErrs := loadObjectStore(get)
+	cfg.ObjectStore = store
+	errs = append(errs, storeErrs...)
+
+	cfg.MerchantAppURL = strings.TrimRight(get("MERCHANT_APP_URL", "http://localhost:3000"), "/")
 
 	clerk, clerkErrs := loadClerk(get, cfg.Env)
 	cfg.Clerk = clerk

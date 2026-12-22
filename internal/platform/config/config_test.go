@@ -98,3 +98,21 @@ func TestInternalAPISecret(t *testing.T) {
 		t.Errorf("a valid secret refused: %v", err)
 	}
 }
+
+// MERCHANT_APP_URL builds the invitation links: it defaults to the merchant
+// dashboard's dev port and is overridable, without a trailing slash.
+func TestMerchantAppURL(t *testing.T) {
+	for set, want := range map[string]string{
+		"":                                "http://localhost:3000",
+		"https://merchants.example.test/": "https://merchants.example.test",
+	} {
+		env := map[string]string{"DATABASE_URL": "postgres://u:p@localhost:5432/db"}
+		if set != "" {
+			env["MERCHANT_APP_URL"] = set
+		}
+		cfg, err := load(lookupFrom(env))
+		if err != nil || cfg.MerchantAppURL != want {
+			t.Errorf("MERCHANT_APP_URL %q: got %q %v, want %q", set, cfg.MerchantAppURL, err, want)
+		}
+	}
+}

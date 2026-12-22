@@ -188,12 +188,12 @@ func TestMerchantSessionBytes(t *testing.T) {
 	get, inst := sessionServer(t, dir, &navCalls{})
 	tok := func(sub string) string { return inst[auth.Merchant].Token(sub, dash) }
 	want := `{"status":"success","message":"Session fetched","data":{"state":"DRAFT","merchantUser":{"id":"mu_1","email":"m@example.test",` +
-		`"isActive":true,"isBanned":false,"banReason":null,"bannedAt":null},"application":{"id":"app_1"},"merchantAccount":null,"goLiveStatus":null}}`
+		`"isActive":true,"isBanned":false,"banReason":null,"bannedAt":null},"application":{"id":"app_1"},"merchantAccount":null,"goLiveStatus":null,"membership":null}}`
 	if got := get("/api/merchant/v1/auth/session", tok("u_m")); got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
 	want = `{"status":"success","message":"Session fetched","data":{"state":"BANNED","merchantUser":{"id":"mu_2","email":"b@example.test",` +
-		`"isActive":true,"isBanned":true,"banReason":"fraud","bannedAt":"2026-12-01T10:00:00.000Z"},"application":null,"merchantAccount":null,"goLiveStatus":null}}`
+		`"isActive":true,"isBanned":true,"banReason":"fraud","bannedAt":"2026-12-01T10:00:00.000Z"},"application":null,"merchantAccount":null,"goLiveStatus":null,"membership":null}}`
 	if got := get("/api/merchant/v1/auth/session", tok("u_banned")); got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}

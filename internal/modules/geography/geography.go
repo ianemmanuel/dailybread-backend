@@ -154,6 +154,9 @@ type (
 	DeliveryResult     = policy.DeliveryResult
 )
 
+// CapabilityOrdering is the ordering capability's key in a PointResult.
+const CapabilityOrdering = policy.Ordering
+
 // RegistrationEligibility is §5.1 for one country and point at at.
 func (m *Module) RegistrationEligibility(ctx context.Context, countryID string, p EvalPoint, at time.Time) (RegistrationResult, error) {
 	return m.eval.RegistrationEligibility(ctx, countryID, p, at)

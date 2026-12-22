@@ -23,7 +23,13 @@ cutover.
 | `ClerkWebhookEvent` | iam (the webhook inbox) | Go only | 8E |
 | `OutboxMessage` | platform/outbox (generic; each module owns its topics; iam: the admin Clerk revocations; geography: `geography.country.changed`, `geography.marketplace_area.changed`, `geography.operational_zone.changed`, `geography.restriction.changed`, `geography.outlets.left_outside` (slice 9)) | Go only | recon 05 PR B |
 | `AuditLog` | (audit; Express) | Express; **Go appends only**: system entries (below), the admin identity writes (8F-2), the Country writes (geography slice 4), the MarketplaceArea writes (slice 5) | 8E |
-| `MerchantAccount`, `MerchantApplication`, `MerchantProfile`, `Outlet`, `MerchantPayoutAccount`, `MerchantComplianceCase`, `MerchantAppeal` | merchant | Express | 8C/8D (read) |
+| `MerchantApplication`, `MerchantPayoutAccount`, `MerchantComplianceCase`, `MerchantAppeal` | merchant | Express | 8C/8D (read) |
+| `MerchantProfile` + `MerchantProfileCuisine`, `MerchantProfileDietaryTag`, `MerchantProfileBusinessCategory` | merchant (`merchant/internal/profiles`) | **Go (merchant), sole writer** (PLAN 1.7): save, publish, unpublish, the moderation flags and the ERP approve/reject. **One Express column:** `MerchantProfile.staleNotifiedAt` (the stale-flag sweep's mark; Express's writers are held by DailyBread `profile-outlet-writes.guard.test.ts`) | merchant Part 1 |
+| `ProfileFlagDelivery` | **Express** (`jobs/merchant/profile-flag-delivery.job.ts`) | **TEMPORARY migration bridge** (PLAN 1.7): which `merchant.profile.flagged` outbox messages Express has already turned into admin notifications. Go never reads or writes it, and Go writes no Express notification table. No FK. Dropped when the fan-out moves to Go | merchant Part 1 |
+| `MerchantAccount`, `Outlet` | merchant | **Split by column while Express runs** (merchant Part 1; see *Merchant Management Part 1* below) | merchant Part 1 |
+| `MerchantMember`, `MerchantMemberOutlet`, `MerchantInvitation`, `MerchantInvitationOutlet`, `MerchantSuspension`, `OutletSuspension`, `LegalEntity` | merchant (`merchant/internal/store`) | **Go (merchant), sole writer** (`TestGoIsTheSoleWriterOf`, DailyBread `merchant-writes.guard.test.ts`); Express reads `MerchantMember` (`loadMerchantContext`) | merchant Part 1 |
+| `OutletProfile`, `OutletProfileBusinessCategory`, `OutletProfileCuisine` | merchant | Written only by `merchant/internal/profiles` (PLAN 1.9; held by `TestSoleWriters`) | merchant Part 1 |
+| `BusinessCategory`, `BusinessCategoryCountry`, `OperatingFormat`, `OperatingFormatCountry` | merchant | Created by merchant Part 1's migration; read by the profile (1.7). No reference-data CRUD yet (G-6), so rows are seeded or inserted by hand | merchant Part 1 (schema) |
 | `MerchantAccount.countryId`, `Outlet` points (read) | merchant (`merchant/internal/store`, `queries/outlets.sql`), for geography through the interfaces Geography declares and Merchant implements: `geography.MerchantCountries` (`MerchantCountry`) and `geography.OutletLocations` (`OutletLocations`, non-deleted outlets by country). Geography stores no outlet data. `Outlet.cityId` has `Outlet_cityId_fkey` (RESTRICT) since migration `20261216113801`; Express checks the city's country | Express | geography slice 9 (read) |
 | `MenuItem` | meals | Express | 8D (read) |
 | `Country` | geography | **Go (geography), sole writer** (below); Express reads | geography slice 4 |
@@ -98,7 +104,7 @@ Express writes move.
 
 | Table | Go writes (IAM, from 8E) | Express keeps writing | Notes |
 |---|---|---|---|
-| `MerchantUser` | create; `externalAuthId`, `email`, `isDeleted`, `clerkUpdatedAt` | `isBanned`, `banReason`, `bannedAt`, `isActive` (ERP ban/unban) | Go's `user.deleted` sets `isDeleted`, never `isActive` |
+| `MerchantUser` | create; `externalAuthId`, `email`, `isDeleted`, `clerkUpdatedAt` | none since merchant Part 1: the ERP ban is now `MerchantAccount.status` BANNED, written by Go (merchant PLAN 1.6). `isBanned`, `banReason`, `bannedAt`, `isActive` keep bans recorded before and are only read | Go's `user.deleted` sets `isDeleted`, never `isActive` |
 | `ConsumerAccount` | create (incl. initial `fullName`, `phone`); `externalAuthId`, `email`, `deletedAt`, `clerkUpdatedAt`; `status` **only** to `DELETED`, conditionally (`WHERE status <> 'DELETED'`) | `fullName`, `phone` (`PATCH /me`), `countryId`, `suspendedAt`, `suspensionReason`; `status` only between `ACTIVE` and `SUSPENDED`, conditionally on the status read | `status` is the one shared column. The conditional updates on both sides are the guard |
 
 ## Go only: the admin identity tables and the catalog (8F-2 cutover, 2026-12-05)
@@ -142,3 +148,28 @@ fails if an UPDATE sets `fullName` or `phone`, or sets `status` to anything
 but `DELETED`, or deletes without `WHERE status <> 'DELETED'`. The Express
 side's conditional suspend and reinstate are in `admin.customer.service.ts`
 (DailyBread#56).
+
+## Merchant Management Part 1: column-split writers (interim, PLAN G-1)
+
+Go owns the merchant and outlet **lifecycle**; Express keeps the rest of these
+rows until their capabilities move (`docs/merchant/PLAN.md` §G-1). Neither
+writes the other's columns.
+
+| Table | Go writes (merchant module) | Express writes, interim | Ends |
+|---|---|---|---|
+| `MerchantAccount` | `status`, `suspensionReason`, `suspendedAt`, `suspensionUntil` (derived from `MerchantSuspension`), `bannedAt`, `banReason`, `legalEntityId`, `updatedAt` with them | the INSERT on application approval (G-1(a)); Finance's columns (commission); profile-adjacent fields it already wrote | Part 2 (applications), Finance |
+| `Outlet` | **Merchant** (`merchant/internal/outlets`): the INSERT (always `PENDING_ACTIVATION`; the clearance columns are omitted, so a new row is `PENDING_DOCUMENTS`), the merchant's edits (identity, address, pin, delivery radius and terms), the review columns (`reviewStatus`, `flagReasons`, `flaggedAt`, `reviewedAt`, `adminReviewedBy`, `rejectionReason`: the flag checks and the ERP approve/reject), `isMainOutlet` (first outlet; set-primary; cleared on decommission), and the lifecycle: `status`, `activatedAt`, `activatedByAdminId`, `decommissionedAt`, `decommissionReason`, `decommissionedByAdminId`, `adminSuspendedAt`, `adminSuspendUntil`, `adminSuspensionReason`, `updatedAt` with them. **Compliance** (`compliance/internal/clearance`, Go) is the ONLY writer of `clearanceStatus` and `clearanceUpdatedAt` (`TestOnlyComplianceWritesClearance`) | **Express, by column:** availability (`merchantDisabledAt`, `temporarilyClosedUntil`) and `adminStatus` as the compliance marker only (ACTIVE / SUSPENDED_COMPLIANCE, G-1(b)); operating hours are another table. Nothing else (DailyBread `profile-outlet-writes.guard.test.ts`) | Compliance (3.7) ends the `adminStatus` marker; the availability split ends with Part 3/4 |
+
+`Outlet.merchantId` is written only by the INSERT (`TestNoQueryMovesAnOutletToAnotherMerchant`).
+
+### Outlet clearance across the two backends (merchant PLAN 1.7/1.8)
+
+Compliance (Go) owns the rule and the stored verdict. The outlet-document **workflows** (upload, ERP review, the expiry cron) are still Express's, so they ask Go over the **Compliance internal routes**, the approved extension of the Express → Go internal exception (Go ADR-0003 §6; never gateway-routed, `X-Internal-Secret`):
+
+| Route | Use |
+|---|---|
+| `GET /internal/v1/compliance/outlets/{outletId}/clearance` | The live itemised verdict (writes nothing) |
+| `POST …/clearance/hold` | **Before** a change that can reduce clearance (a replacement upload, a rejection). Closes the outlet (`PENDING_DOCUMENTS`) and refreshes `clearanceUpdatedAt`. Express aborts the change (503 `CLEARANCE_UNAVAILABLE`) if the hold fails |
+| `POST …/clearance/recompute` | **After** the change commits. Go decides and stores the verdict. If this call fails the outlet stays closed |
+
+Failure safety: the column default is `PENDING_DOCUMENTS`; Go's reconciliation (every 5 min, `job:compliance-outlet-clearance`) closes a stale CLEARED at once but raises PENDING to CLEARED only when `clearanceUpdatedAt` is older than the 15 min hold lease, so a hold made before a slow commit is never undone; activation reads the LIVE verdict; time-based expiry and `enforcedFrom` are applied within the reconcile interval. Express reads of the stored column are unchanged. Client: DailyBread `apps/backend/src/lib/compliance/client.ts` (fails closed).
