@@ -56,7 +56,7 @@ func newRegFx(t *testing.T) *regFx {
 	user := f.one(`SELECT "id" FROM "MerchantUser" WHERE "externalAuthId" = 'user_zz_out'`)
 	g := &regGeo{allowed: true}
 	return &regFx{fixture: f, geo: g, user: user,
-		h: &Registration{Store: f.st, Geography: g, Clearance: f.clr, Now: func() time.Time { return f.clock }}}
+		h: &Registration{Store: f.st, Geography: g, Now: func() time.Time { return f.clock }}}
 }
 
 func (f *regFx) call(hf httpx.HandlerFunc, method, id, body string) outletResp {
@@ -121,9 +121,7 @@ func TestUpdateOutlet(t *testing.T) {
 
 	// Another merchant's outlet, or none, is 404; a decommissioned or suspended one is 403.
 	expect(t, f.call(f.h.Update, "PATCH", "nope", `{}`), 404, "NOT_FOUND")
-	f.one(`UPDATE "Outlet" SET "adminStatus" = 'SUSPENDED_COMPLIANCE' WHERE "id" = $1 RETURNING "id"`, id)
-	expect(t, f.call(f.h.Update, "PATCH", id, `{"phone":"1"}`), 403, "OUTLET_SUSPENDED_COMPLIANCE")
-	f.one(`UPDATE "Outlet" SET "adminStatus" = 'ACTIVE', "status" = 'SUSPENDED' WHERE "id" = $1 RETURNING "id"`, id)
+	f.one(`UPDATE "Outlet" SET "status" = 'SUSPENDED' WHERE "id" = $1 RETURNING "id"`, id)
 	expect(t, f.call(f.h.Update, "PATCH", id, `{"phone":"1"}`), 403, "OUTLET_SUSPENDED")
 }
 

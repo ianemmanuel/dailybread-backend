@@ -25,7 +25,7 @@ type fakeGeo struct {
 	err     error
 }
 
-func (g *fakeGeo) OrderingAt(context.Context, float64, float64, time.Time) (bool, []string, error) {
+func (g *fakeGeo) OrderingAt(context.Context, store.PgTx, float64, float64, time.Time) (bool, []string, error) {
 	return g.ok, g.reasons, g.err
 }
 
@@ -35,11 +35,7 @@ type fakeClearance struct {
 	err    error
 }
 
-func (c *fakeClearance) Status(context.Context, string, time.Time) (string, error) {
-	return c.status, c.err
-}
-
-func (c *fakeClearance) Recompute(context.Context, string, time.Time) (string, error) {
+func (c *fakeClearance) Status(context.Context, store.PgTx, string, time.Time) (string, error) {
 	return c.status, c.err
 }
 
@@ -268,6 +264,6 @@ type fakeInspections struct {
 	err error
 }
 
-func (i *fakeInspections) InspectionValid(context.Context, string, time.Time) (bool, error) {
+func (i *fakeInspections) InspectionValid(context.Context, store.PgTx, string, time.Time) (bool, error) {
 	return i.ok, i.err
 }

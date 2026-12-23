@@ -22,6 +22,10 @@ import (
 // DB is what IAM reads through: a pool, a connection or a transaction.
 type DB = sqlc.DBTX
 
+// PgTx is another module's own transaction, as it hands it over for a read
+// that must not take a second connection.
+type PgTx = pgx.Tx
+
 // TxDB is a pool or a transaction: anything that can also open a (nested)
 // transaction. Statements that may fail on a constraint run in their own
 // savepoint, so a caller's transaction survives the failure.

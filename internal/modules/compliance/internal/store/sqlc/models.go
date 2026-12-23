@@ -7,7 +7,395 @@ package sqlc
 import (
 	"database/sql/driver"
 	"fmt"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type AdminNotificationType string
+
+const (
+	AdminNotificationTypeCOMPLIANCECASESTALE      AdminNotificationType = "COMPLIANCE_CASE_STALE"
+	AdminNotificationTypeAPPEALSTALEUNCLAIMED     AdminNotificationType = "APPEAL_STALE_UNCLAIMED"
+	AdminNotificationTypeAPPEALESCALATED          AdminNotificationType = "APPEAL_ESCALATED"
+	AdminNotificationTypeAPPEALRESOLVED           AdminNotificationType = "APPEAL_RESOLVED"
+	AdminNotificationTypePROFILESTALEFLAGGED      AdminNotificationType = "PROFILE_STALE_FLAGGED"
+	AdminNotificationTypeZONESTATUSCHANGED        AdminNotificationType = "ZONE_STATUS_CHANGED"
+	AdminNotificationTypeZONECAPABILITYCHANGED    AdminNotificationType = "ZONE_CAPABILITY_CHANGED"
+	AdminNotificationTypeOUTLETAUTOSUSPENDED      AdminNotificationType = "OUTLET_AUTO_SUSPENDED"
+	AdminNotificationTypePROFILEFLAGGED           AdminNotificationType = "PROFILE_FLAGGED"
+	AdminNotificationTypePAYOUTACCOUNTNEEDSREVIEW AdminNotificationType = "PAYOUT_ACCOUNT_NEEDS_REVIEW"
+	AdminNotificationTypePAYOUTACCOUNTESCALATED   AdminNotificationType = "PAYOUT_ACCOUNT_ESCALATED"
+	AdminNotificationTypePAYOUTACCOUNTASSIGNED    AdminNotificationType = "PAYOUT_ACCOUNT_ASSIGNED"
+)
+
+func (e *AdminNotificationType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = AdminNotificationType(s)
+	case string:
+		*e = AdminNotificationType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for AdminNotificationType: %T", src)
+	}
+	return nil
+}
+
+type NullAdminNotificationType struct {
+	AdminNotificationType AdminNotificationType
+	Valid                 bool // Valid is true if AdminNotificationType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullAdminNotificationType) Scan(value interface{}) error {
+	if value == nil {
+		ns.AdminNotificationType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.AdminNotificationType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullAdminNotificationType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.AdminNotificationType), nil
+}
+
+type ComplianceCaseStatus string
+
+const (
+	ComplianceCaseStatusOPEN      ComplianceCaseStatus = "OPEN"
+	ComplianceCaseStatusCLAIMED   ComplianceCaseStatus = "CLAIMED"
+	ComplianceCaseStatusESCALATED ComplianceCaseStatus = "ESCALATED"
+	ComplianceCaseStatusRESOLVED  ComplianceCaseStatus = "RESOLVED"
+	ComplianceCaseStatusWAIVED    ComplianceCaseStatus = "WAIVED"
+)
+
+func (e *ComplianceCaseStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ComplianceCaseStatus(s)
+	case string:
+		*e = ComplianceCaseStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ComplianceCaseStatus: %T", src)
+	}
+	return nil
+}
+
+type NullComplianceCaseStatus struct {
+	ComplianceCaseStatus ComplianceCaseStatus
+	Valid                bool // Valid is true if ComplianceCaseStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullComplianceCaseStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.ComplianceCaseStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ComplianceCaseStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullComplianceCaseStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ComplianceCaseStatus), nil
+}
+
+type ComplianceIssueKind string
+
+const (
+	ComplianceIssueKindMISSING      ComplianceIssueKind = "MISSING"
+	ComplianceIssueKindEXPIRED      ComplianceIssueKind = "EXPIRED"
+	ComplianceIssueKindEXPIRINGSOON ComplianceIssueKind = "EXPIRING_SOON"
+	ComplianceIssueKindINVALIDATED  ComplianceIssueKind = "INVALIDATED"
+)
+
+func (e *ComplianceIssueKind) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ComplianceIssueKind(s)
+	case string:
+		*e = ComplianceIssueKind(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ComplianceIssueKind: %T", src)
+	}
+	return nil
+}
+
+type NullComplianceIssueKind struct {
+	ComplianceIssueKind ComplianceIssueKind
+	Valid               bool // Valid is true if ComplianceIssueKind is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullComplianceIssueKind) Scan(value interface{}) error {
+	if value == nil {
+		ns.ComplianceIssueKind, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ComplianceIssueKind.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullComplianceIssueKind) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ComplianceIssueKind), nil
+}
+
+type DocumentComplianceSeverity string
+
+const (
+	DocumentComplianceSeverityLOW      DocumentComplianceSeverity = "LOW"
+	DocumentComplianceSeverityMEDIUM   DocumentComplianceSeverity = "MEDIUM"
+	DocumentComplianceSeverityCRITICAL DocumentComplianceSeverity = "CRITICAL"
+)
+
+func (e *DocumentComplianceSeverity) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = DocumentComplianceSeverity(s)
+	case string:
+		*e = DocumentComplianceSeverity(s)
+	default:
+		return fmt.Errorf("unsupported scan type for DocumentComplianceSeverity: %T", src)
+	}
+	return nil
+}
+
+type NullDocumentComplianceSeverity struct {
+	DocumentComplianceSeverity DocumentComplianceSeverity
+	Valid                      bool // Valid is true if DocumentComplianceSeverity is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullDocumentComplianceSeverity) Scan(value interface{}) error {
+	if value == nil {
+		ns.DocumentComplianceSeverity, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.DocumentComplianceSeverity.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullDocumentComplianceSeverity) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.DocumentComplianceSeverity), nil
+}
+
+type DocumentScope string
+
+const (
+	DocumentScopeMERCHANT      DocumentScope = "MERCHANT"
+	DocumentScopeOUTLET        DocumentScope = "OUTLET"
+	DocumentScopeCITY          DocumentScope = "CITY"
+	DocumentScopePAYOUTACCOUNT DocumentScope = "PAYOUT_ACCOUNT"
+)
+
+func (e *DocumentScope) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = DocumentScope(s)
+	case string:
+		*e = DocumentScope(s)
+	default:
+		return fmt.Errorf("unsupported scan type for DocumentScope: %T", src)
+	}
+	return nil
+}
+
+type NullDocumentScope struct {
+	DocumentScope DocumentScope
+	Valid         bool // Valid is true if DocumentScope is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullDocumentScope) Scan(value interface{}) error {
+	if value == nil {
+		ns.DocumentScope, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.DocumentScope.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullDocumentScope) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.DocumentScope), nil
+}
+
+type DocumentTypeStatus string
+
+const (
+	DocumentTypeStatusACTIVE     DocumentTypeStatus = "ACTIVE"
+	DocumentTypeStatusINACTIVE   DocumentTypeStatus = "INACTIVE"
+	DocumentTypeStatusDEPRECATED DocumentTypeStatus = "DEPRECATED"
+	DocumentTypeStatusARCHIVED   DocumentTypeStatus = "ARCHIVED"
+)
+
+func (e *DocumentTypeStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = DocumentTypeStatus(s)
+	case string:
+		*e = DocumentTypeStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for DocumentTypeStatus: %T", src)
+	}
+	return nil
+}
+
+type NullDocumentTypeStatus struct {
+	DocumentTypeStatus DocumentTypeStatus
+	Valid              bool // Valid is true if DocumentTypeStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullDocumentTypeStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.DocumentTypeStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.DocumentTypeStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullDocumentTypeStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.DocumentTypeStatus), nil
+}
+
+type DocumentVerificationMethod string
+
+const (
+	DocumentVerificationMethodMANUAL   DocumentVerificationMethod = "MANUAL"
+	DocumentVerificationMethodEXTERNAL DocumentVerificationMethod = "EXTERNAL"
+	DocumentVerificationMethodHYBRID   DocumentVerificationMethod = "HYBRID"
+)
+
+func (e *DocumentVerificationMethod) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = DocumentVerificationMethod(s)
+	case string:
+		*e = DocumentVerificationMethod(s)
+	default:
+		return fmt.Errorf("unsupported scan type for DocumentVerificationMethod: %T", src)
+	}
+	return nil
+}
+
+type NullDocumentVerificationMethod struct {
+	DocumentVerificationMethod DocumentVerificationMethod
+	Valid                      bool // Valid is true if DocumentVerificationMethod is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullDocumentVerificationMethod) Scan(value interface{}) error {
+	if value == nil {
+		ns.DocumentVerificationMethod, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.DocumentVerificationMethod.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullDocumentVerificationMethod) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.DocumentVerificationMethod), nil
+}
+
+type MerchantNotificationType string
+
+const (
+	MerchantNotificationTypeCOMPLIANCEMISSINGDOCUMENT    MerchantNotificationType = "COMPLIANCE_MISSING_DOCUMENT"
+	MerchantNotificationTypeCOMPLIANCEEXPIRINGDOCUMENT   MerchantNotificationType = "COMPLIANCE_EXPIRING_DOCUMENT"
+	MerchantNotificationTypeCOMPLIANCEEXPIREDDOCUMENT    MerchantNotificationType = "COMPLIANCE_EXPIRED_DOCUMENT"
+	MerchantNotificationTypeCOMPLIANCECASERESOLVED       MerchantNotificationType = "COMPLIANCE_CASE_RESOLVED"
+	MerchantNotificationTypePROFILEREJECTED              MerchantNotificationType = "PROFILE_REJECTED"
+	MerchantNotificationTypePAYOUTACCOUNTMISSING         MerchantNotificationType = "PAYOUT_ACCOUNT_MISSING"
+	MerchantNotificationTypeZONESTATUSCHANGED            MerchantNotificationType = "ZONE_STATUS_CHANGED"
+	MerchantNotificationTypeZONECAPABILITYCHANGED        MerchantNotificationType = "ZONE_CAPABILITY_CHANGED"
+	MerchantNotificationTypeOUTLETDOCUMENTREJECTED       MerchantNotificationType = "OUTLET_DOCUMENT_REJECTED"
+	MerchantNotificationTypeOUTLETDOCUMENTAPPROVED       MerchantNotificationType = "OUTLET_DOCUMENT_APPROVED"
+	MerchantNotificationTypeOUTLETDOCUMENTEXPIRING       MerchantNotificationType = "OUTLET_DOCUMENT_EXPIRING"
+	MerchantNotificationTypeOUTLETSUSPENDEDCOMPLIANCE    MerchantNotificationType = "OUTLET_SUSPENDED_COMPLIANCE"
+	MerchantNotificationTypeOUTLETCOMPLIANCERESOLVED     MerchantNotificationType = "OUTLET_COMPLIANCE_RESOLVED"
+	MerchantNotificationTypeOUTLETINSPECTIONSCHEDULED    MerchantNotificationType = "OUTLET_INSPECTION_SCHEDULED"
+	MerchantNotificationTypeOUTLETINSPECTIONPASSED       MerchantNotificationType = "OUTLET_INSPECTION_PASSED"
+	MerchantNotificationTypeOUTLETINSPECTIONFAILED       MerchantNotificationType = "OUTLET_INSPECTION_FAILED"
+	MerchantNotificationTypeOUTLETINSPECTIONCANCELLED    MerchantNotificationType = "OUTLET_INSPECTION_CANCELLED"
+	MerchantNotificationTypePAYOUTVERIFICATIONFAILED     MerchantNotificationType = "PAYOUT_VERIFICATION_FAILED"
+	MerchantNotificationTypePAYOUTREVIEWREQUIRED         MerchantNotificationType = "PAYOUT_REVIEW_REQUIRED"
+	MerchantNotificationTypeMEALREJECTED                 MerchantNotificationType = "MEAL_REJECTED"
+	MerchantNotificationTypeMEALAPPROVED                 MerchantNotificationType = "MEAL_APPROVED"
+	MerchantNotificationTypeMEALSUSPENDED                MerchantNotificationType = "MEAL_SUSPENDED"
+	MerchantNotificationTypeMEALBANNED                   MerchantNotificationType = "MEAL_BANNED"
+	MerchantNotificationTypeMEALREINSTATED               MerchantNotificationType = "MEAL_REINSTATED"
+	MerchantNotificationTypeMEALOPTIONSAPPROVED          MerchantNotificationType = "MEAL_OPTIONS_APPROVED"
+	MerchantNotificationTypeMEALOPTIONSREJECTED          MerchantNotificationType = "MEAL_OPTIONS_REJECTED"
+	MerchantNotificationTypeDOCUMENTAPPROVED             MerchantNotificationType = "DOCUMENT_APPROVED"
+	MerchantNotificationTypeDOCUMENTSENTBACK             MerchantNotificationType = "DOCUMENT_SENT_BACK"
+	MerchantNotificationTypeDOCUMENTINVALIDATED          MerchantNotificationType = "DOCUMENT_INVALIDATED"
+	MerchantNotificationTypeMERCHANTSUSPENDEDCOMPLIANCE  MerchantNotificationType = "MERCHANT_SUSPENDED_COMPLIANCE"
+	MerchantNotificationTypeCOMPLIANCEREQUIREMENTCHANGED MerchantNotificationType = "COMPLIANCE_REQUIREMENT_CHANGED"
+)
+
+func (e *MerchantNotificationType) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = MerchantNotificationType(s)
+	case string:
+		*e = MerchantNotificationType(s)
+	default:
+		return fmt.Errorf("unsupported scan type for MerchantNotificationType: %T", src)
+	}
+	return nil
+}
+
+type NullMerchantNotificationType struct {
+	MerchantNotificationType MerchantNotificationType
+	Valid                    bool // Valid is true if MerchantNotificationType is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullMerchantNotificationType) Scan(value interface{}) error {
+	if value == nil {
+		ns.MerchantNotificationType, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.MerchantNotificationType.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullMerchantNotificationType) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.MerchantNotificationType), nil
+}
 
 type OutletClearanceStatus string
 
@@ -49,4 +437,233 @@ func (ns NullOutletClearanceStatus) Value() (driver.Value, error) {
 		return nil, nil
 	}
 	return string(ns.OutletClearanceStatus), nil
+}
+
+type OutletInspectionStatus string
+
+const (
+	OutletInspectionStatusSCHEDULED  OutletInspectionStatus = "SCHEDULED"
+	OutletInspectionStatusINPROGRESS OutletInspectionStatus = "IN_PROGRESS"
+	OutletInspectionStatusPASSED     OutletInspectionStatus = "PASSED"
+	OutletInspectionStatusFAILED     OutletInspectionStatus = "FAILED"
+	OutletInspectionStatusWAIVED     OutletInspectionStatus = "WAIVED"
+	OutletInspectionStatusCANCELLED  OutletInspectionStatus = "CANCELLED"
+)
+
+func (e *OutletInspectionStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = OutletInspectionStatus(s)
+	case string:
+		*e = OutletInspectionStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for OutletInspectionStatus: %T", src)
+	}
+	return nil
+}
+
+type NullOutletInspectionStatus struct {
+	OutletInspectionStatus OutletInspectionStatus
+	Valid                  bool // Valid is true if OutletInspectionStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullOutletInspectionStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.OutletInspectionStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.OutletInspectionStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullOutletInspectionStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.OutletInspectionStatus), nil
+}
+
+type RequirementEnforcementAction string
+
+const (
+	RequirementEnforcementActionWARN            RequirementEnforcementAction = "WARN"
+	RequirementEnforcementActionRESTRICTORDERS  RequirementEnforcementAction = "RESTRICT_ORDERS"
+	RequirementEnforcementActionSUSPENDOUTLET   RequirementEnforcementAction = "SUSPEND_OUTLET"
+	RequirementEnforcementActionSUSPENDMERCHANT RequirementEnforcementAction = "SUSPEND_MERCHANT"
+)
+
+func (e *RequirementEnforcementAction) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = RequirementEnforcementAction(s)
+	case string:
+		*e = RequirementEnforcementAction(s)
+	default:
+		return fmt.Errorf("unsupported scan type for RequirementEnforcementAction: %T", src)
+	}
+	return nil
+}
+
+type NullRequirementEnforcementAction struct {
+	RequirementEnforcementAction RequirementEnforcementAction
+	Valid                        bool // Valid is true if RequirementEnforcementAction is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullRequirementEnforcementAction) Scan(value interface{}) error {
+	if value == nil {
+		ns.RequirementEnforcementAction, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.RequirementEnforcementAction.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullRequirementEnforcementAction) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.RequirementEnforcementAction), nil
+}
+
+type RequirementSetReason string
+
+const (
+	RequirementSetReasonSUBMISSION   RequirementSetReason = "SUBMISSION"
+	RequirementSetReasonSCOPECHANGED RequirementSetReason = "SCOPE_CHANGED"
+	RequirementSetReasonREEVALUATION RequirementSetReason = "REEVALUATION"
+	RequirementSetReasonBACKFILL     RequirementSetReason = "BACKFILL"
+)
+
+func (e *RequirementSetReason) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = RequirementSetReason(s)
+	case string:
+		*e = RequirementSetReason(s)
+	default:
+		return fmt.Errorf("unsupported scan type for RequirementSetReason: %T", src)
+	}
+	return nil
+}
+
+type NullRequirementSetReason struct {
+	RequirementSetReason RequirementSetReason
+	Valid                bool // Valid is true if RequirementSetReason is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullRequirementSetReason) Scan(value interface{}) error {
+	if value == nil {
+		ns.RequirementSetReason, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.RequirementSetReason.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullRequirementSetReason) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.RequirementSetReason), nil
+}
+
+type ApplicationRequirementSet struct {
+	ID                      string
+	MerchantApplicationId   pgtype.Text
+	OutletApplicationId     pgtype.Text
+	Revision                int32
+	Reason                  RequirementSetReason
+	CountryId               string
+	CityId                  pgtype.Text
+	MerchantTypeId          string
+	OperatingFormatId       pgtype.Text
+	Requirements            []byte
+	ResolvedAt              pgtype.Timestamp
+	CreatedByAdminId        pgtype.Text
+	CreatedByMerchantUserId pgtype.Text
+	Justification           pgtype.Text
+	CreatedAt               pgtype.Timestamp
+}
+
+type DocumentRequirement struct {
+	ID                 string
+	RuleId             string
+	Version            int32
+	DocumentTypeId     string
+	Scope              DocumentScope
+	CountryId          string
+	CityId             pgtype.Text
+	MerchantTypeId     pgtype.Text
+	OperatingFormatId  pgtype.Text
+	IsRequired         bool
+	LegallyMandatory   bool
+	VerificationMethod DocumentVerificationMethod
+	Severity           DocumentComplianceSeverity
+	RequiresExpiry     bool
+	ExpiryWarningDays  int32
+	GracePeriodDays    int32
+	EnforcementAction  RequirementEnforcementAction
+	EffectiveFrom      pgtype.Timestamp
+	EffectiveTo        pgtype.Timestamp
+	CreatedByAdminId   pgtype.Text
+	ChangeReason       pgtype.Text
+	CreatedAt          pgtype.Timestamp
+	UpdatedAt          pgtype.Timestamp
+}
+
+type DocumentTypeConfig struct {
+	ID                   string
+	Name                 string
+	Code                 string
+	Description          pgtype.Text
+	Scope                DocumentScope
+	IsInheritable        bool
+	CountryId            string
+	CityId               pgtype.Text
+	IsRequired           bool
+	RequiresExpiry       bool
+	ExpiryWarningDays    int32
+	Instructions         pgtype.Text
+	SampleUrl            pgtype.Text
+	Status               DocumentTypeStatus
+	CreatedByAdminId     pgtype.Text
+	CreatedAt            pgtype.Timestamp
+	UpdatedAt            pgtype.Timestamp
+	DeactivatedAt        pgtype.Timestamp
+	DeactivatedByAdminId pgtype.Text
+	DeactivationReason   pgtype.Text
+	ComplianceSeverity   DocumentComplianceSeverity
+	GracePeriodDays      int32
+	EnforcedFrom         pgtype.Timestamp
+	ActivatedAt          pgtype.Timestamp
+}
+
+type MerchantComplianceCase struct {
+	ID                    string
+	MerchantId            string
+	DocumentTypeId        string
+	IssueType             ComplianceIssueKind
+	Severity              DocumentComplianceSeverity
+	Status                ComplianceCaseStatus
+	AssignedReviewerId    pgtype.Text
+	AssignedAt            pgtype.Timestamp
+	EscalatedByAdminId    pgtype.Text
+	EscalatedAt           pgtype.Timestamp
+	EscalationReason      pgtype.Text
+	ResolvedAt            pgtype.Timestamp
+	ResolvedByAdminId     pgtype.Text
+	ResolutionNote        pgtype.Text
+	NotifiedCount         int32
+	LastNotifiedAt        pgtype.Timestamp
+	CreatedAt             pgtype.Timestamp
+	UpdatedAt             pgtype.Timestamp
+	ClaimedFromEscalation bool
+	StaleNotifiedAt       pgtype.Timestamp
+	OutletId              pgtype.Text
 }

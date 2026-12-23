@@ -2,9 +2,10 @@
 -- PENDING_ACTIVATION → ACTIVE (manual activation, gated by readiness);
 -- ACTIVE ⇄ SUSPENDED (OutletSuspension records); any → DECOMMISSIONED
 -- (terminal, never deleted). merchantId is never written after create.
--- adminStatus is not written here: it is Express compliance's interim
--- marker (PLAN G-1(b)). adminSuspendedAt/adminSuspendUntil/
--- adminSuspensionReason are the platform suspension's summary, kept in step.
+-- adminStatus is legacy and written by nobody (Compliance suspends through an
+-- OutletSuspension record, source COMPLIANCE). adminSuspendedAt/
+-- adminSuspendUntil/adminSuspensionReason are the open suspensions' summary,
+-- kept in step.
 
 -- name: OutletForAdminUpdate :one
 SELECT o."id", o."merchantId", m."countryId", o."status"::text AS "status", o."adminStatus"::text AS "adminStatus",

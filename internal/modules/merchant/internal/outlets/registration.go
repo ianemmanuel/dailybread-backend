@@ -64,18 +64,17 @@ type RegistrationGeography interface {
 }
 
 // Clearance is Compliance's outlet clearance (the Compliance module owns the
-// rule and the stored value). Status is the LIVE verdict (writes nothing);
-// Recompute decides and stores it. An error is never approval.
+// rule and the stored value). Status is the LIVE verdict (writes nothing), read
+// on tx: the caller holds the outlet's lock and its only connection. An error is
+// never approval.
 type Clearance interface {
-	Status(ctx context.Context, outletID string, at time.Time) (string, error)
-	Recompute(ctx context.Context, outletID string, at time.Time) (string, error)
+	Status(ctx context.Context, tx store.PgTx, outletID string, at time.Time) (string, error)
 }
 
 // Registration serves the merchant's outlet registration and editing routes.
 type Registration struct {
 	Store     *store.Store
 	Geography RegistrationGeography
-	Clearance Clearance
 	Now       func() time.Time
 }
 
@@ -439,13 +438,11 @@ func (h *Registration) Update(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		switch {
-		case cur.Status == "DECOMMISSIONED":
+		switch cur.Status {
+		case "DECOMMISSIONED":
 			return apiErr(403, "OUTLET_DECOMMISSIONED", "This outlet has been decommissioned and cannot be edited")
-		case cur.Status == "SUSPENDED":
+		case "SUSPENDED":
 			return apiErr(403, "OUTLET_SUSPENDED", "This outlet is suspended and cannot be edited")
-		case cur.AdminStatus == "SUSPENDED_COMPLIANCE":
-			return apiErr(403, "OUTLET_SUSPENDED_COMPLIANCE", "This outlet is suspended because a required document expired. Upload a current version under Documents to restore it.")
 		}
 		set := func(p *string, old string) string {
 			if p == nil {

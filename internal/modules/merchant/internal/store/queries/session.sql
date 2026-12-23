@@ -45,14 +45,6 @@ WHERE "merchantId" = @merchant_id AND "deletedAt" IS NULL AND "merchantDisabledA
 -- name: ProfileForAccount :one
 SELECT "isPublished", "reviewStatus"::text FROM "MerchantProfile" WHERE "merchantAccountId" = $1;
 
--- name: HasOpenComplianceCase :one
--- hasOpenComplianceIssuesForCountries (admin.merchant.compliance.service.ts).
-SELECT EXISTS (
-  SELECT 1 FROM "MerchantComplianceCase" c
-  JOIN "MerchantAccount" m ON m."id" = c."merchantId"
-  WHERE c."status" IN ('OPEN', 'ESCALATED') AND m."countryId" = ANY(@country_ids::text[])
-);
-
 -- name: HasOpenAppeal :one
 -- hasOpenAppealIssuesForCountries (admin.merchant.appeal.service.ts): the
 -- application's country or the merchant's.

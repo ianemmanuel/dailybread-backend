@@ -37,8 +37,8 @@ INSERT INTO "ReviewAssignment" ("caseId", "appealId", "action", "fromAdminId", "
 VALUES (sqlc.narg(case_id), sqlc.narg(appeal_id), @action, sqlc.narg(from_admin), sqlc.narg(to_admin), sqlc.narg(by_admin), sqlc.narg(reason), @now);
 
 -- name: InsertReviewSubmission :one
-INSERT INTO "ReviewSubmission" ("caseId", "round", "submittedAt", "submittedByMerchantUserId", "snapshot", "documents", "riskMatches", "termsVersion", "createdAt")
-SELECT @case_id::text, COALESCE(max("round"), 0) + 1, @now, @merchant_user_id, @snapshot, @documents, @risk_matches, sqlc.narg(terms_version), @now
+INSERT INTO "ReviewSubmission" ("caseId", "round", "submittedAt", "submittedByMerchantUserId", "snapshot", "documents", "riskMatches", "termsVersion", "requirementSetId", "createdAt")
+SELECT @case_id::text, COALESCE(max("round"), 0) + 1, @now, @merchant_user_id, @snapshot, @documents, @risk_matches, sqlc.narg(terms_version), sqlc.narg(requirement_set_id)::text, @now
 FROM "ReviewSubmission" WHERE "caseId" = @case_id::text
 RETURNING "id", "round";
 
@@ -60,10 +60,9 @@ SELECT * FROM "ReviewSubmission" WHERE "caseId" = @case_id ORDER BY "round";
 SELECT * FROM "ReviewDecision" WHERE "caseId" = @case_id ORDER BY "decidedAt", "id";
 
 -- name: CaseRevisionItems :many
-SELECT i.*, t."name" AS "documentTypeName"
+SELECT i.*
 FROM "ReviewRevisionItem" i
 JOIN "ReviewDecision" d ON d."id" = i."decisionId"
-LEFT JOIN "DocumentTypeConfig" t ON t."id" = i."documentTypeId"
 WHERE d."caseId" = @case_id
 ORDER BY d."decidedAt", i."decisionId", i."position";
 
@@ -80,6 +79,3 @@ FROM "AdminActionReason"
 WHERE "code" = @code AND "isActive" AND ("countryId" IS NULL OR "countryId" = @country_id::text)
 ORDER BY ("countryId" IS NOT NULL) DESC
 LIMIT 1;
-
--- name: DocumentTypeInCountry :one
-SELECT EXISTS (SELECT 1 FROM "DocumentTypeConfig" WHERE "id" = @id AND "countryId" = @country_id);

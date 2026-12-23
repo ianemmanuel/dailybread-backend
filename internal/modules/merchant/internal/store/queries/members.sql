@@ -144,6 +144,15 @@ SELECT (CASE
         END)::text
 FROM "MerchantAccount" WHERE "id" = @merchant_id AND "deletedAt" IS NULL;
 
+-- name: SuspendedOnlyByCompliance :one
+-- Compliance suspended the merchant and the platform did not (one whose end
+-- has passed is over): it may still reach its documents, which is how it
+-- gets back.
+SELECT (EXISTS (SELECT 1 FROM "MerchantSuspension" s WHERE s."merchantId" = @merchant_id AND s."liftedAt" IS NULL AND s."source" = 'COMPLIANCE')
+   AND NOT EXISTS (SELECT 1 FROM "MerchantSuspension" s WHERE s."merchantId" = @merchant_id AND s."liftedAt" IS NULL AND s."source" <> 'COMPLIANCE'
+                     AND (s."endsAt" IS NULL OR s."endsAt" > @now))
+   AND EXISTS (SELECT 1 FROM "MerchantAccount" a WHERE a."id" = @merchant_id AND a."status" = 'SUSPENDED' AND a."deletedAt" IS NULL))::boolean;
+
 -- name: HasOpenApplication :one
 -- A login with a non-terminal application may not accept an invitation
 -- (architecture §2.4; PLAN A.4).

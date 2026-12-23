@@ -201,7 +201,12 @@ func requirements(ctx context.Context, d review.Documents, db store.DB, a sqlc.M
 	if d == nil {
 		return nil, errors.New("merchant: no documents source")
 	}
-	return d.ForMerchant(ctx, db, a.ID, a.CountryId, a.MerchantTypeId, now)
+	return d.For(ctx, db, Subject(a), now)
+}
+
+// Subject is the application as Compliance is told about it.
+func Subject(a sqlc.MerchantApplication) review.Subject {
+	return review.Subject{Kind: review.KindMerchant, ID: a.ID, Name: a.LegalBusinessName.String, Status: string(a.Status), CountryID: a.CountryId, MerchantTypeID: a.MerchantTypeId}
 }
 
 // Get: GET /api/merchant/v1/application
@@ -223,7 +228,7 @@ func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 	out["timeline"] = []review.TimelineEntry{}
 	c, err := h.Store.Q.CaseOfMerchantApplication(ctx, a.ID)
 	if err == nil {
-		if out["timeline"], err = review.Timeline(ctx, h.Store.Q, c.ID); err != nil {
+		if out["timeline"], err = review.Timeline(ctx, h.Store, h.Documents, c.ID); err != nil {
 			return err
 		}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -586,7 +591,10 @@ func (h *Handlers) Submit(w http.ResponseWriter, r *http.Request) error {
 		if fs := missing(a); len(fs) > 0 {
 			return &httpx.Error{Status: 400, Code: "APPLICATION_INCOMPLETE", Message: "Please complete all required fields before submitting", Fields: fs}
 		}
-		rs, err := requirements(ctx, h.Documents, tx.Tx, a, now)
+		if h.Documents == nil {
+			return errors.New("merchant: no documents source")
+		}
+		set, rs, err := h.Documents.Freeze(ctx, tx.Tx, Subject(a), user, now)
 		if err != nil {
 			return err
 		}
@@ -618,7 +626,7 @@ func (h *Handlers) Submit(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		round, err := review.Record(ctx, tx, c, review.Submission{MerchantUserID: user, Snapshot: fields(a), Documents: rs, Matches: matches,
-			TermsVersion: out.TermsVersion.String}, now)
+			TermsVersion: out.TermsVersion.String, RequirementSetID: set}, now)
 		if err != nil {
 			return err
 		}

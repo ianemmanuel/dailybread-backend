@@ -26,7 +26,7 @@ func setup(t *testing.T, db store.TxDB) *fx {
 	f := reviewtest.New(t, db)
 	k := &Kind{Store: f.Store, Documents: f.Docs, Now: f.Now}
 	return &fx{f, &Handlers{Store: f.Store, Geography: f.Gate, Documents: f.Docs, Admins: f.Admins, Now: f.Now},
-		&review.Engine{Store: f.Store, Kind: k, Admins: f.Admins, Now: f.Now}}
+		&review.Engine{Store: f.Store, Kind: k, Documents: f.Docs, Admins: f.Admins, Now: f.Now}}
 }
 
 var reviewer = []iam.PermissionKey{iam.PermMerchantsApplicationsRead, iam.PermMerchantsApplicationsReview, iam.PermMerchantsApplicationsApprove,

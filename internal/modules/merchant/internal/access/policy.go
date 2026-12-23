@@ -68,8 +68,27 @@ func From(r *http.Request) Caller {
 	return c
 }
 
+// SuspendedOnlyByCompliance implements ComplianceHold.
+func (s StoreStatus) SuspendedOnlyByCompliance(ctx context.Context, merchantID string) (bool, error) {
+	now := time.Now()
+	if s.Now != nil {
+		now = s.Now()
+	}
+	return s.Store.Q.SuspendedOnlyByCompliance(ctx, sqlc.SuspendedOnlyByComplianceParams{MerchantID: merchantID, Now: store.TS(now)})
+}
+
+// ComplianceHold answers whether Compliance, and nobody else, suspended a
+// merchant.
+type ComplianceHold interface {
+	SuspendedOnlyByCompliance(ctx context.Context, merchantID string) (bool, error)
+}
+
 // Gate builds the merchant routes' policies.
-type Gate struct{ Merchants StatusReader }
+type Gate struct {
+	Merchants StatusReader
+	// Holds is asked by Documents only.
+	Holds ComplianceHold
+}
 
 // Permission is a merchant route's policy (PLAN 1.2):
 //   - a merchant principal that IAM has not banned;
@@ -79,14 +98,26 @@ type Gate struct{ Merchants StatusReader }
 //     its session (403 INVALID_MERCHANT_STATE);
 //   - the member's role holds p (403 MERCHANT_PERMISSION_DENIED).
 func (g Gate) Permission(p Permission) auth.Policy {
-	return g.policy("merchant-permission:"+string(p), p, "")
+	return g.policy("merchant-permission:"+string(p), p, "", false)
 }
 
 // OutletPermission is Permission on a route naming an outlet in the path
 // value pathKey: an outlet outside the member's scope is 404, as if it did
 // not exist (out-of-scope ids are never 403).
 func (g Gate) OutletPermission(p Permission, pathKey string) auth.Policy {
-	return g.policy("merchant-permission:"+string(p)+":outlet", p, pathKey)
+	return g.policy("merchant-permission:"+string(p)+":outlet", p, pathKey, false)
+}
+
+// Documents is Permission (OutletPermission with a pathKey) for the documents
+// and inspections pages: it also admits a merchant that Compliance alone
+// suspended, because sending the missing document is how it gets back. One the
+// platform suspended, or a banned one, is refused as everywhere.
+func (g Gate) Documents(p Permission, pathKey string) auth.Policy {
+	tag := "merchant-permission:" + string(p)
+	if pathKey != "" {
+		tag += ":outlet"
+	}
+	return g.policy(tag+":compliance-suspended", p, pathKey, true)
 }
 
 // Member is a policy for routes any member may use whatever the merchant's
@@ -99,7 +130,7 @@ func (g Gate) Member() auth.Policy {
 	})
 }
 
-func (g Gate) policy(tag string, p Permission, pathKey string) auth.Policy {
+func (g Gate) policy(tag string, p Permission, pathKey string, documents bool) auth.Policy {
 	return auth.Gated(tag, func(r *http.Request) error {
 		c, err := caller(r)
 		if err != nil {
@@ -113,7 +144,15 @@ func (g Gate) policy(tag string, p Permission, pathKey string) auth.Policy {
 			return err
 		}
 		if status != "ACTIVE" {
-			return ErrMerchantState
+			open := false
+			if documents && status == "SUSPENDED" && g.Holds != nil {
+				if open, err = g.Holds.SuspendedOnlyByCompliance(r.Context(), c.MerchantID); err != nil {
+					return err
+				}
+			}
+			if !open {
+				return ErrMerchantState
+			}
 		}
 		if !c.Can(p) {
 			return ErrForbidden

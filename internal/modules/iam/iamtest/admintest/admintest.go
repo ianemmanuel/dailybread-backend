@@ -29,3 +29,8 @@ func WithAdminPermissions(ctx context.Context, adminID string, scope admin.Scope
 		Authority: &admin.Authority{Scope: scope, ScopeValid: true, Permissions: admin.PermissionSetOf(keys...)},
 	})
 }
+
+// PermissionSet is a set holding exactly keys.
+func PermissionSet(keys ...admin.PermissionKey) admin.PermissionSet {
+	return admin.PermissionSetOf(keys...)
+}

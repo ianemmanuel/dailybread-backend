@@ -240,35 +240,22 @@ func (q *Queries) CaseOfOutletApplication(ctx context.Context, applicationID str
 }
 
 const caseRevisionItems = `-- name: CaseRevisionItems :many
-SELECT i.id, i."decisionId", i.position, i.target, i.field, i."documentTypeId", i.message, i."createdAt", t."name" AS "documentTypeName"
+SELECT i.id, i."decisionId", i.position, i.target, i.field, i."documentTypeId", i.message, i."createdAt"
 FROM "ReviewRevisionItem" i
 JOIN "ReviewDecision" d ON d."id" = i."decisionId"
-LEFT JOIN "DocumentTypeConfig" t ON t."id" = i."documentTypeId"
 WHERE d."caseId" = $1
 ORDER BY d."decidedAt", i."decisionId", i."position"
 `
 
-type CaseRevisionItemsRow struct {
-	ID               string
-	DecisionId       string
-	Position         int32
-	Target           ReviewItemTarget
-	Field            pgtype.Text
-	DocumentTypeId   pgtype.Text
-	Message          string
-	CreatedAt        pgtype.Timestamp
-	DocumentTypeName pgtype.Text
-}
-
-func (q *Queries) CaseRevisionItems(ctx context.Context, caseID string) ([]CaseRevisionItemsRow, error) {
+func (q *Queries) CaseRevisionItems(ctx context.Context, caseID string) ([]ReviewRevisionItem, error) {
 	rows, err := q.db.Query(ctx, caseRevisionItems, caseID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []CaseRevisionItemsRow
+	var items []ReviewRevisionItem
 	for rows.Next() {
-		var i CaseRevisionItemsRow
+		var i ReviewRevisionItem
 		if err := rows.Scan(
 			&i.ID,
 			&i.DecisionId,
@@ -278,7 +265,6 @@ func (q *Queries) CaseRevisionItems(ctx context.Context, caseID string) ([]CaseR
 			&i.DocumentTypeId,
 			&i.Message,
 			&i.CreatedAt,
-			&i.DocumentTypeName,
 		); err != nil {
 			return nil, err
 		}
@@ -291,7 +277,7 @@ func (q *Queries) CaseRevisionItems(ctx context.Context, caseID string) ([]CaseR
 }
 
 const caseSubmissions = `-- name: CaseSubmissions :many
-SELECT id, "caseId", round, "submittedAt", "submittedByMerchantUserId", snapshot, documents, "riskMatches", "termsVersion", migrated, "createdAt" FROM "ReviewSubmission" WHERE "caseId" = $1 ORDER BY "round"
+SELECT id, "caseId", round, "submittedAt", "submittedByMerchantUserId", snapshot, documents, "riskMatches", "termsVersion", migrated, "createdAt", "requirementSetId" FROM "ReviewSubmission" WHERE "caseId" = $1 ORDER BY "round"
 `
 
 func (q *Queries) CaseSubmissions(ctx context.Context, caseID string) ([]ReviewSubmission, error) {
@@ -315,6 +301,7 @@ func (q *Queries) CaseSubmissions(ctx context.Context, caseID string) ([]ReviewS
 			&i.TermsVersion,
 			&i.Migrated,
 			&i.CreatedAt,
+			&i.RequirementSetId,
 		); err != nil {
 			return nil, err
 		}
@@ -324,22 +311,6 @@ func (q *Queries) CaseSubmissions(ctx context.Context, caseID string) ([]ReviewS
 		return nil, err
 	}
 	return items, nil
-}
-
-const documentTypeInCountry = `-- name: DocumentTypeInCountry :one
-SELECT EXISTS (SELECT 1 FROM "DocumentTypeConfig" WHERE "id" = $1 AND "countryId" = $2)
-`
-
-type DocumentTypeInCountryParams struct {
-	ID        string
-	CountryID string
-}
-
-func (q *Queries) DocumentTypeInCountry(ctx context.Context, arg DocumentTypeInCountryParams) (bool, error) {
-	row := q.db.QueryRow(ctx, documentTypeInCountry, arg.ID, arg.CountryID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
 
 const escalateCase = `-- name: EscalateCase :execrows
@@ -489,20 +460,21 @@ func (q *Queries) InsertReviewDecision(ctx context.Context, arg InsertReviewDeci
 }
 
 const insertReviewSubmission = `-- name: InsertReviewSubmission :one
-INSERT INTO "ReviewSubmission" ("caseId", "round", "submittedAt", "submittedByMerchantUserId", "snapshot", "documents", "riskMatches", "termsVersion", "createdAt")
-SELECT $1::text, COALESCE(max("round"), 0) + 1, $2, $3, $4, $5, $6, $7, $2
+INSERT INTO "ReviewSubmission" ("caseId", "round", "submittedAt", "submittedByMerchantUserId", "snapshot", "documents", "riskMatches", "termsVersion", "requirementSetId", "createdAt")
+SELECT $1::text, COALESCE(max("round"), 0) + 1, $2, $3, $4, $5, $6, $7, $8::text, $2
 FROM "ReviewSubmission" WHERE "caseId" = $1::text
 RETURNING "id", "round"
 `
 
 type InsertReviewSubmissionParams struct {
-	CaseID         string
-	Now            pgtype.Timestamp
-	MerchantUserID pgtype.Text
-	Snapshot       []byte
-	Documents      []byte
-	RiskMatches    []byte
-	TermsVersion   pgtype.Text
+	CaseID           string
+	Now              pgtype.Timestamp
+	MerchantUserID   pgtype.Text
+	Snapshot         []byte
+	Documents        []byte
+	RiskMatches      []byte
+	TermsVersion     pgtype.Text
+	RequirementSetID pgtype.Text
 }
 
 type InsertReviewSubmissionRow struct {
@@ -519,6 +491,7 @@ func (q *Queries) InsertReviewSubmission(ctx context.Context, arg InsertReviewSu
 		arg.Documents,
 		arg.RiskMatches,
 		arg.TermsVersion,
+		arg.RequirementSetID,
 	)
 	var i InsertReviewSubmissionRow
 	err := row.Scan(&i.ID, &i.Round)

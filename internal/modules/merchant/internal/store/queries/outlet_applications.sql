@@ -9,6 +9,12 @@ FROM "MerchantAccount" WHERE "id" = @merchant_id AND "deletedAt" IS NULL;
 -- name: OutletApplicationByID :one
 SELECT * FROM "OutletApplication" WHERE "id" = @id;
 
+-- name: OpenOutletApplicationsPage :many
+-- The applications under way, by id (Compliance's snapshot backfill).
+SELECT * FROM "OutletApplication"
+WHERE "status" IN ('SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION') AND "id" > @after_id
+ORDER BY "id" LIMIT @page_size;
+
 -- name: OutletApplicationForUpdate :one
 SELECT * FROM "OutletApplication" WHERE "id" = @id FOR UPDATE;
 
@@ -201,3 +207,21 @@ WHERE "id" = @id RETURNING *;
 INSERT INTO "OperatingFormatCountry" ("operatingFormatId", "countryId", "status", "createdAt", "updatedAt")
 VALUES (@format_id, @country_id, @status, @now, @now)
 ON CONFLICT ("operatingFormatId", "countryId") DO UPDATE SET "status" = EXCLUDED."status", "updatedAt" = EXCLUDED."updatedAt";
+
+-- name: OutletApproval :one
+-- What an outlet trades by: its latest approved application. Asked by
+-- Compliance: nothing applied to the outlet before it.
+SELECT "id", "reviewedAt" FROM "OutletApplication" WHERE "outletId" = @outlet_id AND "status" = 'APPROVED' AND "reviewedAt" IS NOT NULL
+ORDER BY "reviewedAt" DESC, "id" DESC LIMIT 1;
+
+-- name: CountReached :one
+-- The live merchants and outlets with these facts, for the impact of a
+-- requirement (Compliance asks).
+SELECT count(DISTINCT m."id")::int AS "merchants", count(o."id")::int AS "outlets"
+FROM "MerchantAccount" m
+LEFT JOIN "Outlet" o ON o."merchantId" = m."id" AND o."deletedAt" IS NULL AND o."status" <> 'DECOMMISSIONED'
+WHERE m."countryId" = @country_id AND m."deletedAt" IS NULL AND m."status" <> 'BANNED'
+  AND (sqlc.narg(merchant_type_id)::text IS NULL OR m."merchantTypeId" = sqlc.narg(merchant_type_id)::text)
+  AND (NOT @outlets::bool OR (o."id" IS NOT NULL
+    AND (sqlc.narg(city_id)::text IS NULL OR o."cityId" = sqlc.narg(city_id)::text)
+    AND (sqlc.narg(operating_format_id)::text IS NULL OR o."operatingFormatId" = sqlc.narg(operating_format_id)::text)));

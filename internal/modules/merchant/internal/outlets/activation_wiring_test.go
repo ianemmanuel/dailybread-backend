@@ -18,20 +18,15 @@ import (
 // complianceClearance is internal/app's adapter: the real Compliance module.
 type complianceClearance struct{ c *compliance.Module }
 
-func (o complianceClearance) Status(ctx context.Context, id string, at time.Time) (string, error) {
-	v, err := o.c.OutletClearance(ctx, id, at)
+func (o complianceClearance) Status(ctx context.Context, tx store.PgTx, id string, at time.Time) (string, error) {
+	v, err := o.c.OutletClearance(ctx, tx, id, at)
 	return v.Status, err
 }
 
-func (o complianceClearance) Recompute(ctx context.Context, id string, at time.Time) (string, error) {
-	v, err := o.c.RecomputeOutletClearance(ctx, id, at)
-	return v.Status, err
-}
-
-// Activation holds the outlet's row lock while it asks Compliance, and
-// Compliance answers on its own connection. If that answer took the same lock
-// the request would wait for itself for ever (Postgres sees no deadlock: the
-// first connection is idle in transaction). Only a real pool shows it.
+// Activation holds the outlet's row lock while it asks Compliance. An answer
+// that took the same lock on another connection would leave the request waiting
+// for itself for ever (Postgres sees no deadlock: the first connection is idle
+// in transaction). Only a real pool shows it.
 func TestActivationWithTheRealComplianceDoesNotWaitForItself(t *testing.T) {
 	pool := testdb.Throwaway(t)
 	one := func(sql string, args ...any) string {
@@ -55,6 +50,8 @@ func TestActivationWithTheRealComplianceDoesNotWaitForItself(t *testing.T) {
 		VALUES ($1,$2,'ZZ Wire Outlet','1 Road',-1.28,36.82,'PENDING_ACTIVATION') RETURNING "id"`, merchant, city)
 	doc := one(`INSERT INTO "DocumentTypeConfig" ("countryId","code","name","scope","status","isRequired","complianceSeverity","enforcedFrom")
 		VALUES ($1,'ZZ_PERMIT','ZZ Permit','OUTLET','ACTIVE',true,'CRITICAL','2020-01-01') RETURNING "id"`, country)
+	one(`INSERT INTO "DocumentRequirement" ("ruleId","version","documentTypeId","countryId","scope","isRequired","severity","enforcementAction","gracePeriodDays","requiresExpiry","expiryWarningDays","effectiveFrom")
+		VALUES (gen_random_uuid()::text,1,$1,$2,'OUTLET',true,'CRITICAL','RESTRICT_ORDERS',0,false,30,'2020-01-01') RETURNING "id"`, doc, country)
 
 	h := &Lifecycle{Store: store.New(pool, nil), Geography: &fakeGeo{ok: true},
 		Clearance: complianceClearance{compliance.New(pool, compliance.Deps{})}}

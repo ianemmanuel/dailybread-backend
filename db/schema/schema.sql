@@ -9,7 +9,7 @@ CREATE TYPE "StaffRole" AS ENUM ('OWNER', 'ADMIN', 'MANAGER', 'CHEF', 'STAFF');
 -- Create enum type "DocumentScope"
 CREATE TYPE "DocumentScope" AS ENUM ('MERCHANT', 'OUTLET', 'CITY', 'PAYOUT_ACCOUNT');
 -- Create enum type "DocumentStatus"
-CREATE TYPE "DocumentStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'SUPERSEDED', 'WITHDRAWN');
+CREATE TYPE "DocumentStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'SUPERSEDED', 'WITHDRAWN', 'INVALIDATED');
 -- Create enum type "DayOfWeek"
 CREATE TYPE "DayOfWeek" AS ENUM ('MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY');
 -- Create enum type "GeoStatus"
@@ -67,11 +67,11 @@ CREATE TYPE "AdminReviewAvailability" AS ENUM ('AVAILABLE', 'UNAVAILABLE');
 -- Create enum type "DocumentComplianceSeverity"
 CREATE TYPE "DocumentComplianceSeverity" AS ENUM ('LOW', 'MEDIUM', 'CRITICAL');
 -- Create enum type "ComplianceIssueKind"
-CREATE TYPE "ComplianceIssueKind" AS ENUM ('MISSING', 'EXPIRED', 'EXPIRING_SOON');
+CREATE TYPE "ComplianceIssueKind" AS ENUM ('MISSING', 'EXPIRED', 'EXPIRING_SOON', 'INVALIDATED');
 -- Create enum type "ComplianceCaseStatus"
 CREATE TYPE "ComplianceCaseStatus" AS ENUM ('OPEN', 'CLAIMED', 'ESCALATED', 'RESOLVED', 'WAIVED');
 -- Create enum type "MerchantNotificationType"
-CREATE TYPE "MerchantNotificationType" AS ENUM ('COMPLIANCE_MISSING_DOCUMENT', 'COMPLIANCE_EXPIRING_DOCUMENT', 'COMPLIANCE_EXPIRED_DOCUMENT', 'COMPLIANCE_CASE_RESOLVED', 'PROFILE_REJECTED', 'PAYOUT_ACCOUNT_MISSING', 'ZONE_STATUS_CHANGED', 'ZONE_CAPABILITY_CHANGED', 'OUTLET_DOCUMENT_REJECTED', 'OUTLET_DOCUMENT_APPROVED', 'OUTLET_DOCUMENT_EXPIRING', 'OUTLET_SUSPENDED_COMPLIANCE', 'OUTLET_COMPLIANCE_RESOLVED', 'OUTLET_INSPECTION_SCHEDULED', 'OUTLET_INSPECTION_PASSED', 'OUTLET_INSPECTION_FAILED', 'OUTLET_INSPECTION_CANCELLED', 'PAYOUT_VERIFICATION_FAILED', 'PAYOUT_REVIEW_REQUIRED', 'MEAL_REJECTED', 'MEAL_APPROVED', 'MEAL_SUSPENDED', 'MEAL_BANNED', 'MEAL_REINSTATED', 'MEAL_OPTIONS_APPROVED', 'MEAL_OPTIONS_REJECTED');
+CREATE TYPE "MerchantNotificationType" AS ENUM ('COMPLIANCE_MISSING_DOCUMENT', 'COMPLIANCE_EXPIRING_DOCUMENT', 'COMPLIANCE_EXPIRED_DOCUMENT', 'COMPLIANCE_CASE_RESOLVED', 'PROFILE_REJECTED', 'PAYOUT_ACCOUNT_MISSING', 'ZONE_STATUS_CHANGED', 'ZONE_CAPABILITY_CHANGED', 'OUTLET_DOCUMENT_REJECTED', 'OUTLET_DOCUMENT_APPROVED', 'OUTLET_DOCUMENT_EXPIRING', 'OUTLET_SUSPENDED_COMPLIANCE', 'OUTLET_COMPLIANCE_RESOLVED', 'OUTLET_INSPECTION_SCHEDULED', 'OUTLET_INSPECTION_PASSED', 'OUTLET_INSPECTION_FAILED', 'OUTLET_INSPECTION_CANCELLED', 'PAYOUT_VERIFICATION_FAILED', 'PAYOUT_REVIEW_REQUIRED', 'MEAL_REJECTED', 'MEAL_APPROVED', 'MEAL_SUSPENDED', 'MEAL_BANNED', 'MEAL_REINSTATED', 'MEAL_OPTIONS_APPROVED', 'MEAL_OPTIONS_REJECTED', 'DOCUMENT_APPROVED', 'DOCUMENT_SENT_BACK', 'DOCUMENT_INVALIDATED', 'MERCHANT_SUSPENDED_COMPLIANCE', 'COMPLIANCE_REQUIREMENT_CHANGED');
 -- Create enum type "AppealSubjectType"
 CREATE TYPE "AppealSubjectType" AS ENUM ('APPLICATION_REJECTION', 'ACCOUNT_SUSPENSION', 'ACCOUNT_BAN');
 -- Create enum type "AppealStatus"
@@ -1258,8 +1258,8 @@ CREATE TABLE "Outlet" (
   "minimumOrderMinor" integer NULL,
   -- The outlet lifecycle (architecture §2.3), written by the Go merchant
   -- module only. SUSPENDED while any OutletSuspension is active (PLAN I-4).
-  -- "adminStatus" is reduced to Express compliance's interim marker (ACTIVE /
-  -- SUSPENDED_COMPLIANCE) until Compliance moves to Go (PLAN G-1(b)).
+  -- "adminStatus" is legacy: ACTIVE on every row and written by nobody since
+  -- Part 3. It goes with the contract migration, after its Express readers.
   "status" "OutletStatus" NOT NULL DEFAULT 'PENDING_ACTIVATION',
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "activatedAt" timestamp(3) NULL,
@@ -1336,6 +1336,7 @@ CREATE TABLE "DocumentTypeConfig" (
   "complianceSeverity" "DocumentComplianceSeverity" NOT NULL DEFAULT 'MEDIUM',
   "gracePeriodDays" integer NOT NULL DEFAULT 0,
   "enforcedFrom" timestamp(3) NULL,
+  "activatedAt" timestamp(3) NULL,
   PRIMARY KEY ("id"),
   CONSTRAINT "DocumentTypeConfig_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT "DocumentTypeConfig_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE CASCADE
@@ -1753,6 +1754,8 @@ CREATE INDEX "MerchantCommissionRateHistory_merchantId_idx" ON "MerchantCommissi
 CREATE TABLE "MerchantComplianceCase" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "merchantId" text NOT NULL,
+  -- The outlet, for an outlet-level requirement; NULL: the merchant's own.
+  "outletId" text NULL,
   "documentTypeId" text NOT NULL,
   "issueType" "ComplianceIssueKind" NOT NULL,
   "severity" "DocumentComplianceSeverity" NOT NULL,
@@ -1772,8 +1775,9 @@ CREATE TABLE "MerchantComplianceCase" (
   "claimedFromEscalation" boolean NOT NULL DEFAULT false,
   "staleNotifiedAt" timestamp(3) NULL,
   PRIMARY KEY ("id"),
-  CONSTRAINT "MerchantComplianceCase_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "MerchantComplianceCase_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MerchantComplianceCase_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantComplianceCase_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantComplianceCase_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MerchantComplianceCase_assignedReviewerId_status_idx" to table: "MerchantComplianceCase"
 CREATE INDEX "MerchantComplianceCase_assignedReviewerId_status_idx" ON "MerchantComplianceCase" ("assignedReviewerId", "status");
@@ -1785,10 +1789,19 @@ CREATE INDEX "MerchantComplianceCase_escalatedByAdminId_status_idx" ON "Merchant
 CREATE INDEX "MerchantComplianceCase_merchantId_idx" ON "MerchantComplianceCase" ("merchantId");
 -- Create index "MerchantComplianceCase_status_idx" to table: "MerchantComplianceCase"
 CREATE INDEX "MerchantComplianceCase_status_idx" ON "MerchantComplianceCase" ("status");
+-- Create index "MerchantComplianceCase_outletId_idx" to table: "MerchantComplianceCase"
+CREATE INDEX "MerchantComplianceCase_outletId_idx" ON "MerchantComplianceCase" ("outletId");
+-- Hand-written (ADR-0006 §6): one unresolved case per subject and document type.
+-- Create index "MerchantComplianceCase_merchant_documentTypeId_open_key" to table: "MerchantComplianceCase"
+CREATE UNIQUE INDEX "MerchantComplianceCase_merchant_documentTypeId_open_key" ON "MerchantComplianceCase" ("merchantId", "documentTypeId") WHERE ("outletId" IS NULL AND "status" <> 'RESOLVED');
+-- Create index "MerchantComplianceCase_outlet_documentTypeId_open_key" to table: "MerchantComplianceCase"
+CREATE UNIQUE INDEX "MerchantComplianceCase_outlet_documentTypeId_open_key" ON "MerchantComplianceCase" ("outletId", "documentTypeId") WHERE ("outletId" IS NOT NULL AND "status" <> 'RESOLVED');
 -- Create "MerchantComplianceWaiver" table
 CREATE TABLE "MerchantComplianceWaiver" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "merchantId" text NOT NULL,
+  -- The outlet, for an outlet-level requirement; NULL: the merchant's own.
+  "outletId" text NULL,
   "documentTypeId" text NOT NULL,
   "reason" text NOT NULL,
   "expiresAt" timestamp(3) NOT NULL,
@@ -1799,8 +1812,9 @@ CREATE TABLE "MerchantComplianceWaiver" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
-  CONSTRAINT "MerchantComplianceWaiver_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "MerchantComplianceWaiver_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MerchantComplianceWaiver_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantComplianceWaiver_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantComplianceWaiver_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MerchantComplianceWaiver_documentTypeId_idx" to table: "MerchantComplianceWaiver"
 CREATE INDEX "MerchantComplianceWaiver_documentTypeId_idx" ON "MerchantComplianceWaiver" ("documentTypeId");
@@ -1808,6 +1822,8 @@ CREATE INDEX "MerchantComplianceWaiver_documentTypeId_idx" ON "MerchantComplianc
 CREATE INDEX "MerchantComplianceWaiver_expiresAt_idx" ON "MerchantComplianceWaiver" ("expiresAt");
 -- Create index "MerchantComplianceWaiver_merchantId_idx" to table: "MerchantComplianceWaiver"
 CREATE INDEX "MerchantComplianceWaiver_merchantId_idx" ON "MerchantComplianceWaiver" ("merchantId");
+-- Create index "MerchantComplianceWaiver_outletId_idx" to table: "MerchantComplianceWaiver"
+CREATE INDEX "MerchantComplianceWaiver_outletId_idx" ON "MerchantComplianceWaiver" ("outletId");
 -- Create "MerchantPayoutAccount" table
 CREATE TABLE "MerchantPayoutAccount" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -1899,11 +1915,28 @@ CREATE TABLE "MerchantDocument" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "payoutAccountId" text NULL,
+  "lastExpiryReminderDaysOut" integer NULL,
+  -- Who uploaded it (NULL: uploaded before Part 3).
+  "submittedByMerchantUserId" text NULL,
+  -- The upload it was registered from; one upload registers once.
+  "uploadId" text NULL,
+  -- What the server read from storage. "sealedAt": copied to its permanent
+  -- key and hashed on submission. Hashed without "sealedAt": an older file,
+  -- whose integrity is only known from "hashedAt" onward.
+  "contentSha256" text NULL,
+  "contentEtag" text NULL,
+  "hashedAt" timestamp(3) NULL,
+  "sealedAt" timestamp(3) NULL,
+  -- No longer valid for a reason other than its expiry.
+  "invalidatedAt" timestamp(3) NULL,
   PRIMARY KEY ("id"),
-  CONSTRAINT "MerchantDocument_applicationId_fkey" FOREIGN KEY ("applicationId") REFERENCES "MerchantApplication" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MerchantDocument_submittedByMerchantUserId_fkey" FOREIGN KEY ("submittedByMerchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "MerchantDocument_content_check" CHECK ((("contentSha256" IS NULL) = ("hashedAt" IS NULL)) AND ("sealedAt" IS NULL OR ("contentSha256" IS NOT NULL AND "contentEtag" IS NOT NULL))),
+  CONSTRAINT "MerchantDocument_applicationId_fkey" FOREIGN KEY ("applicationId") REFERENCES "MerchantApplication" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "MerchantDocument_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT "MerchantDocument_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "MerchantDocument_payoutAccountId_fkey" FOREIGN KEY ("payoutAccountId") REFERENCES "MerchantPayoutAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MerchantDocument_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MerchantDocument_payoutAccountId_fkey" FOREIGN KEY ("payoutAccountId") REFERENCES "MerchantPayoutAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MerchantDocument_applicationId_idx" to table: "MerchantDocument"
 CREATE INDEX "MerchantDocument_applicationId_idx" ON "MerchantDocument" ("applicationId");
@@ -1917,6 +1950,17 @@ CREATE INDEX "MerchantDocument_merchantId_idx" ON "MerchantDocument" ("merchantI
 CREATE INDEX "MerchantDocument_payoutAccountId_idx" ON "MerchantDocument" ("payoutAccountId");
 -- Create index "MerchantDocument_status_idx" to table: "MerchantDocument"
 CREATE INDEX "MerchantDocument_status_idx" ON "MerchantDocument" ("status");
+-- Hand-written partial indexes (ADR-0006 §6): one document in force and one
+-- replacement waiting (or sent back) per merchant and type; one per type of an
+-- application that has no merchant yet. Payout proofs are Finance's.
+-- Create index "MerchantDocument_merchantId_documentTypeId_current_key" to table: "MerchantDocument"
+CREATE UNIQUE INDEX "MerchantDocument_merchantId_documentTypeId_current_key" ON "MerchantDocument" ("merchantId", "documentTypeId") WHERE ("supersededAt" IS NULL AND "payoutAccountId" IS NULL AND "status" NOT IN ('PENDING', 'REJECTED', 'SUPERSEDED', 'WITHDRAWN'));
+-- Create index "MerchantDocument_merchantId_documentTypeId_pending_key" to table: "MerchantDocument"
+CREATE UNIQUE INDEX "MerchantDocument_merchantId_documentTypeId_pending_key" ON "MerchantDocument" ("merchantId", "documentTypeId") WHERE ("supersededAt" IS NULL AND "payoutAccountId" IS NULL AND "status" IN ('PENDING', 'REJECTED'));
+-- Create index "MerchantDocument_applicationId_documentTypeId_current_key" to table: "MerchantDocument"
+CREATE UNIQUE INDEX "MerchantDocument_applicationId_documentTypeId_current_key" ON "MerchantDocument" ("applicationId", "documentTypeId") WHERE ("supersededAt" IS NULL AND "merchantId" IS NULL AND "payoutAccountId" IS NULL);
+-- Create index "MerchantDocument_uploadId_key" to table: "MerchantDocument"
+CREATE UNIQUE INDEX "MerchantDocument_uploadId_key" ON "MerchantDocument" ("uploadId");
 -- Create "MerchantNotification" table
 CREATE TABLE "MerchantNotification" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -2084,18 +2128,39 @@ CREATE TABLE "OutletDocument" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "lastExpiryReminderDaysOut" integer NULL,
+  -- Who uploaded it (NULL: uploaded before Part 3).
+  "submittedByMerchantUserId" text NULL,
+  -- The upload it was registered from; one upload registers once.
+  "uploadId" text NULL,
+  -- What the server read from storage. "sealedAt": copied to its permanent
+  -- key and hashed on submission. Hashed without "sealedAt": an older file,
+  -- whose integrity is only known from "hashedAt" onward.
+  "contentSha256" text NULL,
+  "contentEtag" text NULL,
+  "hashedAt" timestamp(3) NULL,
+  "sealedAt" timestamp(3) NULL,
+  -- No longer valid for a reason other than its expiry.
+  "invalidatedAt" timestamp(3) NULL,
   PRIMARY KEY ("id"),
   -- Hand-written (ADR-0006 §6).
   CONSTRAINT "OutletDocument_owner_check" CHECK ("outletId" IS NOT NULL OR "outletApplicationId" IS NOT NULL),
+  CONSTRAINT "OutletDocument_submittedByMerchantUserId_fkey" FOREIGN KEY ("submittedByMerchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "OutletDocument_content_check" CHECK ((("contentSha256" IS NULL) = ("hashedAt" IS NULL)) AND ("sealedAt" IS NULL OR ("contentSha256" IS NOT NULL AND "contentEtag" IS NOT NULL))),
   CONSTRAINT "OutletDocument_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT "OutletDocument_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "OutletDocument_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "OutletDocument_documentTypeId_idx" to table: "OutletDocument"
 CREATE INDEX "OutletDocument_documentTypeId_idx" ON "OutletDocument" ("documentTypeId");
 -- Create index "OutletDocument_expiryDate_idx" to table: "OutletDocument"
 CREATE INDEX "OutletDocument_expiryDate_idx" ON "OutletDocument" ("expiryDate");
--- Create index "OutletDocument_outletId_documentTypeId_supersededAt_key" to table: "OutletDocument"
-CREATE UNIQUE INDEX "OutletDocument_outletId_documentTypeId_supersededAt_key" ON "OutletDocument" ("outletId", "documentTypeId", "supersededAt");
+-- Create index "OutletDocument_outletId_documentTypeId_idx" to table: "OutletDocument"
+CREATE INDEX "OutletDocument_outletId_documentTypeId_idx" ON "OutletDocument" ("outletId", "documentTypeId");
+-- Create index "OutletDocument_outletId_documentTypeId_current_key" to table: "OutletDocument"
+CREATE UNIQUE INDEX "OutletDocument_outletId_documentTypeId_current_key" ON "OutletDocument" ("outletId", "documentTypeId") WHERE ("supersededAt" IS NULL AND "status" NOT IN ('PENDING', 'REJECTED', 'SUPERSEDED', 'WITHDRAWN'));
+-- Create index "OutletDocument_outletId_documentTypeId_pending_key" to table: "OutletDocument"
+CREATE UNIQUE INDEX "OutletDocument_outletId_documentTypeId_pending_key" ON "OutletDocument" ("outletId", "documentTypeId") WHERE ("supersededAt" IS NULL AND "status" IN ('PENDING', 'REJECTED'));
+-- Create index "OutletDocument_uploadId_key" to table: "OutletDocument"
+CREATE UNIQUE INDEX "OutletDocument_uploadId_key" ON "OutletDocument" ("uploadId");
 -- Create index "OutletDocument_outletId_idx" to table: "OutletDocument"
 CREATE INDEX "OutletDocument_outletId_idx" ON "OutletDocument" ("outletId");
 -- Create index "OutletDocument_status_idx" to table: "OutletDocument"
@@ -2143,10 +2208,20 @@ CREATE TABLE "OutletInspection" (
   "waiveReason" text NULL,
   "photos" text[] NULL,
   "notes" text NULL,
+  -- Who recorded the outcome, the waiver or the cancellation.
+  "decidedByAdminId" text NULL,
+  -- After a failure: when the outlet must have fixed what was found, and the
+  -- inspection this one re-checks.
+  "remediationDueAt" timestamp(3) NULL,
+  "previousInspectionId" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
-  CONSTRAINT "OutletInspection_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "OutletInspection_scheduledByAdminId_fkey" FOREIGN KEY ("scheduledByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "OutletInspection_inspectorAdminId_fkey" FOREIGN KEY ("inspectorAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "OutletInspection_decidedByAdminId_fkey" FOREIGN KEY ("decidedByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "OutletInspection_previousInspectionId_fkey" FOREIGN KEY ("previousInspectionId") REFERENCES "OutletInspection" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OutletInspection_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "OutletInspection_outletId_idx" to table: "OutletInspection"
 CREATE INDEX "OutletInspection_outletId_idx" ON "OutletInspection" ("outletId");
@@ -2154,6 +2229,9 @@ CREATE INDEX "OutletInspection_outletId_idx" ON "OutletInspection" ("outletId");
 CREATE INDEX "OutletInspection_scheduledFor_idx" ON "OutletInspection" ("scheduledFor");
 -- Create index "OutletInspection_status_idx" to table: "OutletInspection"
 CREATE INDEX "OutletInspection_status_idx" ON "OutletInspection" ("status");
+-- Hand-written (ADR-0006 §6): one inspection under way per outlet.
+-- Create index "OutletInspection_outletId_active_key" to table: "OutletInspection"
+CREATE UNIQUE INDEX "OutletInspection_outletId_active_key" ON "OutletInspection" ("outletId") WHERE ("status" IN ('SCHEDULED', 'IN_PROGRESS'));
 -- Create "OutletOperatingHours" table
 CREATE TABLE "OutletOperatingHours" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -2560,6 +2638,8 @@ CREATE TABLE "MerchantSuspension" (
 );
 -- Create index "MerchantSuspension_merchantId_open_idx" to table: "MerchantSuspension"
 CREATE INDEX "MerchantSuspension_merchantId_open_idx" ON "MerchantSuspension" ("merchantId") WHERE ("liftedAt" IS NULL);
+-- Create index "MerchantSuspension_merchantId_compliance_open_key" to table: "MerchantSuspension"
+CREATE UNIQUE INDEX "MerchantSuspension_merchantId_compliance_open_key" ON "MerchantSuspension" ("merchantId") WHERE ("liftedAt" IS NULL AND "source" = 'COMPLIANCE');
 -- Create "OutletSuspension" table
 -- One suspension of an outlet (PLAN I-4), as MerchantSuspension.
 CREATE TABLE "OutletSuspension" (
@@ -2585,6 +2665,8 @@ CREATE TABLE "OutletSuspension" (
 );
 -- Create index "OutletSuspension_outletId_open_idx" to table: "OutletSuspension"
 CREATE INDEX "OutletSuspension_outletId_open_idx" ON "OutletSuspension" ("outletId") WHERE ("liftedAt" IS NULL);
+-- Create index "OutletSuspension_outletId_compliance_open_key" to table: "OutletSuspension"
+CREATE UNIQUE INDEX "OutletSuspension_outletId_compliance_open_key" ON "OutletSuspension" ("outletId") WHERE ("liftedAt" IS NULL AND "source" = 'COMPLIANCE');
 -- Create "MerchantProfileBusinessCategory" table
 CREATE TABLE "MerchantProfileBusinessCategory" (
   "merchantProfileId" text NOT NULL,
@@ -2766,6 +2848,8 @@ CREATE TABLE "ReviewSubmission" (
   -- The anti-bypass matches found at submission (reviewers only).
   "riskMatches" jsonb NOT NULL DEFAULT '[]',
   "termsVersion" text NULL,
+  -- The requirements it answered (Compliance; NULL before Part 3).
+  "requirementSetId" text NULL,
   "migrated" boolean NOT NULL DEFAULT false,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
@@ -2876,3 +2960,198 @@ ALTER TABLE "MerchantApplication" ADD CONSTRAINT "MerchantApplication_appealId_f
 CREATE UNIQUE INDEX "MerchantApplication_appealId_key" ON "MerchantApplication" ("appealId");
 -- Modify "OutletDocument" table
 ALTER TABLE "OutletDocument" ADD CONSTRAINT "OutletDocument_outletApplicationId_fkey" FOREIGN KEY ("outletApplicationId") REFERENCES "OutletApplication" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
+-- ---------------------------------------------------------------------------
+-- Documents and compliance (merchant Part 3)
+-- ---------------------------------------------------------------------------
+-- Create enum type "DocumentVerificationMethod"
+CREATE TYPE "DocumentVerificationMethod" AS ENUM ('MANUAL', 'EXTERNAL', 'HYBRID');
+-- Create enum type "RequirementEnforcementAction"
+CREATE TYPE "RequirementEnforcementAction" AS ENUM ('WARN', 'RESTRICT_ORDERS', 'SUSPEND_OUTLET', 'SUSPEND_MERCHANT');
+-- Create enum type "RequirementSetReason"
+CREATE TYPE "RequirementSetReason" AS ENUM ('SUBMISSION', 'SCOPE_CHANGED', 'REEVALUATION', 'BACKFILL');
+-- Create enum type "DocumentDecisionKind"
+CREATE TYPE "DocumentDecisionKind" AS ENUM ('VERIFIED', 'SENT_BACK', 'INVALIDATED');
+-- Create "DocumentRequirement" table
+-- When a document type is asked for, and what follows when it is not there
+-- (architecture §5.2). A row is one version of a rule ("ruleId"); a change
+-- closes the version in force and adds the next, so what applied at any time
+-- can be read back. Only "effectiveTo" is ever updated.
+CREATE TABLE "DocumentRequirement" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "ruleId" text NOT NULL,
+  "version" integer NOT NULL,
+  "documentTypeId" text NOT NULL,
+  -- MERCHANT or OUTLET.
+  "scope" "DocumentScope" NOT NULL,
+  "countryId" text NOT NULL,
+  -- NULL in each of these: any.
+  "cityId" text NULL,
+  "merchantTypeId" text NULL,
+  "operatingFormatId" text NULL,
+  "isRequired" boolean NOT NULL,
+  -- Required by law: no narrower rule, waiver or override removes it.
+  "legallyMandatory" boolean NOT NULL DEFAULT false,
+  "verificationMethod" "DocumentVerificationMethod" NOT NULL DEFAULT 'MANUAL',
+  "severity" "DocumentComplianceSeverity" NOT NULL,
+  "requiresExpiry" boolean NOT NULL,
+  "expiryWarningDays" integer NOT NULL,
+  "gracePeriodDays" integer NOT NULL,
+  "enforcementAction" "RequirementEnforcementAction" NOT NULL,
+  "effectiveFrom" timestamp(3) NOT NULL,
+  "effectiveTo" timestamp(3) NULL,
+  "createdByAdminId" text NULL,
+  "changeReason" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "DocumentRequirement_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "DocumentRequirement_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "DocumentRequirement_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "DocumentRequirement_merchantTypeId_fkey" FOREIGN KEY ("merchantTypeId") REFERENCES "MerchantType" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "DocumentRequirement_operatingFormatId_fkey" FOREIGN KEY ("operatingFormatId") REFERENCES "OperatingFormat" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "DocumentRequirement_createdByAdminId_fkey" FOREIGN KEY ("createdByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "DocumentRequirement_scope_check" CHECK ("scope" IN ('MERCHANT', 'OUTLET') AND ("scope" = 'OUTLET' OR ("cityId" IS NULL AND "operatingFormatId" IS NULL))),
+  CONSTRAINT "DocumentRequirement_action_check" CHECK (("enforcementAction" <> 'SUSPEND_OUTLET' OR "scope" = 'OUTLET') AND ("enforcementAction" <> 'SUSPEND_MERCHANT' OR "scope" = 'MERCHANT')),
+  CONSTRAINT "DocumentRequirement_legal_check" CHECK ("isRequired" OR NOT "legallyMandatory"),
+  -- What the law requires has no grace period.
+  CONSTRAINT "DocumentRequirement_legal_grace_check" CHECK ("gracePeriodDays" = 0 OR NOT "legallyMandatory"),
+  CONSTRAINT "DocumentRequirement_values_check" CHECK ("version" >= 1 AND "expiryWarningDays" BETWEEN 0 AND 365 AND "gracePeriodDays" BETWEEN 0 AND 365),
+  CONSTRAINT "DocumentRequirement_period_check" CHECK ("effectiveTo" IS NULL OR "effectiveTo" >= "effectiveFrom")
+);
+-- Create index "DocumentRequirement_ruleId_version_key" to table: "DocumentRequirement"
+CREATE UNIQUE INDEX "DocumentRequirement_ruleId_version_key" ON "DocumentRequirement" ("ruleId", "version");
+-- Create index "DocumentRequirement_countryId_scope_idx" to table: "DocumentRequirement"
+CREATE INDEX "DocumentRequirement_countryId_scope_idx" ON "DocumentRequirement" ("countryId", "scope");
+-- Create index "DocumentRequirement_cityId_idx" to table: "DocumentRequirement"
+CREATE INDEX "DocumentRequirement_cityId_idx" ON "DocumentRequirement" ("cityId");
+-- Create index "DocumentRequirement_open_key" to table: "DocumentRequirement"
+-- One open rule for the same type and applicability.
+CREATE UNIQUE INDEX "DocumentRequirement_open_key" ON "DocumentRequirement" ("documentTypeId", (COALESCE("cityId", '')), (COALESCE("merchantTypeId", '')), (COALESCE("operatingFormatId", ''))) WHERE ("effectiveTo" IS NULL);
+-- Create "ApplicationRequirementSet" table
+-- The requirements an application answers, frozen at submission (architecture
+-- §5.2): every one that applied, optional ones and those without a document
+-- included. Append-only; an application is held to its latest.
+-- Append-only: a trigger refuses every UPDATE and DELETE. It is only in
+-- migration 20261222230957, because Atlas's community edition refuses functions
+-- in this file; TestAppendOnlyRecords holds it.
+CREATE TABLE "ApplicationRequirementSet" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "merchantApplicationId" text NULL,
+  "outletApplicationId" text NULL,
+  "revision" integer NOT NULL,
+  "reason" "RequirementSetReason" NOT NULL,
+  -- What they were resolved for.
+  "countryId" text NOT NULL,
+  "cityId" text NULL,
+  "merchantTypeId" text NOT NULL,
+  "operatingFormatId" text NULL,
+  "requirements" jsonb NOT NULL,
+  "resolvedAt" timestamp(3) NOT NULL,
+  "createdByAdminId" text NULL,
+  "createdByMerchantUserId" text NULL,
+  "justification" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "ApplicationRequirementSet_merchantApplicationId_fkey" FOREIGN KEY ("merchantApplicationId") REFERENCES "MerchantApplication" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "ApplicationRequirementSet_outletApplicationId_fkey" FOREIGN KEY ("outletApplicationId") REFERENCES "OutletApplication" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "ApplicationRequirementSet_createdByAdminId_fkey" FOREIGN KEY ("createdByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "ApplicationRequirementSet_createdByMerchantUserId_fkey" FOREIGN KEY ("createdByMerchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "ApplicationRequirementSet_owner_check" CHECK (("merchantApplicationId" IS NULL) <> ("outletApplicationId" IS NULL)),
+  CONSTRAINT "ApplicationRequirementSet_revision_check" CHECK ("revision" >= 1),
+  CONSTRAINT "ApplicationRequirementSet_reevaluation_check" CHECK ("reason" <> 'REEVALUATION' OR ("createdByAdminId" IS NOT NULL AND "justification" IS NOT NULL))
+);
+-- Create index "ApplicationRequirementSet_merchantApplicationId_revision_key" to table: "ApplicationRequirementSet"
+CREATE UNIQUE INDEX "ApplicationRequirementSet_merchantApplicationId_revision_key" ON "ApplicationRequirementSet" ("merchantApplicationId", "revision");
+-- Create index "ApplicationRequirementSet_outletApplicationId_revision_key" to table: "ApplicationRequirementSet"
+CREATE UNIQUE INDEX "ApplicationRequirementSet_outletApplicationId_revision_key" ON "ApplicationRequirementSet" ("outletApplicationId", "revision");
+-- Modify "ReviewSubmission" table
+ALTER TABLE "ReviewSubmission" ADD CONSTRAINT "ReviewSubmission_requirementSetId_fkey" FOREIGN KEY ("requirementSetId") REFERENCES "ApplicationRequirementSet" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
+-- Create "DocumentDecision" table
+-- Each decision on a document, with the exact version and content decided on.
+-- Append-only.
+-- Append-only: a trigger refuses every UPDATE and DELETE. It is only in
+-- migration 20261222230957, because Atlas's community edition refuses functions
+-- in this file; TestAppendOnlyRecords holds it.
+CREATE TABLE "DocumentDecision" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "merchantDocumentId" text NULL,
+  "outletDocumentId" text NULL,
+  "documentVersion" integer NOT NULL,
+  -- NULL: decided before its file was hashed.
+  "contentSha256" text NULL,
+  "kind" "DocumentDecisionKind" NOT NULL,
+  "previousStatus" "DocumentStatus" NOT NULL,
+  "reasonCode" text NULL,
+  -- What the merchant is told.
+  "message" text NULL,
+  -- Admins only.
+  "internalNote" text NULL,
+  -- The submission under review, for an application's document.
+  "reviewSubmissionId" text NULL,
+  "decidedByAdminId" text NOT NULL,
+  "decidedAt" timestamp(3) NOT NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "DocumentDecision_merchantDocumentId_fkey" FOREIGN KEY ("merchantDocumentId") REFERENCES "MerchantDocument" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "DocumentDecision_outletDocumentId_fkey" FOREIGN KEY ("outletDocumentId") REFERENCES "OutletDocument" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "DocumentDecision_reviewSubmissionId_fkey" FOREIGN KEY ("reviewSubmissionId") REFERENCES "ReviewSubmission" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "DocumentDecision_decidedByAdminId_fkey" FOREIGN KEY ("decidedByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "DocumentDecision_document_check" CHECK (("merchantDocumentId" IS NULL) <> ("outletDocumentId" IS NULL)),
+  CONSTRAINT "DocumentDecision_reason_check" CHECK ("kind" = 'VERIFIED' OR ("reasonCode" IS NOT NULL AND "message" IS NOT NULL))
+);
+-- Create index "DocumentDecision_merchantDocumentId_idx" to table: "DocumentDecision"
+CREATE INDEX "DocumentDecision_merchantDocumentId_idx" ON "DocumentDecision" ("merchantDocumentId");
+-- Create index "DocumentDecision_outletDocumentId_idx" to table: "DocumentDecision"
+CREATE INDEX "DocumentDecision_outletDocumentId_idx" ON "DocumentDecision" ("outletDocumentId");
+-- Create "InspectionEvidence" table
+-- The files of an inspection, sealed like documents. None is added or removed
+-- once the inspection has its outcome.
+CREATE TABLE "InspectionEvidence" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "inspectionId" text NOT NULL,
+  "storageKey" text NOT NULL,
+  "mimeType" text NULL,
+  "fileSize" integer NULL,
+  "uploadId" text NULL,
+  -- NULL: attached before Part 3, never hashed.
+  "contentSha256" text NULL,
+  "contentEtag" text NULL,
+  "hashedAt" timestamp(3) NULL,
+  "sealedAt" timestamp(3) NULL,
+  "uploadedByAdminId" text NULL,
+  "uploadedAt" timestamp(3) NOT NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "InspectionEvidence_inspectionId_fkey" FOREIGN KEY ("inspectionId") REFERENCES "OutletInspection" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "InspectionEvidence_uploadedByAdminId_fkey" FOREIGN KEY ("uploadedByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "InspectionEvidence_content_check" CHECK ((("contentSha256" IS NULL) = ("hashedAt" IS NULL)) AND ("sealedAt" IS NULL OR ("contentSha256" IS NOT NULL AND "contentEtag" IS NOT NULL)))
+);
+-- Create index "InspectionEvidence_inspectionId_storageKey_key" to table: "InspectionEvidence"
+CREATE UNIQUE INDEX "InspectionEvidence_inspectionId_storageKey_key" ON "InspectionEvidence" ("inspectionId", "storageKey");
+-- Create index "InspectionEvidence_uploadId_key" to table: "InspectionEvidence"
+CREATE UNIQUE INDEX "InspectionEvidence_uploadId_key" ON "InspectionEvidence" ("uploadId");
+-- Create "PayoutAccountProof" table
+-- Finance's proof of ownership of a payout account. It is not a compliance
+-- document: Finance decides on it with the account.
+CREATE TABLE "PayoutAccountProof" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "payoutAccountId" text NOT NULL,
+  "documentTypeId" text NOT NULL,
+  "storageKey" text NOT NULL,
+  "documentName" text NULL,
+  "fileSize" integer NULL,
+  "mimeType" text NULL,
+  "status" "DocumentStatus" NOT NULL DEFAULT 'PENDING',
+  "uploadedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "PayoutAccountProof_payoutAccountId_fkey" FOREIGN KEY ("payoutAccountId") REFERENCES "MerchantPayoutAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "PayoutAccountProof_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create index "PayoutAccountProof_payoutAccountId_idx" to table: "PayoutAccountProof"
+CREATE INDEX "PayoutAccountProof_payoutAccountId_idx" ON "PayoutAccountProof" ("payoutAccountId");

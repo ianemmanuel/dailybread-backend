@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
@@ -71,7 +72,9 @@ type submissionView struct {
 	Documents    []map[string]any `json:"documents"`
 	RiskMatches  []Match          `json:"riskMatches"`
 	TermsVersion *string          `json:"termsVersion"`
-	Migrated     bool             `json:"migrated"`
+	// RequirementSetID is the frozen requirements it was sent under.
+	RequirementSetID *string `json:"requirementSetId"`
+	Migrated         bool    `json:"migrated"`
 }
 
 // ItemView is one thing a revision asked for.
@@ -216,15 +219,34 @@ func Assignments(ctx context.Context, admins Admins, rows []sqlc.ReviewAssignmen
 }
 
 // Items reads the revision items of a case by decision id.
-func Items(ctx context.Context, q *sqlc.Queries, caseID string) (map[string][]ItemView, error) {
-	rows, err := q.CaseRevisionItems(ctx, caseID)
+func Items(ctx context.Context, st *store.Store, docs Documents, caseID string) (map[string][]ItemView, error) {
+	rows, err := st.Q.CaseRevisionItems(ctx, caseID)
 	if err != nil {
 		return nil, err
 	}
+	var types []string
+	for _, i := range rows {
+		if i.DocumentTypeId.Valid {
+			types = append(types, i.DocumentTypeId.String)
+		}
+	}
+	names := map[string]string{}
+	if len(types) > 0 {
+		if docs == nil {
+			return nil, errNoDocuments
+		}
+		if names, err = docs.TypeNames(ctx, st.DB(), types); err != nil {
+			return nil, err
+		}
+	}
 	out := map[string][]ItemView{}
 	for _, i := range rows {
+		var typeName *string
+		if n, ok := names[i.DocumentTypeId.String]; ok {
+			typeName = &n
+		}
 		out[i.DecisionId] = append(out[i.DecisionId], ItemView{Target: string(i.Target), Field: sp(i.Field),
-			DocumentTypeID: sp(i.DocumentTypeId), DocumentTypeName: sp(i.DocumentTypeName), Message: i.Message})
+			DocumentTypeID: sp(i.DocumentTypeId), DocumentTypeName: typeName, Message: i.Message})
 	}
 	return out, nil
 }
@@ -284,7 +306,7 @@ func (e *Engine) Detail(ctx context.Context, a Actor, id string) (map[string]any
 	if err != nil {
 		return nil, err
 	}
-	items, err := Items(ctx, q, c.Case.ID)
+	items, err := Items(ctx, e.Store, e.Documents, c.Case.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +333,7 @@ func (e *Engine) Detail(ctx context.Context, a Actor, id string) (map[string]any
 	}
 	for _, s := range subs {
 		sv := submissionView{ID: s.ID, Round: s.Round, SubmittedAt: httpx.Time(s.SubmittedAt.Time), Snapshot: s.Snapshot,
-			TermsVersion: sp(s.TermsVersion), Migrated: s.Migrated}
+			TermsVersion: sp(s.TermsVersion), RequirementSetID: sp(s.RequirementSetId), Migrated: s.Migrated}
 		if err := json.Unmarshal(s.Documents, &sv.Documents); err != nil {
 			return nil, err
 		}

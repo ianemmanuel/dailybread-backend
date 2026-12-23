@@ -27,7 +27,7 @@ import (
 // MerchantSessionAccount and MerchantGoLiveStatus, field for field and in the
 // order Express builds them.
 
-// Contributor answers IAM's MerchantSessions and MerchantNavFlags.
+// Contributor answers IAM's MerchantSessions and two of its MerchantNavFlags.
 type Contributor struct{ q *sqlc.Queries }
 
 // New reads through db (a pool, or a transaction in tests).
@@ -55,6 +55,9 @@ type sessionAccount struct {
 	Status            string      `json:"status"`
 	SuspendedAt       *httpx.Time `json:"suspendedAt"`
 	SuspensionUntil   *httpx.Time `json:"suspensionUntil"`
+	// DocumentsOpen: Compliance alone suspended it, so its documents pages
+	// stay open to it (access.Gate.Documents).
+	DocumentsOpen bool `json:"documentsOpen"`
 }
 
 // membership is the session's answer about the member (PLAN 1.2): its role,
@@ -115,7 +118,13 @@ func (c *Contributor) MerchantLifecycle(ctx context.Context, merchantUserID stri
 	}
 	switch {
 	case err == nil:
-		out.Account = sessionAccount{
+		open := false
+		if acc.Status == "SUSPENDED" {
+			if open, err = c.q.SuspendedOnlyByCompliance(ctx, sqlc.SuspendedOnlyByComplianceParams{MerchantID: acc.ID, Now: pgtype.Timestamp{Time: time.Now().UTC(), Valid: true}}); err != nil {
+				return out, err
+			}
+		}
+		out.Account = sessionAccount{DocumentsOpen: open,
 			ID: acc.ID, Status: string(acc.Status), CountryID: acc.CountryId, MerchantTypeID: acc.MerchantTypeId,
 			LegalBusinessName: acc.LegalBusinessName, SuspensionReason: text(acc.SuspensionReason),
 			SuspendedAt: ts(acc.SuspendedAt), SuspensionUntil: ts(acc.SuspensionUntil),
@@ -250,15 +259,8 @@ func goLive(hasVerifiedPayout bool, payoutState string, hasActiveOutlet bool, pr
 	return s
 }
 
-// HasOpenComplianceIssues implements iam.MerchantNavFlags.
-func (c *Contributor) HasOpenComplianceIssues(ctx context.Context, countryIDs []string) (bool, error) {
-	if len(countryIDs) == 0 {
-		return false, nil
-	}
-	return c.q.HasOpenComplianceCase(ctx, countryIDs)
-}
-
-// HasOpenAppealIssues implements iam.MerchantNavFlags.
+// HasOpenAppealIssues implements two of iam.MerchantNavFlags with
+// HasFlaggedProfiles; the third dot is Compliance's (internal/app).
 func (c *Contributor) HasOpenAppealIssues(ctx context.Context, countryIDs []string) (bool, error) {
 	if len(countryIDs) == 0 {
 		return false, nil
@@ -291,7 +293,6 @@ func ts(t pgtype.Timestamp) *httpx.Time {
 
 var (
 	_ iam.MerchantSessions = (*Contributor)(nil)
-	_ iam.MerchantNavFlags = (*Contributor)(nil)
 )
 
 // OpenApplicationCounts implements the caseload half of

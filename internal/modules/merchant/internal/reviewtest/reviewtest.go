@@ -22,6 +22,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/iamtest/merchanttest"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/review"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/suspensions"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
 
@@ -79,41 +80,71 @@ func (a *Admins) AdminNames(_ context.Context, ids []string) (map[string]string,
 // Documents is Compliance, as internal/app adapts it.
 type Documents struct{ C *compliance.Module }
 
-func reqs(rs []compliance.ApplicationRequirement, err error) ([]review.Requirement, error) {
+func application(s review.Subject) compliance.Application {
+	return compliance.Application{Kind: compliance.Kind(s.Kind), ID: s.ID, Name: s.Name, Status: s.Status, MerchantID: s.MerchantID, OutletID: s.OutletID,
+		Facts: compliance.Facts{CountryID: s.CountryID, CityID: s.CityID, MerchantTypeID: s.MerchantTypeID, OperatingFormatID: s.FormatID}}
+}
+
+func reqs(rs []compliance.ApplicationRequirement) []review.Requirement {
 	out := make([]review.Requirement, len(rs))
 	for i, r := range rs {
-		out[i] = review.Requirement{DocumentTypeID: r.DocumentTypeID, Name: r.Name, Required: r.Required, Overridable: r.Overridable, Standing: r.Standing}
+		out[i] = review.Requirement{DocumentTypeID: r.DocumentTypeID, Name: r.Name, Required: r.Required, LegallyMandatory: r.LegallyMandatory, Overridable: r.Overridable(), Standing: r.Standing}
 		if d := r.Document; d != nil {
 			out[i].Uploaded = true
-			out[i].Document = &review.Document{ID: d.ID, DocumentTypeID: d.DocumentTypeID, StorageKey: d.StorageKey, Status: d.Status, Version: d.Version}
+			out[i].Document = &review.Document{ID: d.ID, DocumentTypeID: d.TypeID, Status: d.Status, Version: d.Version, ContentSHA256: d.SHA256}
 		}
 	}
-	return out, err
+	return out
 }
 
-// ForMerchant implements review.Documents.
-func (d Documents) ForMerchant(ctx context.Context, db store.DB, app, country, mtype string, now time.Time) ([]review.Requirement, error) {
-	return reqs(d.C.MerchantApplicationRequirements(ctx, db, app, country, mtype, now))
+// For implements review.Documents.
+func (d Documents) For(ctx context.Context, db store.DB, s review.Subject, now time.Time) ([]review.Requirement, error) {
+	rs, err := d.C.ApplicationRequirements(ctx, db, application(s), now)
+	return reqs(rs), err
 }
 
-// ForOutlet implements review.Documents.
-func (d Documents) ForOutlet(ctx context.Context, db store.DB, app, outlet, country, city, mtype string, now time.Time) ([]review.Requirement, error) {
-	return reqs(d.C.OutletApplicationRequirements(ctx, db, app, outlet, country, city, mtype, now))
+// Freeze implements review.Documents.
+func (d Documents) Freeze(ctx context.Context, tx store.PgTx, s review.Subject, user string, now time.Time) (string, []review.Requirement, error) {
+	id, rs, err := d.C.FreezeRequirements(ctx, tx, application(s), user, now)
+	return id, reqs(rs), err
 }
 
-// AttachToMerchant implements review.Documents.
-func (d Documents) AttachToMerchant(ctx context.Context, db store.DB, app, merchant string, now time.Time) error {
-	return d.C.AttachToMerchant(ctx, db, app, merchant, now)
-}
-
-// AttachToOutlet implements review.Documents.
-func (d Documents) AttachToOutlet(ctx context.Context, db store.DB, app, outlet string, now time.Time) error {
-	return d.C.AttachToOutlet(ctx, db, app, outlet, now)
+// Attach implements review.Documents.
+func (d Documents) Attach(ctx context.Context, tx store.PgTx, s review.Subject, owner, admin string, now time.Time) error {
+	return d.C.ApplicationApproved(ctx, tx, application(s), owner, admin, now)
 }
 
 // DiscardDraft implements review.Documents.
 func (d Documents) DiscardDraft(ctx context.Context, db store.DB, app string) ([]string, error) {
 	return d.C.DiscardDraftDocuments(ctx, db, app)
+}
+
+// TypeInCountry implements review.Documents.
+func (d Documents) TypeInCountry(ctx context.Context, db store.DB, id, country string) (bool, error) {
+	return d.C.DocumentTypeInCountry(ctx, db, id, country)
+}
+
+// TypeNames implements review.Documents.
+func (d Documents) TypeNames(ctx context.Context, db store.DB, ids []string) (map[string]string, error) {
+	return d.C.DocumentTypeNames(ctx, db, ids)
+}
+
+// Counts implements review.Documents.
+func (d Documents) Counts(ctx context.Context, db store.DB, ids []string) (map[string]int, error) {
+	return d.C.ApplicationDocumentCounts(ctx, db, ids)
+}
+
+// Suspensions are the real COMPLIANCE suspension records.
+type Suspensions struct{}
+
+// Apply implements compliance.Suspensions.
+func (Suspensions) Apply(ctx context.Context, tx compliance.Tx, kind compliance.Kind, id, reason string, by compliance.Actor, now time.Time) (bool, error) {
+	return suspensions.Apply(ctx, tx, string(kind), id, reason, store.Actor(by), now)
+}
+
+// Lift implements compliance.Suspensions.
+func (Suspensions) Lift(ctx context.Context, tx compliance.Tx, kind compliance.Kind, id, reason string, by compliance.Actor, now time.Time) (bool, error) {
+	return suspensions.Lift(ctx, tx, string(kind), id, reason, store.Actor(by), now)
 }
 
 // Gate is Geography's onboarding answer.
@@ -153,6 +184,7 @@ func New(t *testing.T, db store.TxDB) *Fx {
 	t.Helper()
 	f := &Fx{T: t, DB: db, Store: store.New(db, nil), Docs: Documents{compliance.New(db, compliance.Deps{})}, Admins: &Admins{}, Gate: &Gate{},
 		Clock: time.Date(2027, 1, 4, 8, 0, 0, 0, time.UTC)}
+	f.Docs.C.UseSuspensions(Suspensions{})
 	f.Country = f.One(`INSERT INTO "Country" ("name","code","currency","phoneCode","slug","status") VALUES ('ZZ Review','ZZRV','KES','+99971','zz-review','ACTIVE') RETURNING "id"`)
 	f.Elsewhere = f.One(`INSERT INTO "Country" ("name","code","currency","phoneCode","slug","status") VALUES ('ZZ Elsewhere','ZZEW','KES','+99972','zz-elsewhere','ACTIVE') RETURNING "id"`)
 	f.City = f.One(`INSERT INTO "City" ("name","countryId","status") VALUES ('ZZ Review City',$1,'ACTIVE') RETURNING "id"`, f.Country)
@@ -199,11 +231,24 @@ func (f *Fx) Count(sql string, args ...any) int {
 
 func (f *Fx) seq() string { f.n++; return string(rune('a'+f.n/26)) + string(rune('a'+f.n%26)) }
 
-// DocType adds a document type to the country.
+// DocType adds a document type to the country, and the rule that asks for it
+// (since long before the fixture's clock). A CRITICAL one stops trading.
 func (f *Fx) DocType(scope, severity string, required bool) string {
+	return f.Rule(scope, severity, required, false)
+}
+
+// Rule is DocType, for a document the law may ask for.
+func (f *Fx) Rule(scope, severity string, required, legal bool) string {
 	c := "ZZ_" + scope + "_" + f.seq()
-	return f.One(`INSERT INTO "DocumentTypeConfig" ("name","code","scope","countryId","isRequired","requiresExpiry","complianceSeverity")
+	id := f.One(`INSERT INTO "DocumentTypeConfig" ("name","code","scope","countryId","isRequired","requiresExpiry","complianceSeverity")
 		VALUES ($1,$1,$2,$3,$4,false,$5) RETURNING "id"`, c, scope, f.Country, required, severity)
+	action := "WARN"
+	if required && severity == "CRITICAL" {
+		action = "RESTRICT_ORDERS"
+	}
+	f.Exec(`INSERT INTO "DocumentRequirement" ("ruleId","version","documentTypeId","countryId","scope","isRequired","legallyMandatory","severity","enforcementAction","gracePeriodDays","requiresExpiry","expiryWarningDays","effectiveFrom")
+		VALUES (gen_random_uuid()::text,1,$1,$2,$3,$4,$5,$6,$7,0,false,30,'2020-01-01')`, id, f.Country, scope, required, legal, severity, action)
+	return id
 }
 
 // User adds a merchant login.
@@ -311,6 +356,11 @@ func (f *Fx) Merchant(country string) (merchant, user string) {
 		"ownerLastName","businessAddress","userId","status") VALUES ($1,$2,$3,$4,$5,$6,'O','W','Road',$7,'ACTIVE') RETURNING "id"`,
 		f.Type, app, country, "ZZ Biz "+s, "biz-"+s+"@example.test", "+99971000"+s, user)
 	f.Exec(`INSERT INTO "MerchantMember" ("merchantId","merchantUserId","role","status","outletScope","joinedAt") VALUES ($1,$2,'MERCHANT_ADMIN','ACTIVE','ALL',now())`, merchant, user)
+	if country == f.Country { // its documents are in order
+		for _, t := range []string{f.Critical, f.Medium} {
+			f.Exec(`INSERT INTO "MerchantDocument" ("merchantId","documentTypeId","storageKey","documentName","status") VALUES ($1,$2,$3,'a.pdf','APPROVED')`, merchant, t, "k/"+f.seq())
+		}
+	}
 	return merchant, user
 }
 

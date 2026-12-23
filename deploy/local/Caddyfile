@@ -99,8 +99,8 @@
 
 	# Merchant Management Part 1 (docs/merchant/PLAN.md 1.10): the team and
 	# invitation API (new, all methods); the merchant account lifecycle and
-	# legal entities; the outlet lifecycle (POST only: the outlet reads,
-	# approve/reject, documents and inspections stay in Express).
+	# legal entities; the outlet lifecycle (POST only: the outlet reads
+	# stay in Express).
 	# A named matcher ANDs different matcher types, so paths and the regexp
 	# are two matchers.
 	@goMerchantTeam {
@@ -143,16 +143,37 @@
 	# Applications, their review, appeals and operating formats (merchant PLAN
 	# Part 2): every method and sub-path. An outlet is no longer created by
 	# POST /api/merchant/v1/outlets, but by an approved outlet application.
-	# Document upload (/api/merchant/v1/documents*) and the ERP's document
-	# decisions stay Express's.
 	@goApplications {
 		path_regexp ^/api/(merchant/v1/(application|outlet-applications|operating-formats)|admin/v1/merchants/(applications|outlet-applications|appeals|operating-formats))(/.*)?$
 	}
 	handle @goApplications {
 		reverse_proxy {$GO_UPSTREAM}
 	}
+	# Documents, requirements, compliance and inspections (merchant PLAN Part 3):
+	# every method and sub-path. The one path of Finance's under
+	# /merchants/compliance, the reminder to add a payout account, stays in
+	# Express and is listed first.
+	@expressPayoutNotice {
+		method POST
+		path_regexp ^/api/admin/v1/merchants/compliance/merchant/[^/]+/notify-payout/?$
+	}
+	handle @expressPayoutNotice {
+		reverse_proxy {$EXPRESS_UPSTREAM}
+	}
+	@goComplianceMerchant {
+		path_regexp ^/api/merchant/v1/((documents|account-documents)(/.*)?|outlets/[^/]+/(documents|inspections)(/.*)?)$
+	}
+	handle @goComplianceMerchant {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+	@goComplianceAdmin {
+		path_regexp ^/api/admin/v1/(document-types(/.*)?|merchants/((documents|outlet-documents|outlet-inspections|compliance)(/.*)?|accounts/[^/]+/documents/?|outlets/[^/]+/(documents|inspections)(/.*)?))$
+	}
+	handle @goComplianceAdmin {
+		reverse_proxy {$GO_UPSTREAM}
+	}
 	# Outlet editing and the primary outlet (PLAN 1.8). The reads,
-	# availability, hours and documents under /outlets stay Express's, so these
+	# availability and hours under /outlets stay Express's, so these
 	# are matched by method AND path.
 	@goOutletEdit {
 		method PATCH
