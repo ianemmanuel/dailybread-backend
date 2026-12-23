@@ -25,12 +25,12 @@ GROUP BY "cityId";
 
 -- name: OutletStatusCountsForCity :many
 -- A city's non-deleted outlets by lifecycle (the ERP's city snapshot), under
--- the snapshot's keys: ACTIVE; SUSPENDED (a platform suspension, or the
--- interim compliance marker, PLAN G-1(b)); BANNED (= DECOMMISSIONED, the
+-- the snapshot's keys: ACTIVE; SUSPENDED (by the platform or
+-- by Compliance); BANNED (= DECOMMISSIONED, the
 -- snapshot's existing name); PENDING_ACTIVATION is its own key.
 SELECT (CASE
           WHEN "status" = 'DECOMMISSIONED' THEN 'BANNED'
-          WHEN "status" = 'SUSPENDED' OR "adminStatus" = 'SUSPENDED_COMPLIANCE' THEN 'SUSPENDED'
+          WHEN "status" = 'SUSPENDED' THEN 'SUSPENDED'
           ELSE "status"::text
         END)::text AS "adminStatus", count(*)::int AS "total"
 FROM "Outlet"

@@ -13,6 +13,12 @@ LIMIT 1;
 -- name: ApplicationByID :one
 SELECT * FROM "MerchantApplication" WHERE "id" = @id;
 
+-- name: OpenMerchantApplicationsPage :many
+-- The applications under way, by id (Compliance's snapshot backfill).
+SELECT * FROM "MerchantApplication"
+WHERE "status" IN ('SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION') AND "id" > @after_id
+ORDER BY "id" LIMIT @page_size;
+
 -- name: ApplicationForUpdate :one
 SELECT * FROM "MerchantApplication" WHERE "id" = @id FOR UPDATE;
 
@@ -199,8 +205,7 @@ SELECT a."id", a."userId", a."countryId", a."merchantTypeId", a."otherMerchantTy
        a."businessEmail", a."businessPhone", a."ownerFirstName", a."ownerLastName", a."ownerPhone", a."ownerEmail", a."status"::text AS "status",
        a."submittedAt", a."reviewedAt", a."approvedAt", a."withdrawnAt", a."revisionCount", a."createdAt", a."updatedAt",
        c."name" AS "countryName", c."code" AS "countryCode", t."name" AS "merchantTypeName",
-       k."id" AS "caseId", k."assignedReviewerId", k."assignedAt", k."escalatedByAdminId", k."escalatedAt", COALESCE(k."riskLevel"::text, 'STANDARD')::text AS "riskLevel",
-       (SELECT count(*) FROM "MerchantDocument" d WHERE d."applicationId" = a."id" AND d."supersededAt" IS NULL)::int AS "documentCount"
+       k."id" AS "caseId", k."assignedReviewerId", k."assignedAt", k."escalatedByAdminId", k."escalatedAt", COALESCE(k."riskLevel"::text, 'STANDARD')::text AS "riskLevel"
 FROM "MerchantApplication" a
 JOIN "Country" c ON c."id" = a."countryId"
 JOIN "MerchantType" t ON t."id" = a."merchantTypeId"

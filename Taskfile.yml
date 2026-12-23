@@ -71,6 +71,10 @@ tasks:
     desc: "Admin permission catalog sync (8F plan §4): -- sync (dry run), -- sync -apply, -- sync -apply -confirm-removals"
     cmds: ['go run ./cmd/admincatalog {{.CLI_ARGS}}']
 
+  compliancebackfill:
+    desc: "One-off after the merchant_documents_compliance migration (merchant PLAN Part 3): requirement sets of open applications, hashes of files stored before sealing. Idempotent"
+    cmds: ['go run ./cmd/compliancebackfill']
+
   superadmin:
     desc: "Create (or re-invite) a super admin: -- -email you@example.com -name \"First Last\"; break-glass: -- -lock|-unlock admin@example.com -reason \"…\" [-yes] (any admin, super admins included; audited). Needs CLERK_ADMIN_SECRET_KEY"
     cmds: ['go run ./cmd/superadmin {{.CLI_ARGS}}']

@@ -75,6 +75,45 @@ func (q *Queries) CountOutletApplications(ctx context.Context, arg CountOutletAp
 	return column_1, err
 }
 
+const countReached = `-- name: CountReached :one
+SELECT count(DISTINCT m."id")::int AS "merchants", count(o."id")::int AS "outlets"
+FROM "MerchantAccount" m
+LEFT JOIN "Outlet" o ON o."merchantId" = m."id" AND o."deletedAt" IS NULL AND o."status" <> 'DECOMMISSIONED'
+WHERE m."countryId" = $1 AND m."deletedAt" IS NULL AND m."status" <> 'BANNED'
+  AND ($2::text IS NULL OR m."merchantTypeId" = $2::text)
+  AND (NOT $3::bool OR (o."id" IS NOT NULL
+    AND ($4::text IS NULL OR o."cityId" = $4::text)
+    AND ($5::text IS NULL OR o."operatingFormatId" = $5::text)))
+`
+
+type CountReachedParams struct {
+	CountryID         string
+	MerchantTypeID    pgtype.Text
+	Outlets           bool
+	CityID            pgtype.Text
+	OperatingFormatID pgtype.Text
+}
+
+type CountReachedRow struct {
+	Merchants int32
+	Outlets   int32
+}
+
+// The live merchants and outlets with these facts, for the impact of a
+// requirement (Compliance asks).
+func (q *Queries) CountReached(ctx context.Context, arg CountReachedParams) (CountReachedRow, error) {
+	row := q.db.QueryRow(ctx, countReached,
+		arg.CountryID,
+		arg.MerchantTypeID,
+		arg.Outlets,
+		arg.CityID,
+		arg.OperatingFormatID,
+	)
+	var i CountReachedRow
+	err := row.Scan(&i.Merchants, &i.Outlets)
+	return i, err
+}
+
 const formatForUpdate = `-- name: FormatForUpdate :one
 SELECT id, code, name, description, status, "createdByAdminId", "createdAt", "updatedAt" FROM "OperatingFormat" WHERE "id" = $1 FOR UPDATE
 `
@@ -697,6 +736,67 @@ func (q *Queries) OpenOutletApplicationCount(ctx context.Context, merchantID str
 	return column_1, err
 }
 
+const openOutletApplicationsPage = `-- name: OpenOutletApplicationsPage :many
+SELECT id, "merchantId", "countryId", kind, "outletId", status, "operatingFormatId", "cityId", name, "addressLine1", "addressLine2", neighborhood, "postalCode", latitude, longitude, phone, email, bio, "deliveryRadius", "deliveryFeeMinor", "minimumOrderMinor", "revisionCount", "submittedAt", "reviewedAt", "withdrawnAt", "createdByMerchantUserId", "createdAt", "updatedAt" FROM "OutletApplication"
+WHERE "status" IN ('SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION') AND "id" > $1
+ORDER BY "id" LIMIT $2
+`
+
+type OpenOutletApplicationsPageParams struct {
+	AfterID  string
+	PageSize int32
+}
+
+// The applications under way, by id (Compliance's snapshot backfill).
+func (q *Queries) OpenOutletApplicationsPage(ctx context.Context, arg OpenOutletApplicationsPageParams) ([]OutletApplication, error) {
+	rows, err := q.db.Query(ctx, openOutletApplicationsPage, arg.AfterID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OutletApplication
+	for rows.Next() {
+		var i OutletApplication
+		if err := rows.Scan(
+			&i.ID,
+			&i.MerchantId,
+			&i.CountryId,
+			&i.Kind,
+			&i.OutletId,
+			&i.Status,
+			&i.OperatingFormatId,
+			&i.CityId,
+			&i.Name,
+			&i.AddressLine1,
+			&i.AddressLine2,
+			&i.Neighborhood,
+			&i.PostalCode,
+			&i.Latitude,
+			&i.Longitude,
+			&i.Phone,
+			&i.Email,
+			&i.Bio,
+			&i.DeliveryRadius,
+			&i.DeliveryFeeMinor,
+			&i.MinimumOrderMinor,
+			&i.RevisionCount,
+			&i.SubmittedAt,
+			&i.ReviewedAt,
+			&i.WithdrawnAt,
+			&i.CreatedByMerchantUserId,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const outletApplicationByID = `-- name: OutletApplicationByID :one
 SELECT id, "merchantId", "countryId", kind, "outletId", status, "operatingFormatId", "cityId", name, "addressLine1", "addressLine2", neighborhood, "postalCode", latitude, longitude, phone, email, bio, "deliveryRadius", "deliveryFeeMinor", "minimumOrderMinor", "revisionCount", "submittedAt", "reviewedAt", "withdrawnAt", "createdByMerchantUserId", "createdAt", "updatedAt" FROM "OutletApplication" WHERE "id" = $1
 `
@@ -774,6 +874,25 @@ func (q *Queries) OutletApplicationForUpdate(ctx context.Context, id string) (Ou
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
+	return i, err
+}
+
+const outletApproval = `-- name: OutletApproval :one
+SELECT "id", "reviewedAt" FROM "OutletApplication" WHERE "outletId" = $1 AND "status" = 'APPROVED' AND "reviewedAt" IS NOT NULL
+ORDER BY "reviewedAt" DESC, "id" DESC LIMIT 1
+`
+
+type OutletApprovalRow struct {
+	ID         string
+	ReviewedAt pgtype.Timestamp
+}
+
+// What an outlet trades by: its latest approved application. Asked by
+// Compliance: nothing applied to the outlet before it.
+func (q *Queries) OutletApproval(ctx context.Context, outletID pgtype.Text) (OutletApprovalRow, error) {
+	row := q.db.QueryRow(ctx, outletApproval, outletID)
+	var i OutletApprovalRow
+	err := row.Scan(&i.ID, &i.ReviewedAt)
 	return i, err
 }
 

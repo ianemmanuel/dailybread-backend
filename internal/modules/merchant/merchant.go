@@ -17,6 +17,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/access"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/appeals"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/applications"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/custody"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/events"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/formats"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/members"
@@ -27,6 +28,8 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/review"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/session"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/suspensions"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/mail"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
@@ -85,6 +88,7 @@ type Module struct {
 	outReview *review.Engine
 	formats   *formats.Handlers
 	appeals   *appeals.Handlers
+	custody   *custody.Contract
 }
 
 // New returns the module over db (a pool, or a transaction in tests).
@@ -100,9 +104,11 @@ func New(db store.TxDB, d Deps) *Module {
 	appKind := &applications.Kind{Store: st}
 	register := &outlets.Registration{Store: st}
 	outKind := &outlets.Kind{Reg: register}
+	appReview, outReview := &review.Engine{Store: st, Kind: appKind}, &review.Engine{Store: st, Kind: outKind}
+	status := access.StoreStatus{Store: st}
 	return &Module{
 		store:     st,
-		gate:      access.Gate{Merchants: access.StoreStatus{Store: st}},
+		gate:      access.Gate{Merchants: status, Holds: status},
 		tenants:   &access.Tenants{Store: st},
 		sessions:  sessions,
 		countries: store.NewCountries(db),
@@ -115,11 +121,12 @@ func New(db store.TxDB, d Deps) *Module {
 		register:  register,
 		apps:      &applications.Handlers{Store: st},
 		appKind:   appKind,
-		appReview: &review.Engine{Store: st, Kind: appKind},
+		appReview: appReview,
 		outApps:   &outlets.Applications{Kind: outKind},
-		outReview: &review.Engine{Store: st, Kind: outKind},
+		outReview: outReview,
 		formats:   &formats.Handlers{Store: st},
 		appeals:   &appeals.Handlers{Store: st},
+		custody:   &custody.Contract{Merchants: appReview, Outlets: outReview},
 	}
 }
 
@@ -135,8 +142,8 @@ func (m *Module) UseGeography(g OutletGeography) { m.lifecycle.Geography = g }
 // for an outlet's point.
 type RegistrationGeography = outlets.RegistrationGeography
 
-// OutletClearance is Compliance's outlet clearance: the live verdict, and the
-// decision stored after an outlet's documents or creation change it.
+// OutletClearance is Compliance's live verdict on an outlet's documents and
+// inspections.
 type OutletClearance interface {
 	outlets.Clearance
 	outlets.Inspections
@@ -147,7 +154,6 @@ func (m *Module) UseRegistrationGeography(g RegistrationGeography) { m.register.
 
 // UseClearance sets Compliance's clearance (activation reads it live).
 func (m *Module) UseClearance(c OutletClearance) {
-	m.register.Clearance = c
 	m.lifecycle.Clearance = c
 	m.lifecycle.Inspections = c
 }
@@ -182,9 +188,17 @@ func (m *Module) UseReviewAdmins(a ReviewAdmins) {
 // What Compliance answers about application documents; internal/app adapts it.
 type (
 	DB                     = store.DB
+	Tx                     = store.PgTx
+	Application            = review.Subject
 	ApplicationDocuments   = review.Documents
 	ApplicationRequirement = review.Requirement
 	ApplicationDocument    = review.Document
+)
+
+// The kinds of application, and of subject a compliance suspension is about.
+const (
+	KindMerchant = review.KindMerchant
+	KindOutlet   = review.KindOutlet
 )
 
 // UseApplicationDocuments sets the source of application documents.
@@ -192,6 +206,84 @@ func (m *Module) UseApplicationDocuments(d ApplicationDocuments) {
 	m.apps.Documents = d
 	m.appKind.Documents = d
 	m.outApps.Kind.Documents = d
+	m.appReview.Documents, m.outReview.Documents = d, d
+}
+
+// ─── What Compliance asks (internal/app adapts it to Compliance's ports) ─────
+
+// Actor is who caused a change: an admin, a merchant user, or the system.
+type Actor = store.Actor
+
+// ApplicationOf is the login's current merchant application.
+func (m *Module) ApplicationOf(ctx context.Context, db DB, merchantUserID string, lock bool) (Application, error) {
+	return m.custody.Applicant(ctx, db, merchantUserID, lock)
+}
+
+// OutletApplicationOf is one of a merchant's outlet applications.
+func (m *Module) OutletApplicationOf(ctx context.Context, db DB, merchantID, id string, lock bool) (Application, error) {
+	return m.custody.OutletApplication(ctx, db, merchantID, id, lock)
+}
+
+// ReviewingApplication locks an application for a decision on one of its
+// documents, and refuses unless the admin is the one reviewing it.
+func (m *Module) ReviewingApplication(ctx context.Context, tx Tx, admin *iam.Actor, kind, id string) (Application, error) {
+	return m.custody.Reviewing(ctx, tx, admin, kind, id)
+}
+
+// VisibleApplication is an application the admin can see (404 otherwise).
+func (m *Module) VisibleApplication(ctx context.Context, db DB, admin *iam.Actor, kind, id string, lock bool) (Application, error) {
+	return m.custody.Visible(ctx, db, admin, kind, id, lock)
+}
+
+// OpenApplications pages the applications under way, by id.
+func (m *Module) OpenApplications(ctx context.Context, db DB, kind, afterID string, limit int) ([]Application, error) {
+	return m.custody.Open(ctx, db, kind, afterID, limit)
+}
+
+// OutletApproval is an outlet's latest approved application and when it was
+// approved; "" for an outlet older than applications.
+func (m *Module) OutletApproval(ctx context.Context, db DB, outletID string) (applicationID string, at time.Time, err error) {
+	return m.custody.OutletApproval(ctx, db, outletID)
+}
+
+// CountReached counts the live merchants and outlets with the facts of a (its
+// kind, country, city, business type and format; an empty one is any).
+func (m *Module) CountReached(ctx context.Context, db DB, a Application) (merchants, outlets int, err error) {
+	return m.custody.CountReached(ctx, db, a)
+}
+
+// ApplyComplianceSuspension opens the COMPLIANCE suspension of a merchant or
+// outlet in the caller's transaction; false when nothing changed.
+func (*Module) ApplyComplianceSuspension(ctx context.Context, tx Tx, kind, id, reason string, by Actor, now time.Time) (bool, error) {
+	return suspensions.Apply(ctx, tx, kind, id, reason, by, now)
+}
+
+// LiftComplianceSuspension lifts it, and never a PLATFORM one.
+func (*Module) LiftComplianceSuspension(ctx context.Context, tx Tx, kind, id, reason string, by Actor, now time.Time) (bool, error) {
+	return suspensions.Lift(ctx, tx, kind, id, reason, by, now)
+}
+
+// ApplicantPolicy, DocumentsPolicy, OutletDocumentsPolicy, OutletsPolicy and
+// OutletApplicationsPolicy gate Compliance's merchant routes by this module's
+// roles. The three middle ones admit a merchant that only Compliance suspended.
+func (*Module) ApplicantPolicy() auth.Policy { return iam.MerchantNotBanned() }
+
+// DocumentsPolicy admits who manages the merchant's documents.
+func (m *Module) DocumentsPolicy() auth.Policy { return m.gate.Documents(access.DocumentsManage, "") }
+
+// OutletDocumentsPolicy admits who manages the documents of the outlet named in the path.
+func (m *Module) OutletDocumentsPolicy(pathKey string) auth.Policy {
+	return m.gate.Documents(access.DocumentsManage, pathKey)
+}
+
+// OutletsPolicy admits who may read the outlet named in the path.
+func (m *Module) OutletsPolicy(pathKey string) auth.Policy {
+	return m.gate.Documents(access.OutletsRead, pathKey)
+}
+
+// OutletApplicationsPolicy admits who applies for outlets.
+func (m *Module) OutletApplicationsPolicy() auth.Policy {
+	return m.gate.Permission(access.OutletsManage)
 }
 
 // Name implements app.Module.
@@ -354,17 +446,12 @@ func (m *Module) MerchantLifecycle(ctx context.Context, merchantUserID string) (
 	return m.sessions.MerchantLifecycle(ctx, merchantUserID)
 }
 
-// HasOpenComplianceIssues implements iam.MerchantNavFlags.
-func (m *Module) HasOpenComplianceIssues(ctx context.Context, countryIDs []string) (bool, error) {
-	return m.sessions.HasOpenComplianceIssues(ctx, countryIDs)
-}
-
-// HasOpenAppealIssues implements iam.MerchantNavFlags.
+// HasOpenAppealIssues answers one of iam.MerchantNavFlags.
 func (m *Module) HasOpenAppealIssues(ctx context.Context, countryIDs []string) (bool, error) {
 	return m.sessions.HasOpenAppealIssues(ctx, countryIDs)
 }
 
-// HasFlaggedProfiles implements iam.MerchantNavFlags.
+// HasFlaggedProfiles answers another; the compliance dot is Compliance's.
 func (m *Module) HasFlaggedProfiles(ctx context.Context, countryIDs []string) (bool, error) {
 	return m.sessions.HasFlaggedProfiles(ctx, countryIDs)
 }
@@ -435,5 +522,4 @@ var (
 	_ iam.ReviewerCaseload = (*Module)(nil)
 	_ iam.TenantResolver   = (*Module)(nil)
 	_ iam.MerchantSessions = (*Module)(nil)
-	_ iam.MerchantNavFlags = (*Module)(nil)
 )

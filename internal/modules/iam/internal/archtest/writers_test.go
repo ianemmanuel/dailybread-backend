@@ -15,7 +15,9 @@ import (
 // permission catalog since the 8F-2 cutover, Country since geography slice 4,
 // MarketplaceArea and GeographyRevision since slice 5, OperationalZone since slice 6, GeographicRestriction since slice 7, City since slice 11;
 // Merchant Management's Part 1 tables (merchant PLAN 1.10) and Part 2's:
-// applications, the review record, appeals and operating formats.
+// applications, the review record, appeals and operating formats; Compliance's
+// (Part 3): requirements and their sets, documents and decisions, cases,
+// waivers and inspections.
 var soleWriters = []struct {
 	tables []string
 	root   string
@@ -28,6 +30,8 @@ var soleWriters = []struct {
 		"OutletProfile", "OutletProfileBusinessCategory", "OutletProfileCuisine",
 		"MerchantApplication", "OutletApplication", "ReviewCase", "ReviewSubmission", "ReviewDecision", "ReviewRevisionItem", "ReviewAssignment",
 		"MerchantAppeal", "OperatingFormat", "OperatingFormatCountry"}, "modules/merchant/internal/store/"},
+	{[]string{"DocumentTypeConfig", "DocumentRequirement", "ApplicationRequirementSet", "MerchantDocument", "OutletDocument", "DocumentDecision",
+		"MerchantComplianceCase", "MerchantComplianceWaiver", "OutletInspection", "InspectionEvidence"}, "modules/compliance/internal/store/"},
 }
 
 // testFixture is the one shared fixture package that is not a _test.go file;
@@ -251,5 +255,71 @@ func TestReviewRecordIsAppendOnly(t *testing.T) {
 	}
 	if inserts < 4 {
 		t.Errorf("found %d inserts of the review record: the test would pass vacuously", inserts)
+	}
+}
+
+// TestComplianceRecordIsAppendOnly: what an application was judged by, every
+// decision on a document and every inspection photo is evidence. A set and a
+// decision are never changed; a photo's row only gains the hash it lacked.
+// Documents are deleted only from an application no reviewer was ever sent.
+func TestComplianceRecordIsAppendOnly(t *testing.T) {
+	root := filepath.Dir(filepath.Dir(filepath.Dir(internalDir(t))))
+	never := regexp.MustCompile(`(?i)(UPDATE|DELETE\s+FROM)\s+"(ApplicationRequirementSet|DocumentDecision)"|DELETE\s+FROM\s+"(InspectionEvidence|OutletInspection|MerchantComplianceCase|MerchantComplianceWaiver|DocumentRequirement|DocumentTypeConfig)"`)
+	rarely := regexp.MustCompile(`(?s)-- name: (\w+) [^;]*?(?:UPDATE "InspectionEvidence"|DELETE FROM "(?:MerchantDocument|OutletDocument)")`)
+	allowed := map[string]bool{"HashInspectionEvidence": true, "DeleteDraftMerchantDocuments": true, "DeleteMerchantDraftDocument": true, "DeleteOutletDraftDocument": true}
+	found := 0
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || (!strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, ".sql")) || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, m := range never.FindAllString(string(b), -1) {
+			t.Errorf("%s: %s: the compliance record is append-only", path, m)
+		}
+		if strings.HasSuffix(path, ".sql") {
+			for _, m := range rarely.FindAllStringSubmatch(string(b), -1) {
+				if found++; !allowed[m[1]] {
+					t.Errorf("%s: %s changes or deletes evidence", path, m[1])
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found < 3 {
+		t.Errorf("found %d of the known exceptions: the test would pass vacuously", found)
+	}
+}
+
+// TestMerchantReadsNoComplianceTable: Merchant Management asks Compliance
+// about documents, cases and inspections; it never reads their tables.
+func TestMerchantReadsNoComplianceTable(t *testing.T) {
+	root := filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(internalDir(t)))), "modules", "merchant")
+	re := regexp.MustCompile(`"(DocumentTypeConfig|DocumentRequirement|ApplicationRequirementSet|MerchantDocument|OutletDocument|DocumentDecision|MerchantComplianceCase|MerchantComplianceWaiver|OutletInspection|InspectionEvidence)"`)
+	files := 0
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".sql") {
+			return err
+		}
+		files++
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, m := range re.FindAllString(string(b), -1) {
+			t.Errorf("%s names %s, which is Compliance's", path, m)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files < 10 {
+		t.Errorf("read only %d query files", files)
 	}
 }

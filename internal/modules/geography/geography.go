@@ -154,6 +154,9 @@ type (
 	DeliveryResult     = policy.DeliveryResult
 )
 
+// Tx is a caller's transaction.
+type Tx = store.PgTx
+
 // CapabilityOrdering is the ordering capability's key in a PointResult.
 const CapabilityOrdering = policy.Ordering
 
@@ -172,6 +175,12 @@ func (m *Module) OpenForMerchantOnboarding(ctx context.Context, countryID string
 // for each point, in order.
 func (m *Module) PointPolicy(ctx context.Context, ps []EvalPoint, at time.Time) ([]PointResult, error) {
 	return m.eval.PointPolicy(ctx, ps, at)
+}
+
+// PointPolicyIn is PointPolicy read on the caller's transaction, for one that
+// holds locks: it must not wait for a second connection.
+func (*Module) PointPolicyIn(ctx context.Context, tx Tx, ps []EvalPoint, at time.Time) ([]PointResult, error) {
+	return (&policy.Evaluator{Store: store.NewPolicy(tx)}).PointPolicy(ctx, ps, at)
 }
 
 // DeliveryPolicy judges one destination against each outlet, in order.

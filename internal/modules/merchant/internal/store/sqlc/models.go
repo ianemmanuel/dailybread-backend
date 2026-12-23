@@ -277,32 +277,37 @@ func (ns NullMerchantMemberStatus) Value() (driver.Value, error) {
 type MerchantNotificationType string
 
 const (
-	MerchantNotificationTypeCOMPLIANCEMISSINGDOCUMENT  MerchantNotificationType = "COMPLIANCE_MISSING_DOCUMENT"
-	MerchantNotificationTypeCOMPLIANCEEXPIRINGDOCUMENT MerchantNotificationType = "COMPLIANCE_EXPIRING_DOCUMENT"
-	MerchantNotificationTypeCOMPLIANCEEXPIREDDOCUMENT  MerchantNotificationType = "COMPLIANCE_EXPIRED_DOCUMENT"
-	MerchantNotificationTypeCOMPLIANCECASERESOLVED     MerchantNotificationType = "COMPLIANCE_CASE_RESOLVED"
-	MerchantNotificationTypePROFILEREJECTED            MerchantNotificationType = "PROFILE_REJECTED"
-	MerchantNotificationTypePAYOUTACCOUNTMISSING       MerchantNotificationType = "PAYOUT_ACCOUNT_MISSING"
-	MerchantNotificationTypeZONESTATUSCHANGED          MerchantNotificationType = "ZONE_STATUS_CHANGED"
-	MerchantNotificationTypeZONECAPABILITYCHANGED      MerchantNotificationType = "ZONE_CAPABILITY_CHANGED"
-	MerchantNotificationTypeOUTLETDOCUMENTREJECTED     MerchantNotificationType = "OUTLET_DOCUMENT_REJECTED"
-	MerchantNotificationTypeOUTLETDOCUMENTAPPROVED     MerchantNotificationType = "OUTLET_DOCUMENT_APPROVED"
-	MerchantNotificationTypeOUTLETDOCUMENTEXPIRING     MerchantNotificationType = "OUTLET_DOCUMENT_EXPIRING"
-	MerchantNotificationTypeOUTLETSUSPENDEDCOMPLIANCE  MerchantNotificationType = "OUTLET_SUSPENDED_COMPLIANCE"
-	MerchantNotificationTypeOUTLETCOMPLIANCERESOLVED   MerchantNotificationType = "OUTLET_COMPLIANCE_RESOLVED"
-	MerchantNotificationTypeOUTLETINSPECTIONSCHEDULED  MerchantNotificationType = "OUTLET_INSPECTION_SCHEDULED"
-	MerchantNotificationTypeOUTLETINSPECTIONPASSED     MerchantNotificationType = "OUTLET_INSPECTION_PASSED"
-	MerchantNotificationTypeOUTLETINSPECTIONFAILED     MerchantNotificationType = "OUTLET_INSPECTION_FAILED"
-	MerchantNotificationTypeOUTLETINSPECTIONCANCELLED  MerchantNotificationType = "OUTLET_INSPECTION_CANCELLED"
-	MerchantNotificationTypePAYOUTVERIFICATIONFAILED   MerchantNotificationType = "PAYOUT_VERIFICATION_FAILED"
-	MerchantNotificationTypePAYOUTREVIEWREQUIRED       MerchantNotificationType = "PAYOUT_REVIEW_REQUIRED"
-	MerchantNotificationTypeMEALREJECTED               MerchantNotificationType = "MEAL_REJECTED"
-	MerchantNotificationTypeMEALAPPROVED               MerchantNotificationType = "MEAL_APPROVED"
-	MerchantNotificationTypeMEALSUSPENDED              MerchantNotificationType = "MEAL_SUSPENDED"
-	MerchantNotificationTypeMEALBANNED                 MerchantNotificationType = "MEAL_BANNED"
-	MerchantNotificationTypeMEALREINSTATED             MerchantNotificationType = "MEAL_REINSTATED"
-	MerchantNotificationTypeMEALOPTIONSAPPROVED        MerchantNotificationType = "MEAL_OPTIONS_APPROVED"
-	MerchantNotificationTypeMEALOPTIONSREJECTED        MerchantNotificationType = "MEAL_OPTIONS_REJECTED"
+	MerchantNotificationTypeCOMPLIANCEMISSINGDOCUMENT    MerchantNotificationType = "COMPLIANCE_MISSING_DOCUMENT"
+	MerchantNotificationTypeCOMPLIANCEEXPIRINGDOCUMENT   MerchantNotificationType = "COMPLIANCE_EXPIRING_DOCUMENT"
+	MerchantNotificationTypeCOMPLIANCEEXPIREDDOCUMENT    MerchantNotificationType = "COMPLIANCE_EXPIRED_DOCUMENT"
+	MerchantNotificationTypeCOMPLIANCECASERESOLVED       MerchantNotificationType = "COMPLIANCE_CASE_RESOLVED"
+	MerchantNotificationTypePROFILEREJECTED              MerchantNotificationType = "PROFILE_REJECTED"
+	MerchantNotificationTypePAYOUTACCOUNTMISSING         MerchantNotificationType = "PAYOUT_ACCOUNT_MISSING"
+	MerchantNotificationTypeZONESTATUSCHANGED            MerchantNotificationType = "ZONE_STATUS_CHANGED"
+	MerchantNotificationTypeZONECAPABILITYCHANGED        MerchantNotificationType = "ZONE_CAPABILITY_CHANGED"
+	MerchantNotificationTypeOUTLETDOCUMENTREJECTED       MerchantNotificationType = "OUTLET_DOCUMENT_REJECTED"
+	MerchantNotificationTypeOUTLETDOCUMENTAPPROVED       MerchantNotificationType = "OUTLET_DOCUMENT_APPROVED"
+	MerchantNotificationTypeOUTLETDOCUMENTEXPIRING       MerchantNotificationType = "OUTLET_DOCUMENT_EXPIRING"
+	MerchantNotificationTypeOUTLETSUSPENDEDCOMPLIANCE    MerchantNotificationType = "OUTLET_SUSPENDED_COMPLIANCE"
+	MerchantNotificationTypeOUTLETCOMPLIANCERESOLVED     MerchantNotificationType = "OUTLET_COMPLIANCE_RESOLVED"
+	MerchantNotificationTypeOUTLETINSPECTIONSCHEDULED    MerchantNotificationType = "OUTLET_INSPECTION_SCHEDULED"
+	MerchantNotificationTypeOUTLETINSPECTIONPASSED       MerchantNotificationType = "OUTLET_INSPECTION_PASSED"
+	MerchantNotificationTypeOUTLETINSPECTIONFAILED       MerchantNotificationType = "OUTLET_INSPECTION_FAILED"
+	MerchantNotificationTypeOUTLETINSPECTIONCANCELLED    MerchantNotificationType = "OUTLET_INSPECTION_CANCELLED"
+	MerchantNotificationTypePAYOUTVERIFICATIONFAILED     MerchantNotificationType = "PAYOUT_VERIFICATION_FAILED"
+	MerchantNotificationTypePAYOUTREVIEWREQUIRED         MerchantNotificationType = "PAYOUT_REVIEW_REQUIRED"
+	MerchantNotificationTypeMEALREJECTED                 MerchantNotificationType = "MEAL_REJECTED"
+	MerchantNotificationTypeMEALAPPROVED                 MerchantNotificationType = "MEAL_APPROVED"
+	MerchantNotificationTypeMEALSUSPENDED                MerchantNotificationType = "MEAL_SUSPENDED"
+	MerchantNotificationTypeMEALBANNED                   MerchantNotificationType = "MEAL_BANNED"
+	MerchantNotificationTypeMEALREINSTATED               MerchantNotificationType = "MEAL_REINSTATED"
+	MerchantNotificationTypeMEALOPTIONSAPPROVED          MerchantNotificationType = "MEAL_OPTIONS_APPROVED"
+	MerchantNotificationTypeMEALOPTIONSREJECTED          MerchantNotificationType = "MEAL_OPTIONS_REJECTED"
+	MerchantNotificationTypeDOCUMENTAPPROVED             MerchantNotificationType = "DOCUMENT_APPROVED"
+	MerchantNotificationTypeDOCUMENTSENTBACK             MerchantNotificationType = "DOCUMENT_SENT_BACK"
+	MerchantNotificationTypeDOCUMENTINVALIDATED          MerchantNotificationType = "DOCUMENT_INVALIDATED"
+	MerchantNotificationTypeMERCHANTSUSPENDEDCOMPLIANCE  MerchantNotificationType = "MERCHANT_SUSPENDED_COMPLIANCE"
+	MerchantNotificationTypeCOMPLIANCEREQUIREMENTCHANGED MerchantNotificationType = "COMPLIANCE_REQUIREMENT_CHANGED"
 )
 
 func (e *MerchantNotificationType) Scan(src interface{}) error {
@@ -1322,6 +1327,17 @@ type ReviewDecision struct {
 	CreatedAt            pgtype.Timestamp
 }
 
+type ReviewRevisionItem struct {
+	ID             string
+	DecisionId     string
+	Position       int32
+	Target         ReviewItemTarget
+	Field          pgtype.Text
+	DocumentTypeId pgtype.Text
+	Message        string
+	CreatedAt      pgtype.Timestamp
+}
+
 type ReviewSubmission struct {
 	ID                        string
 	CaseId                    string
@@ -1334,4 +1350,5 @@ type ReviewSubmission struct {
 	TermsVersion              pgtype.Text
 	Migrated                  bool
 	CreatedAt                 pgtype.Timestamp
+	RequirementSetId          pgtype.Text
 }

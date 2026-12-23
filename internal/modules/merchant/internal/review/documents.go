@@ -16,7 +16,6 @@ type Document struct {
 	ID              string      `json:"id"`
 	DocumentTypeID  string      `json:"documentTypeId"`
 	DocumentNumber  *string     `json:"documentNumber"`
-	StorageKey      string      `json:"storageKey"`
 	DocumentName    *string     `json:"documentName"`
 	FileSize        int         `json:"fileSize"`
 	MimeType        *string     `json:"mimeType"`
@@ -28,31 +27,69 @@ type Document struct {
 	RejectionReason *string     `json:"rejectionReason"`
 	RevisionNotes   *string     `json:"revisionNotes"`
 	Version         int         `json:"version"`
+	// ContentSHA256 is the sealed file's hash; nil for one stored before files
+	// were sealed.
+	ContentSHA256 *string `json:"contentSha256"`
 }
 
 // Requirement is one document type an application is asked for, as
 // Compliance answers it.
 type Requirement struct {
-	DocumentTypeID string    `json:"documentTypeId"`
-	Name           string    `json:"name"`
-	Description    *string   `json:"description"`
-	Instructions   *string   `json:"instructions"`
-	RequiresExpiry bool      `json:"requiresExpiry"`
-	Required       bool      `json:"isRequired"`
-	Overridable    bool      `json:"-"`
-	Standing       string    `json:"standing"`
-	Uploaded       bool      `json:"uploaded"`
-	Document       *Document `json:"uploadedDocument"`
+	DocumentTypeID string  `json:"documentTypeId"`
+	Name           string  `json:"name"`
+	Description    *string `json:"description"`
+	Instructions   *string `json:"instructions"`
+	RequiresExpiry bool    `json:"requiresExpiry"`
+	Required       bool    `json:"isRequired"`
+	// LegallyMandatory: the law asks for it, so nobody can approve over it.
+	LegallyMandatory bool      `json:"legallyMandatory"`
+	Overridable      bool      `json:"-"`
+	Standing         string    `json:"standing"`
+	Uploaded         bool      `json:"uploaded"`
+	Document         *Document `json:"uploadedDocument"`
+}
+
+// The kinds of application.
+const (
+	KindMerchant = "MERCHANT"
+	KindOutlet   = "OUTLET"
+)
+
+// Subject is an application as Compliance is told about it: what its
+// requirements depend on, and where it is.
+type Subject struct {
+	Kind, ID, Name, Status string
+	// MerchantID is an outlet application's merchant; OutletID the outlet a
+	// reassessment is about.
+	MerchantID, OutletID                        string
+	CountryID, CityID, MerchantTypeID, FormatID string
+	// Submitted: it has been sent for review; SubmissionID is the latest one.
+	// Only what Compliance asks for carries them.
+	Submitted    bool
+	SubmissionID string
 }
 
 // Documents is Compliance's answer about application documents. Every call
 // runs in the caller's transaction.
 type Documents interface {
-	ForMerchant(ctx context.Context, db store.DB, applicationID, countryID, merchantTypeID string, now time.Time) ([]Requirement, error)
-	ForOutlet(ctx context.Context, db store.DB, applicationID, outletID, countryID, cityID, merchantTypeID string, now time.Time) ([]Requirement, error)
-	AttachToMerchant(ctx context.Context, db store.DB, applicationID, merchantID string, now time.Time) error
-	AttachToOutlet(ctx context.Context, db store.DB, applicationID, outletID string, now time.Time) error
+	// For is what an application needs and where each document stands: once
+	// submitted, by the requirements frozen then.
+	For(ctx context.Context, db store.DB, s Subject, now time.Time) ([]Requirement, error)
+	// Freeze fixes the requirements a submission is judged by and names the
+	// set. A resubmission keeps its set.
+	Freeze(ctx context.Context, tx store.PgTx, s Subject, merchantUserID string, now time.Time) (string, []Requirement, error)
+	// Attach gives an approved application's documents to its new owner, and
+	// decides the owner's compliance.
+	Attach(ctx context.Context, tx store.PgTx, s Subject, ownerID, adminID string, now time.Time) error
+	// DiscardDraft deletes a never-submitted merchant application's documents
+	// and returns the files to delete after the commit.
 	DiscardDraft(ctx context.Context, db store.DB, applicationID string) ([]string, error)
+	// TypeInCountry reports whether a document type is one of the country's;
+	// TypeNames names them.
+	TypeInCountry(ctx context.Context, db store.DB, documentTypeID, countryID string) (bool, error)
+	TypeNames(ctx context.Context, db store.DB, ids []string) (map[string]string, error)
+	// Counts is how many documents each application holds.
+	Counts(ctx context.Context, db store.DB, applicationIDs []string) (map[string]int, error)
 }
 
 // Ready lists the required documents that are not there to be reviewed: never
@@ -110,6 +147,8 @@ type Submission struct {
 	// Risk are the codes that make the case high-risk beside the matches.
 	Risk         []string
 	TermsVersion string
+	// RequirementSetID is the frozen requirements it is judged by.
+	RequirementSetID string
 }
 
 // RiskCodes are the matches' kinds, each once.
@@ -134,7 +173,7 @@ func Record(ctx context.Context, tx *store.Tx, c sqlc.ReviewCase, s Submission, 
 	for _, r := range s.Documents {
 		if d := r.Document; d != nil {
 			docs = append(docs, map[string]any{"documentTypeId": r.DocumentTypeID, "name": r.Name, "isRequired": r.Required,
-				"documentId": d.ID, "documentNumber": d.DocumentNumber, "storageKey": d.StorageKey, "documentName": d.DocumentName,
+				"documentId": d.ID, "documentNumber": d.DocumentNumber, "contentSha256": d.ContentSHA256, "documentName": d.DocumentName,
 				"mimeType": d.MimeType, "status": d.Status, "issueDate": d.IssueDate, "expiryDate": d.ExpiryDate, "version": d.Version})
 		}
 	}
@@ -150,7 +189,8 @@ func Record(ctx context.Context, tx *store.Tx, c sqlc.ReviewCase, s Submission, 
 		return 0, err
 	}
 	row, err := tx.Q.InsertReviewSubmission(ctx, sqlc.InsertReviewSubmissionParams{CaseID: c.ID, Now: store.TS(now),
-		MerchantUserID: store.Text(s.MerchantUserID), Snapshot: snapshot, Documents: documents, RiskMatches: matches, TermsVersion: store.Text(s.TermsVersion)})
+		MerchantUserID: store.Text(s.MerchantUserID), Snapshot: snapshot, Documents: documents, RiskMatches: matches, TermsVersion: store.Text(s.TermsVersion),
+		RequirementSetID: store.Text(s.RequirementSetID)})
 	if err != nil {
 		return 0, err
 	}
@@ -178,7 +218,8 @@ type TimelineEntry struct {
 }
 
 // Timeline is an application's history for its applicant, oldest first.
-func Timeline(ctx context.Context, q *sqlc.Queries, caseID string) ([]TimelineEntry, error) {
+func Timeline(ctx context.Context, st *store.Store, docs Documents, caseID string) ([]TimelineEntry, error) {
+	q := st.Q
 	subs, err := q.CaseSubmissions(ctx, caseID)
 	if err != nil {
 		return nil, err
@@ -187,7 +228,7 @@ func Timeline(ctx context.Context, q *sqlc.Queries, caseID string) ([]TimelineEn
 	if err != nil {
 		return nil, err
 	}
-	items, err := Items(ctx, q, caseID)
+	items, err := Items(ctx, st, docs, caseID)
 	if err != nil {
 		return nil, err
 	}

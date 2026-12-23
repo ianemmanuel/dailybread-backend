@@ -604,8 +604,7 @@ SELECT a."id", a."userId", a."countryId", a."merchantTypeId", a."otherMerchantTy
        a."businessEmail", a."businessPhone", a."ownerFirstName", a."ownerLastName", a."ownerPhone", a."ownerEmail", a."status"::text AS "status",
        a."submittedAt", a."reviewedAt", a."approvedAt", a."withdrawnAt", a."revisionCount", a."createdAt", a."updatedAt",
        c."name" AS "countryName", c."code" AS "countryCode", t."name" AS "merchantTypeName",
-       k."id" AS "caseId", k."assignedReviewerId", k."assignedAt", k."escalatedByAdminId", k."escalatedAt", COALESCE(k."riskLevel"::text, 'STANDARD')::text AS "riskLevel",
-       (SELECT count(*) FROM "MerchantDocument" d WHERE d."applicationId" = a."id" AND d."supersededAt" IS NULL)::int AS "documentCount"
+       k."id" AS "caseId", k."assignedReviewerId", k."assignedAt", k."escalatedByAdminId", k."escalatedAt", COALESCE(k."riskLevel"::text, 'STANDARD')::text AS "riskLevel"
 FROM "MerchantApplication" a
 JOIN "Country" c ON c."id" = a."countryId"
 JOIN "MerchantType" t ON t."id" = a."merchantTypeId"
@@ -671,7 +670,6 @@ type ListApplicationsRow struct {
 	EscalatedByAdminId pgtype.Text
 	EscalatedAt        pgtype.Timestamp
 	RiskLevel          string
-	DocumentCount      int32
 }
 
 // The ERP's queue: what was ever submitted. A draft is the applicant's own. Scope as ListMerchantAccounts:
@@ -726,7 +724,6 @@ func (q *Queries) ListApplications(ctx context.Context, arg ListApplicationsPara
 			&i.EscalatedByAdminId,
 			&i.EscalatedAt,
 			&i.RiskLevel,
-			&i.DocumentCount,
 		); err != nil {
 			return nil, err
 		}
@@ -849,6 +846,77 @@ func (q *Queries) MoveApplication(ctx context.Context, arg MoveApplicationParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const openMerchantApplicationsPage = `-- name: OpenMerchantApplicationsPage :many
+SELECT id, "userId", "countryId", "merchantTypeId", "otherMerchantType", "legalBusinessName", "registrationNumber", "taxId", "businessEmail", "businessPhone", "ownerFirstName", "ownerLastName", "ownerPhone", "ownerEmail", "businessAddress", "addressLine2", "postalCode", status, "submittedAt", "reviewedAt", "approvedAt", "revisionCount", "rejectionReason", "revisionNotes", "createdAt", "updatedAt", "reasonCode", "assignedReviewerId", "assignedAt", "reviewedById", "escalatedAt", "escalatedByAdminId", "escalationReason", "termsVersion", "termsAcceptedAt", "withdrawnAt", "previousApplicationId", "appealId" FROM "MerchantApplication"
+WHERE "status" IN ('SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION') AND "id" > $1
+ORDER BY "id" LIMIT $2
+`
+
+type OpenMerchantApplicationsPageParams struct {
+	AfterID  string
+	PageSize int32
+}
+
+// The applications under way, by id (Compliance's snapshot backfill).
+func (q *Queries) OpenMerchantApplicationsPage(ctx context.Context, arg OpenMerchantApplicationsPageParams) ([]MerchantApplication, error) {
+	rows, err := q.db.Query(ctx, openMerchantApplicationsPage, arg.AfterID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MerchantApplication
+	for rows.Next() {
+		var i MerchantApplication
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserId,
+			&i.CountryId,
+			&i.MerchantTypeId,
+			&i.OtherMerchantType,
+			&i.LegalBusinessName,
+			&i.RegistrationNumber,
+			&i.TaxId,
+			&i.BusinessEmail,
+			&i.BusinessPhone,
+			&i.OwnerFirstName,
+			&i.OwnerLastName,
+			&i.OwnerPhone,
+			&i.OwnerEmail,
+			&i.BusinessAddress,
+			&i.AddressLine2,
+			&i.PostalCode,
+			&i.Status,
+			&i.SubmittedAt,
+			&i.ReviewedAt,
+			&i.ApprovedAt,
+			&i.RevisionCount,
+			&i.RejectionReason,
+			&i.RevisionNotes,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ReasonCode,
+			&i.AssignedReviewerId,
+			&i.AssignedAt,
+			&i.ReviewedById,
+			&i.EscalatedAt,
+			&i.EscalatedByAdminId,
+			&i.EscalationReason,
+			&i.TermsVersion,
+			&i.TermsAcceptedAt,
+			&i.WithdrawnAt,
+			&i.PreviousApplicationId,
+			&i.AppealId,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const outletApplicationNotice = `-- name: OutletApplicationNotice :many

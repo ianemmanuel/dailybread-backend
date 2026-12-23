@@ -82,3 +82,26 @@ func TestOwnedProfileMediaKey(t *testing.T) {
 		}
 	}
 }
+
+// The size is part of what is signed, so storage refuses a longer file.
+func TestPresignedUploadSignsTheSize(t *testing.T) {
+	sign := func(n int64) url.Values {
+		t.Helper()
+		raw, err := testStore().PresignPutSized(context.Background(), "staging/a", "application/pdf", n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, _ := url.Parse(raw)
+		return u.Query()
+	}
+	small, big := sign(1000), sign(2000)
+	if h := small.Get("X-Amz-SignedHeaders"); !strings.Contains(h, "content-length") || !strings.Contains(h, "content-type") {
+		t.Fatalf("signed headers: %s", h)
+	}
+	if small.Get("X-Amz-Signature") == big.Get("X-Amz-Signature") {
+		t.Fatal("the size does not change the signature")
+	}
+	if _, err := testStore().PresignPutSized(context.Background(), "staging/a", "application/pdf", 0); err == nil {
+		t.Fatal("signed without a size")
+	}
+}

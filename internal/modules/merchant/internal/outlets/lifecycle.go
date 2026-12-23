@@ -5,13 +5,13 @@
 //	        any ──decommission──▶ DECOMMISSIONED (reopened only by an
 //	        approved reassessment application, applications.go)
 //
-// SUSPENDED is derived from open OutletSuspension records, as a merchant's
-// is. Decommissioning never deletes: the outlet, its listings, dishes and
+// SUSPENDED is derived from open OutletSuspension records (the platform's and
+// Compliance's), as a merchant's is. Decommissioning never deletes: the outlet, its listings, dishes and
 // meal plans stay, hidden by status. An outlet never changes merchant.
 //
 // Not here: availability (the merchant's deactivate / temporary closure,
-// still Express's) and compliance (adminStatus SUSPENDED_COMPLIANCE,
-// Express's interim marker until Compliance, PLAN G-1(b)).
+// still Express's), and deciding a compliance suspension: Compliance does, and
+// asks for the record through package custody.
 package outlets
 
 import (
@@ -37,6 +37,8 @@ var (
 	errAlreadySusp    = httpx.NewError(http.StatusBadRequest, "ALREADY_SUSPENDED", "This outlet is already suspended")
 	errNotSuspended   = httpx.NewError(http.StatusBadRequest, "NOT_SUSPENDED", "Only a suspended outlet can be reinstated")
 	errAlreadyActive  = httpx.NewError(http.StatusBadRequest, "NOT_PENDING_ACTIVATION", "Only an outlet pending activation can be activated")
+	errComplianceHeld = httpx.NewError(http.StatusConflict, "COMPLIANCE_SUSPENSION_OPEN",
+		"Compliance has suspended this outlet; it is lifted when its documents are in order.")
 	errTerminal       = httpx.NewError(http.StatusConflict, "DECOMMISSION_IS_TERMINAL", "A decommissioned outlet cannot be restored directly; the merchant can apply for its reassessment.")
 	errGeoUnavailable = httpx.NewError(http.StatusServiceUnavailable, "GEOGRAPHY_UNAVAILABLE", "Outlet locations can't be checked right now. Please try again in a moment.")
 	errClearanceDown  = httpx.NewError(http.StatusServiceUnavailable, "CLEARANCE_UNAVAILABLE", "Document clearance can't be checked right now. Please try again in a moment.")
@@ -47,9 +49,10 @@ var (
 
 // Geography answers whether ordering is permitted at a point (Geography's
 // point policy, wired by internal/app); reasons are Geography's codes. An
-// error means it could not be asked.
+// error means it could not be asked. It reads on tx, as Clearance does: who
+// holds a connection never waits for another.
 type Geography interface {
-	OrderingAt(ctx context.Context, latitude, longitude float64, at time.Time) (allowed bool, reasons []string, err error)
+	OrderingAt(ctx context.Context, tx store.PgTx, latitude, longitude float64, at time.Time) (allowed bool, reasons []string, err error)
 }
 
 // Lifecycle serves the ERP's outlet lifecycle routes.
@@ -67,7 +70,7 @@ type Lifecycle struct {
 
 // Inspections answers whether an outlet holds a valid inspection.
 type Inspections interface {
-	InspectionValid(ctx context.Context, outletID string, at time.Time) (bool, error)
+	InspectionValid(ctx context.Context, tx store.PgTx, outletID string, at time.Time) (bool, error)
 }
 
 func (h *Lifecycle) now() time.Time {
@@ -201,8 +204,10 @@ func (h *Lifecycle) Reinstate(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		var lifted []string
+		compliance := false
 		for _, s := range open {
 			if s.Source != "PLATFORM" {
+				compliance = true
 				continue
 			}
 			if _, err := tx.Q.LiftOutletSuspension(r.Context(), sqlc.LiftOutletSuspensionParams{
@@ -213,12 +218,15 @@ func (h *Lifecycle) Reinstate(w http.ResponseWriter, r *http.Request) error {
 			lifted = append(lifted, s.ID)
 		}
 		if len(lifted) == 0 {
+			if compliance {
+				return errComplianceHeld
+			}
 			return errNotSuspended
 		}
 		if _, err := tx.Q.RecomputeOutletStatus(r.Context(), sqlc.RecomputeOutletStatusParams{ID: o.ID, Now: store.TS(now)}); err != nil {
 			return err
 		}
-		out, err = h.finish(r.Context(), tx, a, o, "reinstated", nil, map[string]any{"liftedSuspensionIds": lifted}, now)
+		out, err = h.finish(r.Context(), tx, a, o, "reinstated", nil, map[string]any{"liftedSuspensionIds": lifted, "complianceSuspensionOpen": compliance}, now)
 		return err
 	})
 	if err != nil {
@@ -291,7 +299,7 @@ func (h *Lifecycle) Blockers(ctx context.Context, tx *store.Tx, o sqlc.OutletFor
 	if h.Clearance == nil {
 		return nil, errClearanceDown
 	}
-	cs, err := h.Clearance.Status(ctx, o.ID, now)
+	cs, err := h.Clearance.Status(ctx, tx.Tx, o.ID, now)
 	if err != nil {
 		slog.WarnContext(ctx, "outlet activation: clearance unavailable", slog.Any("err", err))
 		return nil, errClearanceDown
@@ -302,9 +310,6 @@ func (h *Lifecycle) Blockers(ctx context.Context, tx *store.Tx, o sqlc.OutletFor
 	if o.ReviewStatus == "MANUALLY_REJECTED" {
 		b = append(b, "REVIEW_REJECTED")
 	}
-	if o.AdminStatus == "SUSPENDED_COMPLIANCE" {
-		b = append(b, "OUTLET_SUSPENDED_COMPLIANCE")
-	}
 	policy, err := tx.Q.InspectionPolicyOf(ctx, o.CountryId)
 	if err != nil {
 		return nil, err
@@ -313,7 +318,7 @@ func (h *Lifecycle) Blockers(ctx context.Context, tx *store.Tx, o sqlc.OutletFor
 		if h.Inspections == nil {
 			return nil, errClearanceDown
 		}
-		ok, err := h.Inspections.InspectionValid(ctx, o.ID, now)
+		ok, err := h.Inspections.InspectionValid(ctx, tx.Tx, o.ID, now)
 		if err != nil {
 			slog.WarnContext(ctx, "outlet activation: inspections unavailable", slog.Any("err", err))
 			return nil, errClearanceDown
@@ -332,7 +337,7 @@ func (h *Lifecycle) Blockers(ctx context.Context, tx *store.Tx, o sqlc.OutletFor
 	if h.Geography == nil {
 		return nil, errGeoUnavailable
 	}
-	ok, reasons, err := h.Geography.OrderingAt(ctx, o.Latitude, o.Longitude, now)
+	ok, reasons, err := h.Geography.OrderingAt(ctx, tx.Tx, o.Latitude, o.Longitude, now)
 	if err != nil {
 		slog.WarnContext(ctx, "outlet activation: geography unavailable", slog.Any("err", err))
 		return nil, errGeoUnavailable

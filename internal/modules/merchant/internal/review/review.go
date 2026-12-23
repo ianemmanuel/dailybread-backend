@@ -135,7 +135,9 @@ type Engine struct {
 	Store  *store.Store
 	Kind   Kind
 	Admins Admins
-	Now    func() time.Time
+	// Documents names document types and says which are a country's.
+	Documents Documents
+	Now       func() time.Time
 }
 
 func (e *Engine) now() time.Time {
@@ -828,6 +830,37 @@ func (e *Engine) deciding(ctx context.Context, tx *store.Tx, a Actor, id, verb, 
 	return c, nil
 }
 
+// DecidingDocument locks an application for a decision on one of its
+// documents: the same scope, permission, stage and custody as a decision on
+// the application itself.
+func (e *Engine) DecidingDocument(ctx context.Context, tx *store.Tx, a Actor, id string) error {
+	c, err := e.lock(ctx, tx, a, id)
+	if err != nil {
+		return err
+	}
+	if !a.Perms.Has(e.Kind.Names().Perms.Review) {
+		return errForbidden
+	}
+	if c.Status != UnderReview {
+		return badStatus("decide a document of", c.Status)
+	}
+	return c.holds(a)
+}
+
+// Visible refuses an application the admin cannot see: missing, a draft, out
+// of scope (404), or without the permission to read its kind (403).
+func (e *Engine) Visible(a Actor, app App, err error) error {
+	if err := e.visible(a, app, err); err != nil {
+		return err
+	}
+	if !a.Perms.Has(e.Kind.Names().Perms.Read) {
+		return errForbidden
+	}
+	return nil
+}
+
+var errNoDocuments = errors.New("merchant: no documents source")
+
 // other is the reserved reason that carries only the admin's own words.
 const other = "OTHER"
 
@@ -952,7 +985,7 @@ func (e *Engine) RequestRevision(w http.ResponseWriter, r *http.Request) error {
 			items = []itemInput{{Target: "GENERAL", Message: msg}}
 		}
 		for i, it := range items {
-			if err := checkItem(ctx, tx, names, c.CountryID, it); err != nil {
+			if err := e.checkItem(ctx, tx, names, c.CountryID, it); err != nil {
 				return err
 			}
 			if err := tx.Q.InsertRevisionItem(ctx, sqlc.InsertRevisionItemParams{DecisionID: did, Position: int32(i + 1), //nolint:gosec // at most 50
@@ -977,7 +1010,7 @@ func (e *Engine) RequestRevision(w http.ResponseWriter, r *http.Request) error {
 	return e.respond(w, r, a, id, "Revision requested")
 }
 
-func checkItem(ctx context.Context, tx *store.Tx, n Names, countryID string, it itemInput) error {
+func (e *Engine) checkItem(ctx context.Context, tx *store.Tx, n Names, countryID string, it itemInput) error {
 	bad := func(m string) error { return httpx.Validation(httpx.FieldError{Field: "items", Message: m}) }
 	switch it.Target {
 	case "GENERAL":
@@ -992,7 +1025,10 @@ func checkItem(ctx context.Context, tx *store.Tx, n Names, countryID string, it 
 		if it.Field != "" {
 			return bad("a document item names no field")
 		}
-		ok, err := tx.Q.DocumentTypeInCountry(ctx, sqlc.DocumentTypeInCountryParams{ID: it.DocumentTypeID, CountryID: countryID})
+		if e.Documents == nil {
+			return errNoDocuments
+		}
+		ok, err := e.Documents.TypeInCountry(ctx, tx.Tx, it.DocumentTypeID, countryID)
 		if err != nil {
 			return err
 		}

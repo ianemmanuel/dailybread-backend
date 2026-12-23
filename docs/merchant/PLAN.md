@@ -1,6 +1,6 @@
 # Merchant & Outlet Management — plan and progress record
 
-Status: **rev 2, approved. Part 1 closed 2026-12-22** (see *Part 1 closure*). **Part 2 built 2026-12-22 on `part-2`, not merged or deployed** (see *Part 2 record*); Parts 3–4 are not started.
+Status: **rev 2, approved. Part 1 closed 2026-12-22** (see *Part 1 closure*). **Part 2 built 2026-12-22 on `part-2`, not merged or deployed** (see *Part 2 record*). **Part 3 built 2026-12-23 on `part-3` in both repositories, not merged or deployed** (see *Part 3 record*); Part 4 is not started.
 - After approval, Part 1 is implemented in one autonomous run.
 - Parts 2–4 each start from their own go-ahead.
 
@@ -232,7 +232,7 @@ This file is the permanent progress record: tick an item, and add its PR numbers
 | Module | Owns | Go | Today |
 |---|---|---|---|
 | Merchant Management | Merchant and outlet identity, profiles, applications, review orchestration, lifecycle, readiness coordination (and availability, as part of the outlet) | `merchant` | Express (Go: session and read contracts) |
-| Compliance & Risk | Requirement policies, verification, inspection outcomes, compliance state, enforcement decisions | `compliance` (one read today) | Express, inside the merchant and admin modules |
+| Compliance & Risk | Requirement policies, verification, inspection outcomes, compliance state, enforcement decisions | `compliance` | Go (Part 3) |
 | Financial Management | Financial onboarding, financial accounts, balances, settlement, payout eligibility | `finance` (TEMPORARY read copy) | Express, inside the merchant and admin modules |
 | Geography | Countries, cities, regions, service areas, zones and their operational status. Here: Country → MarketplaceArea → OperationalZone, plus City and GeographicRestriction (Go ADR-0003). **Reused; no parallel hierarchy** | `geography` | Go |
 | Orders & Checkout | Order and catalogue workflows; consumes eligibility and availability. In this codebase the catalogue (Dish, Listing) is the **Meals** module; Orders has no model yet | `meals` / — | Express (meals) |
@@ -540,7 +540,7 @@ internal/platform/mail/        SMTP, log-only when unset (I-3) (P1)
 | Merchant → Geography | `RegistrationEligibility`, `PointPolicy` (exist; in-process) | P1, P4 |
 | Merchant → IAM | a verified-email lookup for invitation acceptance (`clerkapi` behind an IAM contract) | P1 |
 | Merchant → Meals | country-enabled cuisines (P1); catalogue readiness (P4) | P1, P4 |
-| Merchant → Compliance | `RequirementsSatisfied`, `Overridable` (P2: TEMPORARY read of Express tables); `ComplianceState` (restrictions, enforcement decisions, inspections) (P3) | P2, P3 |
+| Merchant → Compliance | `ApplicationRequirements`, `FreezeRequirements`, `ApplicationApproved`, `OutletClearance`, `OutletInspectionValid`, `ComplianceState` (`compliance.go`) | P2, P3 |
 | Compliance → Merchant | `ApplySuspension` / `LiftSuspension` (source COMPLIANCE) (I-4) | P3 |
 | Merchant → Finance | `FinancialPrerequisites` | P4 |
 | Customer, Delivery, Meal plans, Orders → Merchant | `OutletTrading(ids, at)`: operational eligibility + effective availability; `SellableOutlets(market, at)` | P4 |
@@ -949,7 +949,7 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
 
 ### Part 3 — Documents and compliance
 
-- [ ] **3.1 Requirements.**
+- [x] **3.1 Requirements.**
   - Packages: `compliance/internal/requirements`.
   - **Types and requirements by:**
     - country and jurisdiction (G-7);
@@ -963,12 +963,12 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
   - An explicit hierarchy, as a pure function.
   - Depends: Part 2; G-7.
   - Verify: hierarchy tables (national requirements are never dropped).
-- [ ] **3.2 Snapshots.**
+- [x] **3.2 Snapshots.**
   - Frozen at submission; explicit, audited re-evaluation.
   - In-flight applications are snapshotted when 3.2 ships (a Part 2 dependency: until then their requirements are read live, see *Part 2 record*).
   - Depends: 3.1.
   - Verify: a configuration change leaves the snapshot unchanged.
-- [ ] **3.3 Submissions and versions.**
+- [x] **3.3 Submissions and versions.**
   - States UPLOADED → PENDING_REVIEW → VERIFIED, plus REJECTED / EXPIRED / REPLACEMENT_PENDING.
   - **Invalidation is distinct from expiry.**
   - Non-expiring documents.
@@ -976,10 +976,10 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
   - Object storage; **access audit**.
   - Depends: 3.1.
   - Verify: transitions, versions, access audit rows.
-- [ ] **3.4 Verification.** The manual ERP queue; reasons.
+- [x] **3.4 Verification.** The manual ERP queue; reasons.
   - Depends: 3.3, 2.1.
   - Verify: permission and scope tests.
-- [ ] **3.5 Expiry and enforcement.**
+- [x] **3.5 Expiry and enforcement.**
   - Per requirement: warn / restrict new orders / suspend outlet / suspend merchant.
   - Outlet issues affect the outlet; merchant issues may affect the merchant and its outlets.
   - **Limited** replacement protection.
@@ -991,22 +991,111 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
     - clock tests at each boundary;
     - idempotent reruns;
     - a compliance lift never lifts a platform suspension.
-- [ ] **3.6 Inspections.**
+- [x] **3.6 Inspections.**
   - Requirements, scheduling, assignments, evidence, findings, notes.
   - States not required / required / scheduled / in progress / passed / failed.
   - Express WAIVED becomes a justified override; CANCELLED returns to required.
   - Depends: 3.1.
   - Verify: transitions; requirement-driven inspection.
-- [ ] **3.7 Merchant integration.**
+- [ ] **3.7 Merchant integration.** *Built except for the two lines below, which are Part 4's and the contract migration's.*
   - `ComplianceState` consumed by readiness and availability.
   - The G-1(b) interim columns are dropped.
   - Depends: 3.5, 3.6.
   - Verify: a restricted outlet cannot take orders and its lifecycle is unchanged; a compliance-suspended outlet is SUSPENDED.
-- [ ] **3.8 Cases, waivers, retirements.**
+- [x] **3.8 Cases, waivers, retirements.**
   - Port cases and waivers.
   - Retire the CITY scope and `OutletDocumentInheritance`, and the Express jobs.
   - Depends: 3.5.
   - Verify: full suites; gateway pass.
+
+#### Part 3 record (2026-12-23, `part-3` in both repositories; not merged or deployed)
+
+Go's Compliance now owns documents, requirements, decisions, cases, waivers and inspections. Express has no writer, route or job left for them (DailyBread `compliance-writes.guard.test.ts`).
+
+**Which requirement applies** (`compliance/internal/rules/resolve.go`, pure):
+1. A version counts when it is in force and its city, business type and operating format are each the subject's own or "any".
+2. Per document type, the most specific version decides everything. A city outranks a business type, which outranks an operating format (weights 4, 2, 1, so no two combinations tie).
+3. Every other matching version marked **legally mandatory** is a floor under that answer. The result is required and legally mandatory, has at least that version's severity, enforcement action and warning period, is verified in every way any of them asks for, asks for an expiry date if any of them does, and has no grace period.
+
+So a specific rule can add to the law or replace a commercial rule, and can never remove or soften what the law requires. An edit writes a new version. Since when a document has been asked for is the start of the current unbroken run over all matching versions, so an edit, or a hand-over between a broad and a narrow rule, restarts nobody's clock. A requirement that ended and came back, or whose type was put back to use (`DocumentTypeConfig.activatedAt`), starts a new one.
+
+**When it is enforced** (`rules/judge.go`, pure; days are the country's calendar days):
+- A verified document holds to the end of its last day. A replacement under review changes nothing about it.
+- A document that never was there, or that lacks the expiry date its requirement asks for, leads to the action after the grace period. That period runs from when the requirement **first applied to this merchant or outlet**: its introduction, or the approval that brought the subject into being, whichever is later. One its application was already judged by gets no grace from approval.
+- A complete submission made before that deadline holds the action off while we review it, for at most 30 calendar days after the deadline. The end is fixed: sending it again moves nothing. Seven days before it, the case is escalated and the country's document reviewers are told, once. It is still not a verified document: the subject reads ACTION_NEEDED, and an outlet not yet trading is not cleared by it.
+- What the law requires has no grace and neither protection, whatever a rule or an input says.
+- After expiry the action waits for the grace period. If a replacement was submitted before the expiry, it waits for that review too, at most 30 days after the expiry, and not for what the law requires.
+- An invalidated document has neither grace nor protection.
+- A waiver holds the action off while it lasts, never for what the law requires, and the issue stays visible.
+- The actions are WARN, RESTRICT_ORDERS, SUSPEND_OUTLET and SUSPEND_MERCHANT. All but WARN close the outlet's clearance. RESTRICT_ORDERS does only that: the outlet stays ACTIVE and cannot sell.
+
+**Choices:**
+- A city is a scope for outlet requirements only (G-7). Existing `CITY` document types stay readable and are listed in the ERP under "Needs a new scope"; nothing new can use it.
+- A submission freezes its requirements in `ApplicationRequirementSet`. Re-evaluation writes a new set, needs `merchants:applications:reevaluate_requirements` and a justification, and is audited.
+- A document without the expiry date its requirement asks for is not approved, neither in an application nor afterwards (`EXPIRY_MISSING`). Those already approved become an issue with the rule's own severity and action. For rules older than Part 3 the demand counts from the migration, because Express never acted on it.
+- An approval that would suspend the merchant in the same breath, over a requirement without grace that its application was never judged by, is refused (`REQUIREMENTS_CHANGED`): re-evaluate first. The frozen set stays what the application is judged by; the live requirements are what the merchant owes.
+- **Changing the rules on merchants who already trade** (`requirements/impact.go`, `rules/tighten.go`). Two kinds of change need a justification of at least 20 characters, the number of merchants and outlets reached acknowledged as shown, and notice. Both are in the audit entry.
+  - *Loosening the law:* `settings:documents:legal_policy` besides write, and 24 hours. Until then adding the requirement back leaves no gap. A type is not deactivated, nor its scope changed, while a legal requirement of it stands.
+  - *Tightening:* whatever can stop somebody the rules could not, or sooner. That is a heavier action, any less grace, optional becoming required, an expiry date newly asked for, a new requirement or type, putting a type back to use, or ending a lenient rule that covered a harder one. It takes 14 calendar days in the country's time. If the change is to a legal requirement, it takes the legal policy permission and 24 hours instead.
+  - What the change does is worked out by resolving the requirements before and after it for every kind of merchant and outlet, not by comparing fields. A change that reaches nobody live, stops nobody, or only warns is immediate.
+  - Without a start day the change starts as soon as it may; an earlier day is refused. A scheduled change cannot be brought forward past its notice, and can be called off at any time.
+  - Every route that makes such a change answers what it would do with `?preview=true`, and then writes nothing.
+  - Notice moves when a version starts, for everybody alike. Who joins meanwhile is asked for what stands, then for what comes. Frozen sets do not change.
+- What the law requires has zero grace in the database too (`DocumentRequirement_legal_grace_check`).
+- **Two ways back for an application.** Sending a *document* back says the file will not do: it cannot be approved until a new version is uploaded (`NEW_VERSION_REQUIRED`). Returning the *application* asks a question: a document that was not itself sent back is resubmitted and approved as it is.
+- Document history, hashes and internal notes need `merchants:documents:view` or `:review`; reviewing an application is not enough.
+- An inspector cancels their own visit or an unassigned one. Another inspector's takes `merchants:inspections:waive` and a reason, and so does giving it to anybody else. Moving only its date does not.
+- **Merchants are told of a coming change** (`rules/coming.go`, `state/announce.go`). The settlement that sends the expiry reminders also announces, within five minutes and to each merchant or outlet that will be asked for more than what stands then, what changes, from when, what to do and what happens otherwise. The same rule decides whom to tell and which changes take notice.
+  - It uses the notices there were: a `MerchantNotification` row (`COMPLIANCE_REQUIREMENT_CHANGED`) and its email through the outbox. What has been announced is read back from those rows under the subject's lock, so each change is announced once per merchant (or per outlet, for an outlet requirement). They must not be deleted while the change is still to come.
+  - A new day or new terms replace what was announced; a change that is called off is said to be; who joins during the notice is told on approval.
+  - It decides nothing. The version starts on its day whether or not anybody was told.
+  - The documents page shows the change, and takes the document from the day it is announced: a requirement that is not in force yet is optional until then. Otherwise a merchant told of a new document could not send it before the day it stops them.
+- **Inside a transaction nothing goes back to the pool.** A settlement looks up whom to tell on its own connection (`iam.AdminsHoldingIn`); `TestTransactionsTakeNoSecondConnection` refuses the other way anywhere in Compliance. Activating an outlet asks Compliance and Geography on the transaction that holds the outlet (`TestActivationsNeedOneConnectionEach`). Every writer locks merchant, outlets, documents, cases, in that order, a reminder about a case included.
+- Files are sealed: Go ADR-0006.
+- A compliance suspension is Merchant's record with source `COMPLIANCE`, applied and lifted through Merchant's contract. Lifting it never lifts a platform suspension.
+- A merchant suspended **only** over its documents can still open its documents page. Any other suspension or ban closes it.
+- An override at approval cannot cover a document that is legally mandatory, CRITICAL, or would suspend the merchant.
+- Payout proofs are Finance's: new table `PayoutAccountProof`, written by Express.
+- EXTERNAL and HYBRID verification can be configured; only manual review is implemented.
+
+**Temporary, and when each goes** (Part 4 unless noted):
+
+| Kept | Why | Goes when |
+|---|---|---|
+| `GET /internal/v1/compliance/outlets/{outletId}/clearance` and Express's `lib/compliance` | Express still serves the outlet readiness pages | Readiness is Go's |
+| Express reads `OutletInspection` (outlet pages) and `MerchantComplianceCase` (the ERP session's Compliance dot) | Same | Those reads move |
+| Express's Finance reads the `PAYOUT_ACCOUNT` rows of `DocumentTypeConfig`; its seed creates them | Finance has not moved | Finance moves |
+| `Outlet.adminStatus`: ACTIVE on every row since the migration; still filtered on, and never written | Express reads it in many places | Contract migration, after the readers go |
+| The old payout rows in `MerchantDocument`, `DocumentTypeMerchantType`, `OutletDocumentInheritance`, the `CITY` scope and `SUSPENDED_COMPLIANCE` enum values, `OutletInspection`'s old photo column | Expand first, contract later | A separately approved contract migration |
+
+**Limits:**
+- Files stored before Part 3 have a hash from the day the backfill ran, not from their upload.
+- The migration marks no requirement as legally mandatory, because that was never recorded. **Someone must mark them** in the ERP before the first country launch.
+- Nothing consumes `compliance.document.changed` or `compliance.outlet_clearance.changed` yet; both are acknowledged.
+- The settlement job reads every live merchant and outlet each run. Measure it before the first large country; nothing about it is known to be wrong.
+- The database refuses UPDATE and DELETE on `DocumentDecision` and `ApplicationRequirementSet` (triggers). It does not refuse TRUNCATE, nor the table's owner switching a trigger off. `AuditLog` is still held by the code only: its archive job must be settled first.
+- Those triggers are in the migration only, because the free Atlas has no functions in `schema.sql`. `atlas migrate diff` neither sees nor drops them; `TestAppendOnlyRecords` holds them.
+- The number an admin sees before a tightening is everyone the rule can reach, not who would fail it.
+- **Notices of a coming change reach merchants by email only, and only with `SMTP_*` set.** The merchant app's inbox is still a placeholder page (Notifications); without SMTP the documents page is the only place that says it. Set `SMTP_*` before the first ordinary tightening on live merchants.
+- An outlet requirement is announced per outlet, as reminders are, so a merchant with many outlets gets as many emails.
+- An ordinary loosening is immediate, so undoing one made by mistake takes the 14 days.
+- Submitting, approving and moving an outlet (Merchant's `checkRegistration`) still asks Geography whether outlets may register there on a second connection, inside the write's transaction. Under more of them at once than there are connections they fail with 503 and leave nothing. It should read on its own, as activation now does.
+- Orders do not exist yet, so RESTRICT_ORDERS acts through clearance only.
+
+**Verified** 2026-12-23 on disposable databases: the Go suite with its database-backed tests, the Express, ERP and Portal suites, `pnpm db:check` against an Atlas-built database, and the migration on an empty and on a representative legacy database. Settlements and outlet activations were run with more of them than connections, and a reminder was made to overlap a settlement in both orders.
+Then the whole system ran together: the development R2 bucket, the gateway's own Caddyfile, Go, Express, and the built ERP and Portal in a browser (upload, copy, opening, refusals, retries after a storage failure; review, send-back, replacement, cases, waivers, inspections, a tightening from its preview to the merchants' emails, and a merchant suspended over its documents). Identity came from a local issuer, not Clerk, and mail went to a local catcher.
+**Not verified:** Go's race detector (it needs a C compiler), Clerk's own sign-in in front of these screens, a real mail server, the backfill command on real data.
+
+**Deployment, one maintenance window** (Part 2 first; Go PR first, then DailyBread):
+1. Stop the Express backend: the old one writes tables Go now owns.
+2. `atlas migrate apply` (`20261222230957_merchant_documents_compliance`).
+3. `task admincatalog -- sync -apply` (four new permissions), and grant them.
+4. Release Go, then `task compliancebackfill` (needs `R2_*`; run it again until it exits 0; it exits 1 while files wait for a hash).
+5. Release Express, the ERP, the Portal and the gateway together. The clearance contract and the document routes changed on both sides.
+6. In R2, expire objects under `staging/` after one day, and let the Portal and the ERP upload from the browser (CORS: `PUT` from both origins, with `Content-Type`).
+7. In the ERP: give each document type under "Needs a new scope" an outlet requirement, and mark what the law requires.
+
+To go back after step 2, restore the database: Express's old code does not know the new suspension records or the payout proofs' table.
 
 ### Part 4 — Readiness, activation and availability
 
@@ -1093,7 +1182,7 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
 | Outlets created directly, as ACTIVE, with selling still gated by Express's go-live checks | There is no OutletApplication before Part 2 | 2.5 |
 | Activation is manual only, gated by Express's go-live blockers | Readiness is Part 4 | 4.5 |
 | Close, reopen, deactivate, hours and publish ported as-is | Availability is Part 4 | 4.7, 4.10 |
-| Express compliance writes `clearanceStatus` and the compliance-suspension marker | Compliance is Part 3 | 3.7 |
+| ~~Express compliance writes `clearanceStatus` and the compliance-suspension marker~~ Ended by Part 3; the column stays until the contract migration | Compliance is Part 3 | 3.7 |
 
 6. Parts 2–4 each need Emmanuel's go-ahead.
 

@@ -3,7 +3,6 @@ package outlets
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -34,7 +33,7 @@ type Applications struct {
 
 // Kind is the outlet application as the review engine decides on it.
 type Kind struct {
-	// Reg holds the store, Geography, Clearance and the clock registration uses.
+	// Reg holds the store, Geography and the clock registration uses.
 	Reg       *Registration
 	Documents review.Documents
 }
@@ -264,18 +263,24 @@ func (k *Kind) requirements(ctx context.Context, db store.DB, a sqlc.OutletAppli
 	if k.Documents == nil {
 		return nil, errors.New("merchant: no documents source")
 	}
-	outlet := ""
+	return k.Documents.For(ctx, db, Subject(a, merchantType), now)
+}
+
+// Subject is the application as Compliance is told about it.
+func Subject(a sqlc.OutletApplication, merchantType string) review.Subject {
+	s := review.Subject{Kind: review.KindOutlet, ID: a.ID, Name: a.Name.String, Status: string(a.Status), MerchantID: a.MerchantId, CountryID: a.CountryId,
+		CityID: a.CityId.String, MerchantTypeID: merchantType, FormatID: a.OperatingFormatId.String}
 	if a.Kind == sqlc.OutletApplicationKindREASSESSMENT {
-		outlet = a.OutletId.String
+		s.OutletID = a.OutletId.String
 	}
-	return k.Documents.ForOutlet(ctx, db, a.ID, outlet, a.CountryId, a.CityId.String, merchantType, now)
+	return s
 }
 
 func docList(rs []review.Requirement) []map[string]any {
 	out := []map[string]any{}
 	for _, r := range rs {
 		if d := r.Document; d != nil {
-			out = append(out, map[string]any{"id": d.ID, "documentTypeId": d.DocumentTypeID, "documentNumber": d.DocumentNumber, "storageKey": d.StorageKey,
+			out = append(out, map[string]any{"id": d.ID, "documentTypeId": d.DocumentTypeID, "documentNumber": d.DocumentNumber,
 				"documentName": d.DocumentName, "fileSize": d.FileSize, "mimeType": d.MimeType, "status": d.Status, "issueDate": d.IssueDate, "expiryDate": d.ExpiryDate,
 				"createdAt": d.CreatedAt, "reviewedAt": d.ReviewedAt, "rejectionReason": d.RejectionReason, "revisionNotes": d.RevisionNotes, "version": d.Version,
 				"documentType": ref{ID: r.DocumentTypeID, Name: r.Name}})
@@ -316,7 +321,7 @@ func (h *Applications) view(ctx context.Context, a sqlc.OutletApplication) (map[
 	if err != nil {
 		return nil, err
 	}
-	out["timeline"], err = review.Timeline(ctx, q, c.ID)
+	out["timeline"], err = review.Timeline(ctx, k.Reg.Store, k.Documents, c.ID)
 	return out, err
 }
 
@@ -527,7 +532,10 @@ func (h *Applications) Submit(w http.ResponseWriter, r *http.Request) error {
 		if err := k.Reg.checkRegistration(ctx, a.CountryId, a.Latitude.Float64, a.Longitude.Float64, now); err != nil {
 			return err
 		}
-		rs, err := k.requirements(ctx, tx.Tx, a, m.MerchantTypeId, now)
+		if k.Documents == nil {
+			return errors.New("merchant: no documents source")
+		}
+		set, rs, err := k.Documents.Freeze(ctx, tx.Tx, Subject(a, m.MerchantTypeId), c.MerchantUserID, now)
 		if err != nil {
 			return err
 		}
@@ -552,7 +560,7 @@ func (h *Applications) Submit(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		round, err := review.Record(ctx, tx, rc, review.Submission{MerchantUserID: c.MerchantUserID, Snapshot: appFields(a), Documents: rs, Matches: ms, Risk: risk}, now)
+		round, err := review.Record(ctx, tx, rc, review.Submission{MerchantUserID: c.MerchantUserID, Snapshot: appFields(a), Documents: rs, Matches: ms, Risk: risk, RequirementSetID: set}, now)
 		if err != nil {
 			return err
 		}
@@ -731,8 +739,8 @@ func (k *Kind) Assess(ctx context.Context, tx *store.Tx, id string, now time.Tim
 }
 
 // Approve implements review.Kind: the outlet, PENDING_ACTIVATION, with the
-// application's documents. Compliance decides its clearance after the commit;
-// until then it stays closed.
+// application's documents, and the clearance Compliance decides from them in
+// the same transaction. Nothing activates it.
 func (k *Kind) Approve(ctx context.Context, tx *store.Tx, id, adminID string, now time.Time) (any, func(context.Context), error) {
 	q := tx.Q
 	a, err := q.OutletApplicationByID(ctx, id)
@@ -775,7 +783,8 @@ func (k *Kind) Approve(ctx context.Context, tx *store.Tx, id, adminID string, no
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := k.Documents.AttachToOutlet(ctx, tx.Tx, id, o.ID, now); err != nil {
+	m, err := k.merchant(ctx, q, a.MerchantId)
+	if err != nil {
 		return nil, nil, err
 	}
 	if err := move(ctx, tx, id, review.Approved, o.ID, now); err != nil {
@@ -795,16 +804,12 @@ func (k *Kind) Approve(ctx context.Context, tx *store.Tx, id, adminID string, no
 	if err := tx.Enqueue(ctx, events.TopicOutletChanged, o.ID, events.OutletChanged{OutletID: o.ID, MerchantID: a.MerchantId, Action: action}); err != nil {
 		return nil, nil, err
 	}
-	return map[string]any{"outletId": o.ID, "status": string(o.Status)}, func(ctx context.Context) {
-		// If Compliance cannot decide now, the outlet stays closed and its
-		// reconciliation repairs it: a failure here is never approval.
-		if k.Reg.Clearance == nil {
-			return
-		}
-		if _, err := k.Reg.Clearance.Recompute(ctx, o.ID, now); err != nil {
-			slog.WarnContext(ctx, "outlet clearance not decided at approval; it stays closed", slog.String("outletId", o.ID), slog.Any("err", err))
-		}
-	}, nil
+	// Last: it decides the outlet's clearance too, from everything above. It
+	// never activates it.
+	if err := k.Documents.Attach(ctx, tx.Tx, Subject(a, m.MerchantTypeId), o.ID, adminID, now); err != nil {
+		return nil, nil, err
+	}
+	return map[string]any{"outletId": o.ID, "status": string(o.Status)}, nil, nil
 }
 
 // Present implements review.Kind: the ERP's application detail.

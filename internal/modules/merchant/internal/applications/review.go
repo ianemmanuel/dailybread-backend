@@ -280,9 +280,6 @@ func (k *Kind) Approve(ctx context.Context, tx *store.Tx, id, adminID string, no
 	if k.Documents == nil {
 		return nil, nil, errors.New("merchant: no documents source")
 	}
-	if err := k.Documents.AttachToMerchant(ctx, tx.Tx, id, merchantID, now); err != nil {
-		return nil, nil, err
-	}
 	if err := shell(ctx, tx, a, merchantID, now); err != nil {
 		return nil, nil, err
 	}
@@ -292,6 +289,10 @@ func (k *Kind) Approve(ctx context.Context, tx *store.Tx, id, adminID string, no
 	if err := tx.Audit(ctx, store.Admin(adminID), "merchant_account.created", "MerchantAccount", merchantID,
 		map[string]any{"after": map[string]any{"status": "ACTIVE", "legalBusinessName": a.LegalBusinessName.String, "countryId": a.CountryId}},
 		map[string]any{"applicationId": id, "legalEntityId": str(store.Text(entity)), "firstMemberId": memberID}, now); err != nil {
+		return nil, nil, err
+	}
+	// Last: it decides the new merchant's compliance, from everything above.
+	if err := k.Documents.Attach(ctx, tx.Tx, Subject(a), merchantID, adminID, now); err != nil {
 		return nil, nil, err
 	}
 	if err := tx.Enqueue(ctx, events.TopicMerchantChanged, merchantID, events.MerchantChanged{MerchantID: merchantID, CountryID: a.CountryId, Action: "approved"}); err != nil {
@@ -405,7 +406,7 @@ type listed struct {
 	Country              label   `json:"country"`
 	MerchantType         label   `json:"merchantType"`
 	Count                struct {
-		Documents int32 `json:"documents"`
+		Documents int `json:"documents"`
 	} `json:"_count"`
 }
 
@@ -446,6 +447,17 @@ func (h *Handlers) List(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	apps := make([]string, len(rows))
+	for i, x := range rows {
+		apps[i] = x.ID
+	}
+	if h.Documents == nil {
+		return errors.New("merchant: no documents source")
+	}
+	docs, err := h.Documents.Counts(ctx, h.Store.DB(), apps)
+	if err != nil {
+		return err
+	}
 	out := make([]listed, len(rows))
 	for i, x := range rows {
 		out[i] = listed{ID: x.ID, LegalBusinessName: str(x.LegalBusinessName), BusinessEmail: str(x.BusinessEmail), OwnerFirstName: str(x.OwnerFirstName),
@@ -453,7 +465,7 @@ func (h *Handlers) List(w http.ResponseWriter, r *http.Request) error {
 			CountryID: x.CountryId, AssignedReviewerID: str(x.AssignedReviewerId), AssignedReviewerName: name(x.AssignedReviewerId), AssignedAt: tm(x.AssignedAt),
 			EscalatedByAdminID: str(x.EscalatedByAdminId), EscalatedAt: tm(x.EscalatedAt), RiskLevel: x.RiskLevel,
 			Country: label{ID: x.CountryId, Name: x.CountryName, Code: x.CountryCode}, MerchantType: label{ID: x.MerchantTypeId, Name: x.MerchantTypeName}}
-		out[i].Count.Documents = x.DocumentCount
+		out[i].Count.Documents = docs[x.ID]
 	}
 	return ok(w, "Applications fetched", q.Paged("applications", out, total))
 }

@@ -148,22 +148,6 @@ func (q *Queries) HasOpenAppeal(ctx context.Context, countryIds []string) (bool,
 	return exists, err
 }
 
-const hasOpenComplianceCase = `-- name: HasOpenComplianceCase :one
-SELECT EXISTS (
-  SELECT 1 FROM "MerchantComplianceCase" c
-  JOIN "MerchantAccount" m ON m."id" = c."merchantId"
-  WHERE c."status" IN ('OPEN', 'ESCALATED') AND m."countryId" = ANY($1::text[])
-)
-`
-
-// hasOpenComplianceIssuesForCountries (admin.merchant.compliance.service.ts).
-func (q *Queries) HasOpenComplianceCase(ctx context.Context, countryIds []string) (bool, error) {
-	row := q.db.QueryRow(ctx, hasOpenComplianceCase, countryIds)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const openApplicationCounts = `-- name: OpenApplicationCounts :many
 SELECT k."assignedReviewerId"::text AS reviewer_id, count(*)::int AS open_count
 FROM "ReviewCase" k

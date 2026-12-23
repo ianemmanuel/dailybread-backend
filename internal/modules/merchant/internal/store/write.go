@@ -43,6 +43,13 @@ type Store struct {
 // New returns the store over db; out dispatches after commit (nil: none).
 func New(db TxDB, out Dispatcher) *Store { return &Store{db: db, Q: sqlc.New(db), out: out} }
 
+// PgTx is a caller's own transaction, as another module hands it over.
+type PgTx = pgx.Tx
+
+// Join wraps another module's transaction (Compliance's), for the changes of
+// ours that must commit with it: its messages wait for the outbox worker.
+func Join(tx PgTx) *Tx { return &Tx{Tx: tx, Q: sqlc.New(tx)} }
+
 // Tx is one write's transaction: the domain change, its AuditLog row and
 // its outbox message commit or roll back together.
 type Tx struct {
@@ -146,7 +153,12 @@ func TextPtr(s *string) pgtype.Text {
 }
 
 // TS is a timestamp at t (stored as UTC, as every TIMESTAMP(3) column).
-func TS(t time.Time) pgtype.Timestamp { return pgtype.Timestamp{Time: t.UTC(), Valid: true} }
+func TS(t time.Time) pgtype.Timestamp {
+	// The columns keep milliseconds, and Postgres would round up: a merchant
+	// approved at t would then begin a moment after t, and what applies to it
+	// at t would not yet.
+	return pgtype.Timestamp{Time: t.UTC().Truncate(time.Millisecond), Valid: true}
+}
 
 // TSPtr is a nullable timestamp: nil is NULL.
 func TSPtr(t *time.Time) pgtype.Timestamp {

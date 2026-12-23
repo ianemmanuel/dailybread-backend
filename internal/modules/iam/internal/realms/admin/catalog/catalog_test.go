@@ -204,3 +204,17 @@ func TestSync(t *testing.T) {
 		t.Error("the report does not name deactivations")
 	}
 }
+
+// TestLegalPolicyIsApart: loosening what the law requires is its own key, in no
+// pool but that of the role that configures requirements (and super_admin's).
+func TestLegalPolicyIsApart(t *testing.T) {
+	const key = "settings:documents:legal_policy"
+	if !Has(key) {
+		t.Fatal("not in the catalog")
+	}
+	for role, keys := range Pools() {
+		if got, want := slices.Contains(keys, key), role == SuperAdmin || role == "operations_admin"; got != want {
+			t.Errorf("%s may hold it: %v", role, got)
+		}
+	}
+}

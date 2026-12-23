@@ -1,4 +1,4 @@
-h1:q2CBXjlrb18DONf8zuBFAKZbo2Fj+aEJiXUnwZgHjrU=
+h1:vInR1cApsgpQo9y+xOGjPT/xGVoQG8KYO6vx1c4ghOA=
 20261203130018_baseline.sql h1:lGJkd+urkDnpMkU32ZOmMZQ0JQqjcN2y14nLn/GAa2s=
 20261203163000_id_and_updated_at_defaults.sql h1:etFGk2Shx/RcICh9/+DOOeUD7iuIK/fh3L8EHg5ZyQU=
 20261204183815_iam_webhooks.sql h1:TNePJytWVPMRkPW3cecGMgYsaHMkm9a9QHyLCnem85w=
@@ -17,3 +17,4 @@ h1:q2CBXjlrb18DONf8zuBFAKZbo2Fj+aEJiXUnwZgHjrU=
 20261220230401_outlet_clearance_fails_closed.sql h1:K2WMI0sYtJe7Lf0iszeOCejI35HJDZGGaEJr7WoLJmk=
 20261220234206_profile_flag_delivery_bridge.sql h1:q+3LOET2VLAjaXEJMvqJRNAFt8z7ThjhQmW+fdy6sqE=
 20261222103217_merchant_applications_review.sql h1:2y+VKf9lyFWBarD5yRIxfBdo4kOyPfnA7oYbzQpnV7s=
+20261222230957_merchant_documents_compliance.sql h1:bSqe4qpXywdnN7/P5v2tXfdNYGdtRJ0zo5KgsgFNI90=

@@ -682,3 +682,25 @@ func (q *Queries) SetMemberRoleScope(ctx context.Context, arg SetMemberRoleScope
 	}
 	return result.RowsAffected(), nil
 }
+
+const suspendedOnlyByCompliance = `-- name: SuspendedOnlyByCompliance :one
+SELECT (EXISTS (SELECT 1 FROM "MerchantSuspension" s WHERE s."merchantId" = $1 AND s."liftedAt" IS NULL AND s."source" = 'COMPLIANCE')
+   AND NOT EXISTS (SELECT 1 FROM "MerchantSuspension" s WHERE s."merchantId" = $1 AND s."liftedAt" IS NULL AND s."source" <> 'COMPLIANCE'
+                     AND (s."endsAt" IS NULL OR s."endsAt" > $2))
+   AND EXISTS (SELECT 1 FROM "MerchantAccount" a WHERE a."id" = $1 AND a."status" = 'SUSPENDED' AND a."deletedAt" IS NULL))::boolean
+`
+
+type SuspendedOnlyByComplianceParams struct {
+	MerchantID string
+	Now        pgtype.Timestamp
+}
+
+// Compliance suspended the merchant and the platform did not (one whose end
+// has passed is over): it may still reach its documents, which is how it
+// gets back.
+func (q *Queries) SuspendedOnlyByCompliance(ctx context.Context, arg SuspendedOnlyByComplianceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, suspendedOnlyByCompliance, arg.MerchantID, arg.Now)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}

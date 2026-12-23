@@ -23,10 +23,12 @@ cutover.
 | `ClerkWebhookEvent` | iam (the webhook inbox) | Go only | 8E |
 | `OutboxMessage` | platform/outbox (generic; each module owns its topics; iam: the admin Clerk revocations; geography: `geography.country.changed`, `geography.marketplace_area.changed`, `geography.operational_zone.changed`, `geography.restriction.changed`, `geography.outlets.left_outside` (slice 9)) | Go only | recon 05 PR B |
 | `AuditLog` | (audit; Express) | Express; **Go appends only**: system entries (below), the admin identity writes (8F-2), the Country writes (geography slice 4), the MarketplaceArea writes (slice 5) | 8E |
-| `MerchantPayoutAccount`, `MerchantComplianceCase` | merchant | Express | 8C/8D (read) |
+| `MerchantPayoutAccount` | merchant (Finance's, until it moves) | Express | 8C/8D (read) |
+| `PayoutAccountProof` | finance | **Express** (`merchant.payoutProof.ts`). Go writes nothing here; the Part 3 migration copied the proofs out of `MerchantDocument` with their ids | merchant Part 3 |
 | `MerchantApplication`, `MerchantAppeal` | merchant (`merchant/internal/applications`, `appeals`) | **Go (merchant), sole writer** (PLAN 2.3, 2.6; DailyBread `merchant-writes.guard.test.ts`) | merchant Part 2 |
 | `OutletApplication`, `ReviewCase`, `ReviewSubmission`, `ReviewDecision`, `ReviewRevisionItem`, `ReviewAssignment` | merchant (`merchant/internal/outlets`, `review`) | **Go (merchant), sole writer** | merchant Part 2 |
-| `MerchantDocument`, `OutletDocument` | compliance | Express (upload and document decisions, for accounts, outlets and both kinds of application). **Go (compliance)** only re-anchors an application's documents to the new account or outlet, inside the approval | merchant Part 2 |
+| `MerchantDocument`, `OutletDocument`, `DocumentDecision`, `DocumentTypeConfig`, `DocumentRequirement`, `ApplicationRequirementSet`, `MerchantComplianceCase` (its history is the `AuditLog`), `MerchantComplianceWaiver`, `OutletInspection`, `InspectionEvidence` | compliance (`compliance/internal/store`) | **Go (compliance), sole writer** (`TestGoIsTheSoleWriterOf`; DailyBread `compliance-writes.guard.test.ts`). `DocumentDecision` and `ApplicationRequirementSet` are append-only, by trigger (`TestAppendOnlyRecords`); past `DocumentRequirement` versions are, by the code. One seed exception: Finance's `payout-verification.seed.ts` creates the `DocumentTypeConfig` rows whose scope is `PAYOUT_ACCOUNT`. See *Merchant Management Part 3* below | merchant Part 3 |
+| `DocumentTypeMerchantType`, `OutletDocumentInheritance` | compliance | **Nobody.** Replaced by `DocumentRequirement`; dropped by the contract migration | merchant Part 3 |
 | `MerchantProfile` + `MerchantProfileCuisine`, `MerchantProfileDietaryTag`, `MerchantProfileBusinessCategory` | merchant (`merchant/internal/profiles`) | **Go (merchant), sole writer** (PLAN 1.7): save, publish, unpublish, the moderation flags and the ERP approve/reject. **One Express column:** `MerchantProfile.staleNotifiedAt` (the stale-flag sweep's mark; Express's writers are held by DailyBread `profile-outlet-writes.guard.test.ts`) | merchant Part 1 |
 | `ProfileFlagDelivery` | **Express** (`jobs/merchant/profile-flag-delivery.job.ts`) | **TEMPORARY migration bridge** (PLAN 1.7): which `merchant.profile.flagged` outbox messages Express has already turned into admin notifications. Go never reads or writes it, and Go writes no Express notification table. No FK. Dropped when the fan-out moves to Go | merchant Part 1 |
 | `MerchantAccount`, `Outlet` | merchant | **Split by column while Express runs** (merchant Part 1; see *Merchant Management Part 1* below) | merchant Part 1 |
@@ -42,7 +44,6 @@ cutover.
 | `GeographicRestriction` | geography (`geography/internal/store`, `queries/restrictions.sql`) | **Go only**; no Express code reads or writes it (`geographic-restriction-writes.guard.test.ts`). Rows are never deleted (`TestGeographicRestrictionsAreNeverDeleted`); history is `GeographyRevision` (entityType `RESTRICTION`) | geography slice 7 |
 | `ConsumerAddress`, `ConsumerMarket` | customer | Express | 8D (read) |
 | `MerchantType`, `MerchantTypeCountry` | merchant (read through `CountriesOfferingMerchantTypes`, `MerchantTypeLinkCounts`; `MerchantAccount` through `MerchantAccountCounts`, `ActiveMerchantAccountCount`) | Express | geography slice 3 (read) |
-| `DocumentTypeConfig` | compliance (`DocumentTypeCounts`) | Express | geography slice 3 (read) |
 | `CountryPaymentMethod`, `CountryFinancialConfig`, `CountryProviderAccount`, `PaymentProvider`, `PaymentMethod`, `Currency` | finance (**TEMPORARY**, below) | Express | geography slice 3 (read) |
 
 Removed in geography slice 2 (Go ADR-0003 D4, D5; migration
@@ -161,18 +162,72 @@ writes the other's columns.
 | Table | Go writes (merchant module) | Express writes, interim | Ends |
 |---|---|---|---|
 | `MerchantAccount` | `status`, `suspensionReason`, `suspendedAt`, `suspensionUntil` (derived from `MerchantSuspension`), `bannedAt`, `banReason`, `identityReleasedAt`, `legalEntityId`, `updatedAt` with them | Finance's columns (commission); profile-adjacent fields it already wrote. The INSERT is Go's since Part 2: G-1(a) has ended | Finance |
-| `Outlet` | **Merchant** (`merchant/internal/outlets`): the INSERT (only by an approved outlet application since Part 2; always `PENDING_ACTIVATION`; the clearance columns are omitted, so a new row is `PENDING_DOCUMENTS`), the merchant's edits (identity, address, pin, delivery radius and terms), the review columns (`reviewStatus`, `flagReasons`, `flaggedAt`, `reviewedAt`, `adminReviewedBy`, `rejectionReason`: the flag checks and the ERP approve/reject), `isMainOutlet` (first outlet; set-primary; cleared on decommission), and the lifecycle: `status`, `activatedAt`, `activatedByAdminId`, `decommissionedAt`, `decommissionReason`, `decommissionedByAdminId`, `adminSuspendedAt`, `adminSuspendUntil`, `adminSuspensionReason`, `updatedAt` with them. **Compliance** (`compliance/internal/clearance`, Go) is the ONLY writer of `clearanceStatus` and `clearanceUpdatedAt` (`TestOnlyComplianceWritesClearance`) | **Express, by column:** availability (`merchantDisabledAt`, `temporarilyClosedUntil`) and `adminStatus` as the compliance marker only (ACTIVE / SUSPENDED_COMPLIANCE, G-1(b)); operating hours are another table. Nothing else (DailyBread `profile-outlet-writes.guard.test.ts`) | Compliance (3.7) ends the `adminStatus` marker; the availability split ends with Part 3/4 |
+| `Outlet` | **Merchant** (`merchant/internal/outlets`): the INSERT (only by an approved outlet application since Part 2; always `PENDING_ACTIVATION`; the clearance columns are omitted, so a new row is `PENDING_DOCUMENTS`), the merchant's edits (identity, address, pin, delivery radius and terms), the review columns (`reviewStatus`, `flagReasons`, `flaggedAt`, `reviewedAt`, `adminReviewedBy`, `rejectionReason`: the flag checks and the ERP approve/reject), `isMainOutlet` (first outlet; set-primary; cleared on decommission), and the lifecycle: `status`, `activatedAt`, `activatedByAdminId`, `decommissionedAt`, `decommissionReason`, `decommissionedByAdminId`, `adminSuspendedAt`, `adminSuspendUntil`, `adminSuspensionReason`, `updatedAt` with them. **Compliance** (`compliance/internal/state`, Go) is the ONLY writer of `clearanceStatus` and `clearanceUpdatedAt` (`TestOnlyComplianceWritesClearance`) | **Express, by column:** availability (`merchantDisabledAt`, `temporarilyClosedUntil`) (`adminStatus`, the old compliance marker, has had no writer since Part 3 and is ACTIVE on every row); operating hours are another table. Nothing else (DailyBread `profile-outlet-writes.guard.test.ts`) | The availability split ends with Part 4 |
 
 `Outlet.merchantId` is written only by the INSERT (`TestNoQueryMovesAnOutletToAnotherMerchant`).
 
-### Outlet clearance across the two backends (merchant PLAN 1.7/1.8)
+## Merchant Management Part 3: documents and compliance (Go only)
 
-Compliance (Go) owns the rule and the stored verdict. The outlet-document **workflows** (upload, ERP review, the expiry cron) are still Express's, so they ask Go over the **Compliance internal routes**, the approved extension of the Express → Go internal exception (Go ADR-0003 §6; never gateway-routed, `X-Internal-Secret`):
+Compliance owns the documents, what is asked for, the decisions, the cases and
+the inspections. Express keeps no writer, route or job for them.
 
-| Route | Use |
+- **Merchant's records stay Merchant's.** Compliance suspends and lifts through
+  `merchant.ApplyComplianceSuspension` / `LiftComplianceSuspension`, in its own
+  transaction. It never writes `MerchantSuspension`, `OutletSuspension`,
+  `MerchantAccount.status` or `Outlet.status`, and can only lift what it
+  applied. Neither module imports the other's internals; `internal/app` wires
+  them.
+- **`Outlet.clearanceStatus` and `clearanceUpdatedAt`** are written by
+  `compliance/internal/state` alone (`TestOnlyComplianceWritesClearance`), in
+  the transaction that changed the document, waiver, inspection or requirement,
+  and every five minutes for what time alone changes
+  (`job:compliance-outlet-clearance`). The column default is
+  `PENDING_DOCUMENTS`. The hold and recompute routes of Part 1 are gone.
+- **Notifications.** Compliance inserts rows into `MerchantNotification` and
+  `AdminNotification` in its own transactions (insert only; a
+  reminder is sent once per step because the document row records the last
+  one, and a coming requirement is announced once because Compliance reads back
+  its own `COMPLIANCE_REQUIREMENT_CHANGED` rows). Express inserts its own and serves both
+  inboxes. This ends when Notifications has an owner.
+
+**Exception: Compliance reads and locks Merchant's rows directly.** The rule is
+that another module's data is reached through its contract. These queries, all in
+`compliance/internal/store/queries`, do not follow it:
+
+| What | Where | Owner |
+|---|---|---|
+| `MerchantAccount` and `Outlet` read by id (`MerchantSubject`, `OutletSubject`, `OutletIDsOfMerchant`) and paged by the settlement job | `subjects.sql` | Merchant Management |
+| `MerchantAccount` and `Outlet` rows locked: `LockMerchantSubject` and `LockOutletSubject` (`FOR UPDATE`), `ShareOutletMerchant` (`FOR KEY SHARE`) | `subjects.sql` | Merchant Management |
+| Joins for names, filters and scope: `MerchantAccount`, `Outlet`, `MerchantType`, `OperatingFormat` | `cases.sql`, `documents.sql`, `inspections.sql`, `requirements.sql`, `shared.sql` | Merchant Management |
+| `Country` and `City` (time zone, name, inspection policy, whether a city is in a country) | the same files | Geography |
+
+- **Why the locks:** settling a subject reads its facts, documents and waivers,
+  then writes its clearance, cases and suspension. Two settlements of one subject
+  must run one after the other, always merchant before outlet, in the
+  transaction that changed the document.
+- **Why the joins:** the ERP's queues are filtered, sorted and paged by merchant,
+  outlet and country in one query.
+- **What is not excepted:** writes. The only columns of another module's table
+  Compliance writes are its own two on `Outlet` (above). New needs go through
+  the contract: which application an outlet was approved by
+  (`merchant.OutletApproval`) and whom a requirement reaches
+  (`merchant.CountReached`).
+- **Ends:** with the first slice of Part 4, before Express's outlet readiness
+  moves. Merchant then exports `SubjectForSettlement` (facts and lock in one
+  call, taking the transaction) and Geography its country and city facts, and
+  the first two rows go. The joins of the list queries go when Merchant offers a
+  lookup by ids; a list sorted by merchant name is the one that needs a
+  decision. Done when no query of Compliance names `MerchantAccount`, `Outlet`
+  (except its own two columns), `Country` or `City`, held by a test. It was not
+  done with the corrections to Part 3 because a changed lock path must be tested
+  against a database, which that pass could not use.
+
+**Express reads that stay until Part 4 or Finance's move:**
+
+| Read | Used for |
 |---|---|
-| `GET /internal/v1/compliance/outlets/{outletId}/clearance` | The live itemised verdict (writes nothing) |
-| `POST …/clearance/hold` | **Before** a change that can reduce clearance (a replacement upload, a rejection). Closes the outlet (`PENDING_DOCUMENTS`) and refreshes `clearanceUpdatedAt`. Express aborts the change (503 `CLEARANCE_UNAVAILABLE`) if the hold fails |
-| `POST …/clearance/recompute` | **After** the change commits. Go decides and stores the verdict. If this call fails the outlet stays closed |
-
-Failure safety: the column default is `PENDING_DOCUMENTS`; Go's reconciliation (every 5 min, `job:compliance-outlet-clearance`) closes a stale CLEARED at once but raises PENDING to CLEARED only when `clearanceUpdatedAt` is older than the 15 min hold lease, so a hold made before a slow commit is never undone; activation reads the LIVE verdict; time-based expiry and `enforcedFrom` are applied within the reconcile interval. Express reads of the stored column are unchanged. Client: DailyBread `apps/backend/src/lib/compliance/client.ts` (fails closed).
+| `GET /internal/v1/compliance/outlets/{outletId}/clearance` (`X-Internal-Secret`, never gateway-routed; client `apps/backend/src/lib/compliance`, fails closed) | An outlet's itemised verdict on the pages Express still serves |
+| `Outlet.clearanceStatus`, `Outlet.adminStatus` | Selling and go-live filters |
+| `OutletInspection` | The inspection status on those outlet pages |
+| `MerchantComplianceCase` | The Compliance dot of Express's admin session |
+| `DocumentTypeConfig` where the scope is `PAYOUT_ACCOUNT` | Finance: which proof a country asks for |

@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/admin"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/customer"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/merchant"
@@ -113,6 +114,19 @@ const (
 	PermMerchantsOutletApplicationsOverride          = admin.PermMerchantsOutletApplicationsOverride
 	PermSettingsOperatingFormatsRead                 = admin.PermSettingsOperatingFormatsRead
 	PermSettingsOperatingFormatsManage               = admin.PermSettingsOperatingFormatsManage
+	PermMerchantsDocumentsReview                     = admin.PermMerchantsDocumentsReview
+	PermMerchantsInspectionsWaive                    = admin.PermMerchantsInspectionsWaive
+	PermMerchantsApplicationsReevaluateRequirements  = admin.PermMerchantsApplicationsReevaluateRequirements
+	PermMerchantsOutletsInspect                      = admin.PermMerchantsOutletsInspect
+	PermMerchantsComplianceManage                    = admin.PermMerchantsComplianceManage
+	PermMerchantsComplianceClaim                     = admin.PermMerchantsComplianceClaim
+	PermMerchantsComplianceEscalate                  = admin.PermMerchantsComplianceEscalate
+	PermMerchantsComplianceReceiveEscalation         = admin.PermMerchantsComplianceReceiveEscalation
+	PermMerchantsComplianceReassign                  = admin.PermMerchantsComplianceReassign
+	PermMerchantsComplianceReceiveStaleAlert         = admin.PermMerchantsComplianceReceiveStaleAlert
+	PermSettingsDocumentsRead                        = admin.PermSettingsDocumentsRead
+	PermSettingsDocumentsWrite                       = admin.PermSettingsDocumentsWrite
+	PermSettingsDocumentsLegalPolicy                 = admin.PermSettingsDocumentsLegalPolicy
 	PermSettingsGeographyRead                        = admin.PermSettingsGeographyRead
 	PermSettingsGeographyWrite                       = admin.PermSettingsGeographyWrite
 	PermSettingsZonesRead                            = admin.PermSettingsZonesRead
@@ -231,6 +245,14 @@ const (
 // and whose scope covers the country (GLOBAL included), by name.
 func (m *Module) AdminsHolding(ctx context.Context, key PermissionKey, countryID string) ([]AdminRef, error) {
 	return admin.EligibleFor(ctx, m.db, key, countryID)
+}
+
+// AdminsHoldingIn is AdminsHolding read on the caller's transaction. A caller
+// that holds one must use it: asking the pool for a second connection while
+// holding the first is how concurrent transactions exhaust it and wait on each
+// other for ever.
+func (m *Module) AdminsHoldingIn(ctx context.Context, tx store.PgTx, key PermissionKey, countryID string) ([]AdminRef, error) {
+	return admin.EligibleFor(ctx, tx, key, countryID)
 }
 
 // AdminStandingFor judges one admin for key in the country.

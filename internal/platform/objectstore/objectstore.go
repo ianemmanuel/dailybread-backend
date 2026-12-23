@@ -62,11 +62,24 @@ func (s *Store) Enabled() bool { return s != nil && s.client != nil }
 // PresignPut returns a URL a browser PUTs the file to; the content type is
 // part of the signature, so the upload must send the same one.
 func (s *Store) PresignPut(ctx context.Context, key, contentType string) (string, error) {
+	return s.presignPut(ctx, &s3.PutObjectInput{Bucket: &s.bucket, Key: &key, ContentType: &contentType})
+}
+
+// PresignPutSized is PresignPut for a file of exactly size bytes: the length
+// is part of the signature too, so storage refuses any other. A browser sends
+// a file's length by itself.
+func (s *Store) PresignPutSized(ctx context.Context, key, contentType string, size int64) (string, error) {
+	if size <= 0 {
+		return "", errors.New("objectstore: sign upload: no size")
+	}
+	return s.presignPut(ctx, &s3.PutObjectInput{Bucket: &s.bucket, Key: &key, ContentType: &contentType, ContentLength: &size})
+}
+
+func (s *Store) presignPut(ctx context.Context, in *s3.PutObjectInput) (string, error) {
 	if !s.Enabled() {
 		return "", ErrNotConfigured
 	}
-	r, err := s.presign.PresignPutObject(ctx, &s3.PutObjectInput{Bucket: &s.bucket, Key: &key, ContentType: &contentType},
-		s3.WithPresignExpires(s.upload))
+	r, err := s.presign.PresignPutObject(ctx, in, s3.WithPresignExpires(s.upload))
 	if err != nil {
 		return "", fmt.Errorf("objectstore: sign upload: %w", err)
 	}

@@ -57,6 +57,20 @@ const (
 	PermMerchantsOutletApplicationsOverride          PermissionKey = "merchants:outlet_applications:override_requirements"
 	PermSettingsOperatingFormatsRead                 PermissionKey = "settings:operating_formats:read"
 	PermSettingsOperatingFormatsManage               PermissionKey = "settings:operating_formats:manage"
+	// Merchant Management Part 3: documents and compliance.
+	PermMerchantsDocumentsReview                    PermissionKey = "merchants:documents:review"
+	PermMerchantsInspectionsWaive                   PermissionKey = "merchants:inspections:waive"
+	PermMerchantsApplicationsReevaluateRequirements PermissionKey = "merchants:applications:reevaluate_requirements"
+	PermMerchantsOutletsInspect                     PermissionKey = "merchants:outlets:inspect"
+	PermMerchantsComplianceManage                   PermissionKey = "merchants:accounts:compliance_manage"
+	PermMerchantsComplianceClaim                    PermissionKey = "merchants:compliance:claim"
+	PermMerchantsComplianceEscalate                 PermissionKey = "merchants:compliance:escalate"
+	PermMerchantsComplianceReceiveEscalation        PermissionKey = "merchants:compliance:receive_escalation"
+	PermMerchantsComplianceReassign                 PermissionKey = "merchants:compliance:reassign"
+	PermMerchantsComplianceReceiveStaleAlert        PermissionKey = "merchants:compliance:receive_stale_alert"
+	PermSettingsDocumentsRead                       PermissionKey = "settings:documents:read"
+	PermSettingsDocumentsWrite                      PermissionKey = "settings:documents:write"
+	PermSettingsDocumentsLegalPolicy                PermissionKey = "settings:documents:legal_policy"
 
 	PermAdminUsersProfilesRead               PermissionKey = "admin_users:profiles:read"
 	PermAdminUsersProfilesUpdate             PermissionKey = "admin_users:profiles:update"
@@ -135,6 +149,19 @@ var GoPermissionKeys = []PermissionKey{
 	PermMerchantsOutletApplicationsOverride,
 	PermSettingsOperatingFormatsRead,
 	PermSettingsOperatingFormatsManage,
+	PermMerchantsDocumentsReview,
+	PermMerchantsInspectionsWaive,
+	PermMerchantsApplicationsReevaluateRequirements,
+	PermMerchantsOutletsInspect,
+	PermMerchantsComplianceManage,
+	PermMerchantsComplianceClaim,
+	PermMerchantsComplianceEscalate,
+	PermMerchantsComplianceReceiveEscalation,
+	PermMerchantsComplianceReassign,
+	PermMerchantsComplianceReceiveStaleAlert,
+	PermSettingsDocumentsRead,
+	PermSettingsDocumentsWrite,
+	PermSettingsDocumentsLegalPolicy,
 	PermAdminUsersProfilesRead,
 	PermAdminUsersProfilesUpdate,
 	PermAdminUsersAccountsCreate,
