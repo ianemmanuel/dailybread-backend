@@ -23,14 +23,14 @@ SELECT * FROM "OutletReadinessPolicy" WHERE "id" = @id AND "endedAt" IS NULL FOR
 
 -- name: InsertReadinessPolicy :one
 INSERT INTO "OutletReadinessPolicy" ("countryId", "cityId", "merchantTypeId", "operatingFormatId", "activation", "finance", "catalogue", "inspection",
-                                     "reason", "createdByAdminId", "createdAt", "updatedAt")
-VALUES (@country_id, @city_id, @merchant_type_id, @operating_format_id, @activation, @finance, @catalogue, @inspection, @reason, @admin_id, @now, @now)
+                                     "reason", "financeLegalBasis", "createdByAdminId", "createdAt", "updatedAt")
+VALUES (@country_id, @city_id, @merchant_type_id, @operating_format_id, @activation, @finance, @catalogue, @inspection, @reason, @finance_legal_basis, @admin_id, @now, @now)
 RETURNING *;
 
 -- name: UpdateReadinessPolicy :one
 UPDATE "OutletReadinessPolicy"
 SET "activation" = @activation, "finance" = @finance, "catalogue" = @catalogue, "inspection" = @inspection, "reason" = @reason,
-    "updatedByAdminId" = @admin_id, "updatedAt" = @now
+    "financeLegalBasis" = @finance_legal_basis, "updatedByAdminId" = @admin_id, "updatedAt" = @now
 WHERE "id" = @id
 RETURNING *;
 

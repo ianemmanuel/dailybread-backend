@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/finance"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant"
@@ -35,6 +36,7 @@ var (
 	_ compliance.Applications       = complianceApplications{}
 	_ compliance.Merchants          = complianceMerchants{}
 	_ compliance.Countries          = complianceCountries{}
+	_ compliance.PayoutProofs       = compliancePayoutProofs{}
 	_ compliance.Suspensions        = complianceSuspensions{}
 )
 
@@ -281,4 +283,12 @@ func BackfillCompliance(ctx context.Context, cfg config.Config, log *slog.Logger
 	}
 	defer pool.Close()
 	return newModules(Deps{Config: cfg, Log: log, DB: pool}).compliance.Backfill(ctx, log)
+}
+
+// ─── Compliance asks Finance ─────────────────────────────────────────────────
+
+type compliancePayoutProofs struct{ f *finance.Module }
+
+func (c compliancePayoutProofs) PayoutProofsOfTypes(ctx context.Context, db compliance.DB, documentTypeIDs []string) (map[string]int, error) {
+	return c.f.PayoutProofsOfTypes(ctx, db, documentTypeIDs)
 }

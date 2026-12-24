@@ -104,6 +104,7 @@ func newModules(d Deps) modules {
 	m.compliance.UseApplications(complianceApplications{m.merchant})
 	m.compliance.UseMerchants(complianceMerchants{m.merchant})
 	m.compliance.UseCountries(complianceCountries{m.geography})
+	m.compliance.UsePayoutProofs(compliancePayoutProofs{m.finance})
 	m.compliance.UseSuspensions(complianceSuspensions{m.merchant})
 	m.compliance.UseAdmins(m.iam)
 	m.compliance.UsePolicies(compliance.Policies{Applicant: m.merchant.ApplicantPolicy(), Documents: m.merchant.DocumentsPolicy(),

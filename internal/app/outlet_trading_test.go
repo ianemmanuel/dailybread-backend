@@ -205,6 +205,81 @@ func TestAnOutletFromWaitingToTrading(t *testing.T) {
 	}
 }
 
+// Being paid and being allowed to trade are separate (architecture §6). In every
+// state a payout account can be in: by default it holds nothing back; REVIEW
+// leaves an unverified one to an admin; REQUIRED stops one that waits, and never
+// one that is already trading.
+func TestPayoutAccountsAndActivation(t *testing.T) {
+	states := []string{"NONE", "PENDING", "REQUIRES_REVIEW", "FAILED", "VERIFIED", "HELD"}
+	f := newCfx(t)
+	admin, outlets := ready(f, len(states))
+	for i, o := range outlets {
+		f.settle(o, time.Now().UTC())
+		m := f.one(`SELECT "merchantId" FROM "Outlet" WHERE "id" = $1`, o)
+		switch states[i] {
+		case "NONE":
+		case "HELD": // verified, and its payouts are on hold
+			f.payout(m, "VERIFIED", "")
+			f.exec(`UPDATE "MerchantAccount" SET "payoutHoldStatus" = 'HELD', "payoutHoldReason" = 'x', "payoutHoldPlacedAt" = now() WHERE "id" = $1`, m)
+		default:
+			f.payout(m, states[i], "")
+		}
+	}
+	type want struct {
+		ready, automatic bool
+		severity         string
+	}
+	for _, c := range []struct {
+		level, basis string
+		unverified   want
+	}{
+		{"REVIEW", "", want{true, false, "REVIEW"}},
+		{"REQUIRED", "ZZ Payments Act 2020, s. 4", want{false, false, "BLOCKER"}},
+		{"ADVISORY", "", want{true, true, "INFO"}},
+		{"", "", want{true, true, "INFO"}},
+	} {
+		f.exec(`DELETE FROM "OutletReadinessPolicy"`)
+		if c.level != "" {
+			f.exec(`INSERT INTO "OutletReadinessPolicy" ("countryId","finance","financeLegalBasis","reason") VALUES ($1,$2,NULLIF($3,''),'ZZ')`, f.country, c.level, c.basis)
+		}
+		for i, o := range outlets {
+			w := c.unverified
+			if states[i] == "VERIFIED" || states[i] == "HELD" {
+				w = want{true, true, ""}
+			}
+			d := f.want(f.call(admin, "GET", erp+"/outlets/"+o, nil), 200, "").data["readiness"].(map[string]any)
+			got := want{ready: d["ready"] == true, automatic: d["automatic"] == true}
+			for _, x := range d["items"].([]any) {
+				if x := x.(map[string]any); x["code"] == "PAYOUT_ACCOUNT_UNVERIFIED" {
+					got.severity = x["severity"].(string)
+				}
+			}
+			if got != w {
+				t.Errorf("%q, %s: %+v, want %+v", c.level, states[i], got, w)
+			}
+		}
+		if c.level == "REQUIRED" {
+			f.want(f.call(admin, "POST", erp+"/outlets/"+outlets[0]+"/activate", map[string]any{"reason": "x"}), 409, "OUTLET_NOT_READY")
+		}
+	}
+
+	// No policy is left: every one of them starts by itself, and sells.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go f.m.merchant.RunJobs(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	until(t, "all activated by themselves", func() bool {
+		return f.count(`SELECT count(*)::int FROM "Outlet" WHERE "status" = 'ACTIVE' AND "id" = ANY($1)`, outlets) == len(outlets)
+	})
+	cancel()
+	// And goes on trading when the strictest policy arrives afterwards.
+	f.exec(`INSERT INTO "OutletReadinessPolicy" ("countryId","finance","financeLegalBasis","reason") VALUES ($1,'REQUIRED','ZZ Payments Act 2020, s. 4','ZZ')`, f.country)
+	for i, o := range outlets {
+		if x := f.offered(map[string]any{"outletIds": []string{o}}, o); x == nil || x["acceptingOrders"] != true {
+			t.Errorf("%s does not trade: %+v", states[i], x)
+		}
+	}
+}
+
 // Who sees which outlets: a merchant its own, a restricted member those it
 // covers, an admin its country's.
 func TestOutletReadsAreScoped(t *testing.T) {

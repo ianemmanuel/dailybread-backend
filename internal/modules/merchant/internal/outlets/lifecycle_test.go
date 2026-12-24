@@ -142,7 +142,7 @@ func TestManualActivation(t *testing.T) {
 	for _, e := range r.Errors {
 		got = append(got, e.Message)
 	}
-	// The unverified payout account is not among them: an admin decides on it.
+	// The unverified payout account is not among them: it stops nothing here.
 	if strings.Join(got, ",") != "REVIEW_REJECTED,PENDING_DOCUMENTS,ORDERING_NOT_ACTIVATED,NOTHING_TO_SELL" {
 		t.Fatalf("blockers: %v", got)
 	}
@@ -154,6 +154,8 @@ func TestManualActivation(t *testing.T) {
 		want(t, f.call(g, f.h.Activate, o, ``), 503, code)
 		*broken = nil
 	}
+	// Where a policy asks for it, an admin decides without one.
+	f.Exec(`INSERT INTO "OutletReadinessPolicy" ("countryId","finance","reason") VALUES ($1,'REVIEW','x')`, f.Country)
 	f.facts.Money.Met = false
 	f.one(`UPDATE "Outlet" SET "clearanceStatus" = 'PENDING_DOCUMENTS', "reviewStatus" = 'AUTO_APPROVED' WHERE "id" = $1 RETURNING "id"`, o)
 	// A suspension recorded while pending applies on activation.

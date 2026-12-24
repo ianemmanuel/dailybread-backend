@@ -202,11 +202,13 @@ func (q *Queries) DocumentTypeRow(ctx context.Context, id string) (DocumentTypeC
 }
 
 const documentTypeUsage = `-- name: DocumentTypeUsage :one
-SELECT ((SELECT count(*) FROM "MerchantDocument" m WHERE m."documentTypeId" = $1)
-      + (SELECT count(*) FROM "OutletDocument" o WHERE o."documentTypeId" = $1)
-      + (SELECT count(*) FROM "PayoutAccountProof" p WHERE p."documentTypeId" = $1 AND NOT EXISTS (SELECT 1 FROM "MerchantDocument" m WHERE m."id" = p."id")))::int AS "documents"
+SELECT ((SELECT count(*) FROM "MerchantDocument" m WHERE m."documentTypeId" = $1 AND m."payoutAccountId" IS NULL)
+      + (SELECT count(*) FROM "OutletDocument" o WHERE o."documentTypeId" = $1))::int AS "documents"
 `
 
+// Compliance's own documents of a type. The old payout rows of MerchantDocument
+// are left out: Finance has them, with their ids, and counts them
+// (ports.PayoutProofs).
 func (q *Queries) DocumentTypeUsage(ctx context.Context, id string) (int32, error) {
 	row := q.db.QueryRow(ctx, documentTypeUsage, id)
 	var documents int32
@@ -215,7 +217,7 @@ func (q *Queries) DocumentTypeUsage(ctx context.Context, id string) (int32, erro
 }
 
 const documentTypes = `-- name: DocumentTypes :many
-SELECT d.id, d.name, d.code, d.description, d.scope, d."isInheritable", d."countryId", d."cityId", d."isRequired", d."requiresExpiry", d."expiryWarningDays", d.instructions, d."sampleUrl", d.status, d."createdByAdminId", d."createdAt", d."updatedAt", d."deactivatedAt", d."deactivatedByAdminId", d."deactivationReason", d."complianceSeverity", d."gracePeriodDays", d."enforcedFrom", d."activatedAt", ((SELECT count(*) FROM "MerchantDocument" m WHERE m."documentTypeId" = d."id")
+SELECT d.id, d.name, d.code, d.description, d.scope, d."isInheritable", d."countryId", d."cityId", d."isRequired", d."requiresExpiry", d."expiryWarningDays", d.instructions, d."sampleUrl", d.status, d."createdByAdminId", d."createdAt", d."updatedAt", d."deactivatedAt", d."deactivatedByAdminId", d."deactivationReason", d."complianceSeverity", d."gracePeriodDays", d."enforcedFrom", d."activatedAt", ((SELECT count(*) FROM "MerchantDocument" m WHERE m."documentTypeId" = d."id" AND m."payoutAccountId" IS NULL)
            + (SELECT count(*) FROM "OutletDocument" o WHERE o."documentTypeId" = d."id"))::int AS "documents"
 FROM "DocumentTypeConfig" d
 WHERE d."countryId" = $1
@@ -266,6 +268,7 @@ type DocumentTypesRow struct {
 	Documents            int32
 }
 
+// "documents" is DocumentTypeUsage's count, for a page of types.
 func (q *Queries) DocumentTypes(ctx context.Context, arg DocumentTypesParams) ([]DocumentTypesRow, error) {
 	rows, err := q.db.Query(ctx, documentTypes,
 		arg.CountryID,

@@ -49,12 +49,15 @@ WHERE "id" = @id RETURNING *;
 UPDATE "DocumentTypeConfig" SET "scope" = CAST(@scope::text AS "DocumentScope"), "cityId" = NULL, "updatedAt" = @now WHERE "id" = @id RETURNING *;
 
 -- name: DocumentTypeUsage :one
-SELECT ((SELECT count(*) FROM "MerchantDocument" m WHERE m."documentTypeId" = @id)
-      + (SELECT count(*) FROM "OutletDocument" o WHERE o."documentTypeId" = @id)
-      + (SELECT count(*) FROM "PayoutAccountProof" p WHERE p."documentTypeId" = @id AND NOT EXISTS (SELECT 1 FROM "MerchantDocument" m WHERE m."id" = p."id")))::int AS "documents";
+-- Compliance's own documents of a type. The old payout rows of MerchantDocument
+-- are left out: Finance has them, with their ids, and counts them
+-- (ports.PayoutProofs).
+SELECT ((SELECT count(*) FROM "MerchantDocument" m WHERE m."documentTypeId" = @id AND m."payoutAccountId" IS NULL)
+      + (SELECT count(*) FROM "OutletDocument" o WHERE o."documentTypeId" = @id))::int AS "documents";
 
 -- name: DocumentTypes :many
-SELECT d.*, ((SELECT count(*) FROM "MerchantDocument" m WHERE m."documentTypeId" = d."id")
+-- "documents" is DocumentTypeUsage's count, for a page of types.
+SELECT d.*, ((SELECT count(*) FROM "MerchantDocument" m WHERE m."documentTypeId" = d."id" AND m."payoutAccountId" IS NULL)
            + (SELECT count(*) FROM "OutletDocument" o WHERE o."documentTypeId" = d."id"))::int AS "documents"
 FROM "DocumentTypeConfig" d
 WHERE d."countryId" = @country_id

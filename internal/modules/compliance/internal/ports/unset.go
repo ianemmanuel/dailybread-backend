@@ -13,13 +13,15 @@ import (
 
 var errUnset = errors.New("compliance: a module it depends on is not wired")
 
-// Unset stands in for Merchants and Countries until internal/app wires them:
+// Unset stands in for Merchants, Countries and PayoutProofs until internal/app wires them:
 // every question fails, so nothing is ever cleared for want of an answer.
 type Unset struct{}
 
 var (
 	_ Merchants = Unset{}
 	_ Countries = Unset{}
+
+	_ PayoutProofs = Unset{}
 )
 
 func (Unset) SettleMerchant(context.Context, pgx.Tx, string) (Merchant, error) {
@@ -61,4 +63,7 @@ func (Unset) CityNames(context.Context, store.DB, []string) (map[string]string, 
 }
 func (Unset) CityInCountry(context.Context, store.DB, string, string) (bool, error) {
 	return false, errUnset
+}
+func (Unset) PayoutProofsOfTypes(context.Context, store.DB, []string) (map[string]int, error) {
+	return nil, errUnset
 }

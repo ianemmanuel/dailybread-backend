@@ -1,5 +1,5 @@
-// Package meals is Meals (dishes and listings, and their moderation). It is a
-// skeleton holding reads: the admin session's flagged-dish dot (Go ADR-0002
+// Package meals is Meals (dishes and listings, and their moderation). So far it
+// holds reads only: the admin session's flagged-dish dot (Go ADR-0002
 // §3.1), and what Merchant Management asks about an outlet: its sellable
 // listings (merchant PLAN 4.3) and their cuisines. Read-only: Express writes these tables.
 //

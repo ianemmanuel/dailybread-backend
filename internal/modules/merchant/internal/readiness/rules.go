@@ -24,11 +24,12 @@ type Policy struct {
 }
 
 // Default is what applies where no policy speaks (merchant PLAN 4.1). A
-// catalogue is part of order readiness. Whether a verified payout account is
-// one of the *mandatory* financial prerequisites (§6) has not been decided for
-// any country: until a policy says so, an outlet without one is not activated
-// by itself and an admin decides.
-var Default = Policy{Activation: Automatic, Finance: Reviewed, Catalogue: Required}
+// catalogue is part of order readiness. A verified payout account is not: being
+// paid and being allowed to trade are separate decisions (§6, decided
+// 2026-12-24), so a missing or unverified one is worth knowing and holds nothing
+// back. A country may ask an admin to look (REVIEW), or require it where its law
+// does (Policies: financeLegalBasis).
+var Default = Policy{Activation: Automatic, Finance: Advisory, Catalogue: Required}
 
 // Stated is one stored policy: "" where it says nothing.
 type Stated Policy

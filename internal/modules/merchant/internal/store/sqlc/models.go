@@ -1338,6 +1338,7 @@ type OutletReadinessPolicy struct {
 	EndedAt           pgtype.Timestamp
 	CreatedAt         pgtype.Timestamp
 	UpdatedAt         pgtype.Timestamp
+	FinanceLegalBasis pgtype.Text
 }
 
 type ReviewAssignment struct {

@@ -55,6 +55,7 @@ type policy struct {
 	Catalogue         *string     `json:"catalogue"`
 	Inspection        *string     `json:"inspection"`
 	Reason            string      `json:"reason"`
+	FinanceLegalBasis *string     `json:"financeLegalBasis"`
 	EndedAt           *httpx.Time `json:"endedAt"`
 	CreatedAt         httpx.Time  `json:"createdAt"`
 	UpdatedAt         httpx.Time  `json:"updatedAt"`
@@ -70,7 +71,7 @@ func text(t pgtype.Text) *string {
 func render(p sqlc.OutletReadinessPolicy) policy {
 	out := policy{ID: p.ID, CountryID: p.CountryId, CityID: text(p.CityId), MerchantTypeID: text(p.MerchantTypeId), OperatingFormatID: text(p.OperatingFormatId),
 		Activation: text(p.Activation), Finance: text(p.Finance), Catalogue: text(p.Catalogue), Inspection: text(p.Inspection), Reason: p.Reason,
-		CreatedAt: httpx.Time(p.CreatedAt.Time), UpdatedAt: httpx.Time(p.UpdatedAt.Time)}
+		FinanceLegalBasis: text(p.FinanceLegalBasis), CreatedAt: httpx.Time(p.CreatedAt.Time), UpdatedAt: httpx.Time(p.UpdatedAt.Time)}
 	if p.EndedAt.Valid {
 		out.EndedAt = trading.Instant(&p.EndedAt.Time)
 	}
@@ -85,7 +86,14 @@ type levels struct {
 	Catalogue  *string `json:"catalogue"`
 	Inspection *string `json:"inspection"`
 	Reason     string  `json:"reason"`
+	// FinanceLegalBasis is the law or regulation that makes a verified payout
+	// account a condition of trading. Requiring one takes it, and nothing else
+	// may claim it; the table's CHECK holds the same.
+	FinanceLegalBasis *string `json:"financeLegalBasis"`
 }
+
+// minLegalBasis is too short for any citation: a placeholder is refused.
+const minLegalBasis = 10
 
 func (l *levels) Validate() []httpx.FieldError {
 	var errs []httpx.FieldError
@@ -113,6 +121,18 @@ func (l *levels) Validate() []httpx.FieldError {
 	}
 	if l.Reason = strings.TrimSpace(l.Reason); l.Reason == "" || len([]rune(l.Reason)) > 500 {
 		errs = append(errs, httpx.FieldError{Field: "reason", Message: "is required, at most 500 characters"})
+	}
+	if l.FinanceLegalBasis != nil {
+		if *l.FinanceLegalBasis = strings.TrimSpace(*l.FinanceLegalBasis); *l.FinanceLegalBasis == "" {
+			l.FinanceLegalBasis = nil
+		}
+	}
+	required, basis := l.Finance != nil && *l.Finance == Required, l.FinanceLegalBasis
+	switch {
+	case required && (basis == nil || len([]rune(*basis)) < minLegalBasis || len([]rune(*basis)) > 500):
+		errs = append(errs, httpx.FieldError{Field: "financeLegalBasis", Message: "name the law or regulation that requires a verified payout account before trading, in 10 to 500 characters. Without one, use REVIEW"})
+	case !required && basis != nil:
+		errs = append(errs, httpx.FieldError{Field: "financeLegalBasis", Message: "is only for finance REQUIRED"})
 	}
 	return errs
 }
@@ -160,7 +180,7 @@ func (h *Policies) Create(w http.ResponseWriter, r *http.Request) error {
 		out, err = tx.Q.InsertReadinessPolicy(r.Context(), sqlc.InsertReadinessPolicyParams{CountryID: b.CountryID, CityID: store.TextPtr(b.CityID),
 			MerchantTypeID: store.TextPtr(b.MerchantTypeID), OperatingFormatID: store.TextPtr(b.OperatingFormatID), Activation: store.TextPtr(b.Activation),
 			Finance: store.TextPtr(b.Finance), Catalogue: store.TextPtr(b.Catalogue), Inspection: store.TextPtr(b.Inspection), Reason: b.Reason,
-			AdminID: store.Text(a.ID), Now: store.TS(now)})
+			FinanceLegalBasis: store.TextPtr(b.FinanceLegalBasis), AdminID: store.Text(a.ID), Now: store.TS(now)})
 		var pg *pgconn.PgError
 		if errors.As(err, &pg) && pg.Code == "23505" {
 			return errExists
@@ -243,7 +263,7 @@ func (h *Policies) Replace(w http.ResponseWriter, r *http.Request) error {
 		}
 		out, err = tx.Q.UpdateReadinessPolicy(r.Context(), sqlc.UpdateReadinessPolicyParams{ID: before.ID, Activation: store.TextPtr(b.Activation),
 			Finance: store.TextPtr(b.Finance), Catalogue: store.TextPtr(b.Catalogue), Inspection: store.TextPtr(b.Inspection), Reason: b.Reason,
-			AdminID: store.Text(a.ID), Now: store.TS(now)})
+			FinanceLegalBasis: store.TextPtr(b.FinanceLegalBasis), AdminID: store.Text(a.ID), Now: store.TS(now)})
 		if err != nil {
 			return err
 		}

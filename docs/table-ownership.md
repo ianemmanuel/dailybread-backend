@@ -23,8 +23,8 @@ cutover.
 | `ClerkWebhookEvent` | iam (the webhook inbox) | Go only | 8E |
 | `OutboxMessage` | platform/outbox (generic; each module owns its topics; iam: the admin Clerk revocations; geography: `geography.country.changed`, `geography.marketplace_area.changed`, `geography.operational_zone.changed`, `geography.restriction.changed`, `geography.outlets.left_outside` (slice 9)) | Go only | recon 05 PR B |
 | `AuditLog` | (audit; Express) | Express; **Go appends only**: system entries (below), the admin identity writes (8F-2), the Country writes (geography slice 4), the MarketplaceArea writes (slice 5) | 8E |
-| `MerchantPayoutAccount` | merchant (Finance's, until it moves) | Express | 8C/8D (read) |
-| `PayoutAccountProof` | finance | **Express** (`merchant.payoutProof.ts`). Go writes nothing here; the Part 3 migration copied the proofs out of `MerchantDocument` with their ids | merchant Part 3 |
+| `MerchantPayoutAccount` | finance | **Express**. Go writes nothing here and only its Finance module reads it (whether a merchant has a verified account) | 8C/8D (read) |
+| `PayoutAccountProof` | finance | **Express** (`merchant.payoutProof.ts`). Go writes nothing here and only its Finance module reads it (a count per document type); the Part 3 migration copied the proofs out of `MerchantDocument` with their ids | merchant Part 3 |
 | `MerchantApplication`, `MerchantAppeal` | merchant (`merchant/internal/applications`, `appeals`) | **Go (merchant), sole writer** (PLAN 2.3, 2.6; DailyBread `merchant-writes.guard.test.ts`) | merchant Part 2 |
 | `OutletApplication`, `ReviewCase`, `ReviewSubmission`, `ReviewDecision`, `ReviewRevisionItem`, `ReviewAssignment` | merchant (`merchant/internal/outlets`, `review`) | **Go (merchant), sole writer** | merchant Part 2 |
 | `MerchantDocument`, `OutletDocument`, `DocumentDecision`, `DocumentTypeConfig`, `DocumentRequirement`, `ApplicationRequirementSet`, `MerchantComplianceCase` (its history is the `AuditLog`), `MerchantComplianceWaiver`, `OutletInspection`, `InspectionEvidence` | compliance (`compliance/internal/store`) | **Go (compliance), sole writer** (`TestGoIsTheSoleWriterOf`; DailyBread `compliance-writes.guard.test.ts`). `DocumentDecision` and `ApplicationRequirementSet` are append-only, by trigger (`TestAppendOnlyRecords`); past `DocumentRequirement` versions are, by the code. One seed exception: Finance's `payout-verification.seed.ts` creates the `DocumentTypeConfig` rows whose scope is `PAYOUT_ACCOUNT`. See *Merchant Management Part 3* below | merchant Part 3 |
@@ -72,6 +72,12 @@ the two files when both repositories are present). Which provider aliases
 have credentials is read from the names of the `FINANCE_PROVIDER_SECRET__*`
 variables in Go's environment, never their values. **Remove the module when
 the Finance module moves to Go**: it then owns these tables and the rule.
+
+The same module also reads, for Merchant Management, whether a merchant has a
+verified payout account (`FinancialPrerequisites`: `MerchantPayoutAccount`) and,
+for Compliance, how many payout proofs each document type has
+(`PayoutProofsOfTypes`: `PayoutAccountProof`). Neither returns an account's
+details, and Go writes neither table.
 
 ## Go only: Country (geography slice 4)
 
@@ -202,15 +208,16 @@ through the interfaces in `compliance/internal/ports`, wired in
 | A merchant or outlet to settle: `MerchantForSettlement`, `OutletForSettlement` lock the rows (application, merchant, then outlet), then read the facts in a second statement, so what is read is what was committed when the lock was got | Merchant Management |
 | Facts by id, outlets of a merchant, pages of ids for the settlement job, names of business types and operating formats | Merchant Management |
 | A country's name, time zone and inspection policy; a country by slug; names of countries and cities; whether a city is in a country | Geography |
+| How many payout proofs each document type has: `PayoutProofsOfTypes`. Before a type's scope changes, on the caller's transaction; for the count its pages show, on the pool. The type is Compliance's catalogue entry; the proofs are Finance's | Finance (TEMPORARY read of Express's table) |
 
 - **The queues** are still filtered, sorted and paged in one query: the owners
   answer the ids and names in scope first, and the query joins them as arrays
   (`compliance/internal/directory`).
 - **An owner that cannot answer fails the request or the settlement.** Nothing is
-  cleared for want of an answer (`ports.Unset`).
+  cleared for want of an answer (`ports.Unset`). The one exception is a number that is only shown: a document type's count is unknown (null), never 0, and a save already committed is not reported as failed.
 - **What Compliance still names on `Outlet`:** its own two columns, by id
   (`OutletClearance`, `SetOutletClearance`).
-- Held by `TestComplianceReadsNobodyElsesTables`.
+- Held by `TestComplianceReadsNobodyElsesTables`: no `.sql` or Go source of the module, nor its adapters in `internal/app/compliance.go`, may write the quoted name of a table in `db/schema/schema.sql` that is not Compliance's own or the shared `AuditLog` and notification tables. It searches text: it does not see a name assembled at run time or SQL inside a database function (none exists for this), nor which rows of the shared tables are touched.
 
 **Express reads that stay until the module named moves** (Part 4 ended the
 clearance route, and Express's read of `OutletInspection`):

@@ -148,6 +148,15 @@ type Countries interface {
 	CityInCountry(ctx context.Context, db store.DB, cityID, countryID string) (bool, error)
 }
 
+// PayoutProofs is Finance's answer about the documents that prove a payout
+// account, on the caller's connection. Their types are catalogued here; the
+// proofs, and what they decide, are Finance's.
+type PayoutProofs interface {
+	// PayoutProofsOfTypes counts the proofs of each document type, whatever their
+	// state. A type without any is absent.
+	PayoutProofsOfTypes(ctx context.Context, db store.DB, documentTypeIDs []string) (map[string]int, error)
+}
+
 // Suspensions are Merchant Management's suspension records with source
 // COMPLIANCE. Both are idempotent, run in the caller's transaction, record
 // who caused them, and answer whether anything changed.

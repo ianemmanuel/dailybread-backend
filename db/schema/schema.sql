@@ -3233,6 +3233,7 @@ CREATE TABLE "OutletReadinessPolicy" (
   "catalogue" text NULL,
   "inspection" text NULL,
   "reason" text NOT NULL,
+  "financeLegalBasis" text NULL,
   "createdByAdminId" text NULL,
   "updatedByAdminId" text NULL,
   "endedAt" timestamp(3) NULL,
@@ -3245,8 +3246,10 @@ CREATE TABLE "OutletReadinessPolicy" (
   CONSTRAINT "OutletReadinessPolicy_operatingFormatId_fkey" FOREIGN KEY ("operatingFormatId") REFERENCES "OperatingFormat" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "OutletReadinessPolicy_createdByAdminId_fkey" FOREIGN KEY ("createdByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
   CONSTRAINT "OutletReadinessPolicy_updatedByAdminId_fkey" FOREIGN KEY ("updatedByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
-  -- Hand-written (ADR-0006 §6).
+  -- Hand-written (ADR-0006 §6). A policy that ended before the legal basis was
+  -- asked for keeps what it said (finance_basis_check).
   CONSTRAINT "OutletReadinessPolicy_levels_check" CHECK ("activation" IN ('AUTOMATIC', 'MANUAL') AND "finance" IN ('ADVISORY', 'REVIEW', 'REQUIRED') AND "catalogue" IN ('ADVISORY', 'REVIEW', 'REQUIRED') AND "inspection" = 'REQUIRED'),
+  CONSTRAINT "OutletReadinessPolicy_finance_basis_check" CHECK (CASE WHEN "finance" IS NOT DISTINCT FROM 'REQUIRED' THEN "endedAt" IS NOT NULL OR ("financeLegalBasis" IS NOT NULL AND char_length(btrim("financeLegalBasis")) >= 10) ELSE "financeLegalBasis" IS NULL END),
   CONSTRAINT "OutletReadinessPolicy_speaks_check" CHECK (num_nonnulls("activation", "finance", "catalogue", "inspection") > 0)
 );
 -- Hand-written (ADR-0006 §6): one policy in force per scope.

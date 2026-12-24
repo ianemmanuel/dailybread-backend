@@ -1,8 +1,9 @@
 // Package finance is the Finance module (product ADR-0005). In Go it holds,
 // so far, only reads: a copy of the Express backend's financial readiness,
 // which Geography's country launch checklist shows, the checklist's
-// payment-method counts, and a merchant's financial prerequisites, which
-// Merchant Management asks before an outlet is activated.
+// payment-method counts, a merchant's financial prerequisites, which
+// Merchant Management asks before an outlet is activated, and how many payout
+// proofs a document type has, which Compliance asks before changing the type.
 //
 // TEMPORARY: remove when the Finance module moves to Go (Go ADR-0003
 // decision 10; docs/table-ownership.md). Until then the Express backend's
@@ -61,6 +62,12 @@ type (
 // changes nothing here and never makes an outlet inactive. Read on db.
 func (*Module) FinancialPrerequisites(ctx context.Context, db DB, merchantIDs []string) (map[string]Prerequisites, error) {
 	return store.PrerequisitesOf(ctx, db, merchantIDs)
+}
+
+// PayoutProofsOfTypes counts the payout proofs of each document type, in every
+// state; a type without any is absent. Read on db.
+func (*Module) PayoutProofsOfTypes(ctx context.Context, db DB, documentTypeIDs []string) (map[string]int, error) {
+	return store.PayoutProofsOfTypes(ctx, db, documentTypeIDs)
 }
 
 // DescribeReasons is describeFinancialReadinessReasons: the admin-displayable

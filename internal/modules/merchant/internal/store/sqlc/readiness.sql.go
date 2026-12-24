@@ -31,9 +31,9 @@ func (q *Queries) EndReadinessPolicy(ctx context.Context, arg EndReadinessPolicy
 
 const insertReadinessPolicy = `-- name: InsertReadinessPolicy :one
 INSERT INTO "OutletReadinessPolicy" ("countryId", "cityId", "merchantTypeId", "operatingFormatId", "activation", "finance", "catalogue", "inspection",
-                                     "reason", "createdByAdminId", "createdAt", "updatedAt")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
-RETURNING id, "countryId", "cityId", "merchantTypeId", "operatingFormatId", activation, finance, catalogue, inspection, reason, "createdByAdminId", "updatedByAdminId", "endedAt", "createdAt", "updatedAt"
+                                     "reason", "financeLegalBasis", "createdByAdminId", "createdAt", "updatedAt")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
+RETURNING id, "countryId", "cityId", "merchantTypeId", "operatingFormatId", activation, finance, catalogue, inspection, reason, "createdByAdminId", "updatedByAdminId", "endedAt", "createdAt", "updatedAt", "financeLegalBasis"
 `
 
 type InsertReadinessPolicyParams struct {
@@ -46,6 +46,7 @@ type InsertReadinessPolicyParams struct {
 	Catalogue         pgtype.Text
 	Inspection        pgtype.Text
 	Reason            string
+	FinanceLegalBasis pgtype.Text
 	AdminID           pgtype.Text
 	Now               pgtype.Timestamp
 }
@@ -61,6 +62,7 @@ func (q *Queries) InsertReadinessPolicy(ctx context.Context, arg InsertReadiness
 		arg.Catalogue,
 		arg.Inspection,
 		arg.Reason,
+		arg.FinanceLegalBasis,
 		arg.AdminID,
 		arg.Now,
 	)
@@ -81,12 +83,13 @@ func (q *Queries) InsertReadinessPolicy(ctx context.Context, arg InsertReadiness
 		&i.EndedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.FinanceLegalBasis,
 	)
 	return i, err
 }
 
 const listReadinessPolicies = `-- name: ListReadinessPolicies :many
-SELECT id, "countryId", "cityId", "merchantTypeId", "operatingFormatId", activation, finance, catalogue, inspection, reason, "createdByAdminId", "updatedByAdminId", "endedAt", "createdAt", "updatedAt" FROM "OutletReadinessPolicy"
+SELECT id, "countryId", "cityId", "merchantTypeId", "operatingFormatId", activation, finance, catalogue, inspection, reason, "createdByAdminId", "updatedByAdminId", "endedAt", "createdAt", "updatedAt", "financeLegalBasis" FROM "OutletReadinessPolicy"
 WHERE ($1::text[] IS NULL OR "countryId" = ANY($1::text[]))
   AND ($2::bool OR "endedAt" IS NULL)
 ORDER BY "endedAt" DESC NULLS FIRST, "countryId", "createdAt", "id"
@@ -123,6 +126,7 @@ func (q *Queries) ListReadinessPolicies(ctx context.Context, arg ListReadinessPo
 			&i.EndedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.FinanceLegalBasis,
 		); err != nil {
 			return nil, err
 		}
@@ -193,7 +197,7 @@ func (q *Queries) MatchingReadinessPolicies(ctx context.Context, arg MatchingRea
 }
 
 const readinessPolicyForUpdate = `-- name: ReadinessPolicyForUpdate :one
-SELECT id, "countryId", "cityId", "merchantTypeId", "operatingFormatId", activation, finance, catalogue, inspection, reason, "createdByAdminId", "updatedByAdminId", "endedAt", "createdAt", "updatedAt" FROM "OutletReadinessPolicy" WHERE "id" = $1 AND "endedAt" IS NULL FOR UPDATE
+SELECT id, "countryId", "cityId", "merchantTypeId", "operatingFormatId", activation, finance, catalogue, inspection, reason, "createdByAdminId", "updatedByAdminId", "endedAt", "createdAt", "updatedAt", "financeLegalBasis" FROM "OutletReadinessPolicy" WHERE "id" = $1 AND "endedAt" IS NULL FOR UPDATE
 `
 
 func (q *Queries) ReadinessPolicyForUpdate(ctx context.Context, id string) (OutletReadinessPolicy, error) {
@@ -215,6 +219,7 @@ func (q *Queries) ReadinessPolicyForUpdate(ctx context.Context, id string) (Outl
 		&i.EndedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.FinanceLegalBasis,
 	)
 	return i, err
 }
@@ -244,20 +249,21 @@ func (q *Queries) ReadinessScopeExists(ctx context.Context, arg ReadinessScopeEx
 const updateReadinessPolicy = `-- name: UpdateReadinessPolicy :one
 UPDATE "OutletReadinessPolicy"
 SET "activation" = $1, "finance" = $2, "catalogue" = $3, "inspection" = $4, "reason" = $5,
-    "updatedByAdminId" = $6, "updatedAt" = $7
-WHERE "id" = $8
-RETURNING id, "countryId", "cityId", "merchantTypeId", "operatingFormatId", activation, finance, catalogue, inspection, reason, "createdByAdminId", "updatedByAdminId", "endedAt", "createdAt", "updatedAt"
+    "financeLegalBasis" = $6, "updatedByAdminId" = $7, "updatedAt" = $8
+WHERE "id" = $9
+RETURNING id, "countryId", "cityId", "merchantTypeId", "operatingFormatId", activation, finance, catalogue, inspection, reason, "createdByAdminId", "updatedByAdminId", "endedAt", "createdAt", "updatedAt", "financeLegalBasis"
 `
 
 type UpdateReadinessPolicyParams struct {
-	Activation pgtype.Text
-	Finance    pgtype.Text
-	Catalogue  pgtype.Text
-	Inspection pgtype.Text
-	Reason     string
-	AdminID    pgtype.Text
-	Now        pgtype.Timestamp
-	ID         string
+	Activation        pgtype.Text
+	Finance           pgtype.Text
+	Catalogue         pgtype.Text
+	Inspection        pgtype.Text
+	Reason            string
+	FinanceLegalBasis pgtype.Text
+	AdminID           pgtype.Text
+	Now               pgtype.Timestamp
+	ID                string
 }
 
 func (q *Queries) UpdateReadinessPolicy(ctx context.Context, arg UpdateReadinessPolicyParams) (OutletReadinessPolicy, error) {
@@ -267,6 +273,7 @@ func (q *Queries) UpdateReadinessPolicy(ctx context.Context, arg UpdateReadiness
 		arg.Catalogue,
 		arg.Inspection,
 		arg.Reason,
+		arg.FinanceLegalBasis,
 		arg.AdminID,
 		arg.Now,
 		arg.ID,
@@ -288,6 +295,7 @@ func (q *Queries) UpdateReadinessPolicy(ctx context.Context, arg UpdateReadiness
 		&i.EndedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.FinanceLegalBasis,
 	)
 	return i, err
 }

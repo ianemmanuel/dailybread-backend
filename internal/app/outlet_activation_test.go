@@ -13,8 +13,9 @@ import (
 
 // ready is a country that requires inspections everywhere, a zone that takes
 // orders around the test outlets, a requirement they meet, and n outlets that
-// wait only for an admin (their payout accounts are not verified): activation
-// asks Geography, Compliance, Finance and Meals.
+// wait only for an admin (they have no payout account, and the country's policy
+// asks for a look at that): activation asks Geography, Compliance, Finance and
+// Meals.
 func ready(f *cfx, n int) (admin who, outlets []string) {
 	f.t.Helper()
 	f.exec(`UPDATE "Country" SET "outletInspectionPolicy"='ALL', "readyForCustomerOperations"=true WHERE "id"=$1`, f.country)
@@ -23,6 +24,7 @@ func ready(f *cfx, n int) (admin who, outlets []string) {
 		VALUES ($1,'ZZ Area','ZZ Area','zz-area','Africa/Nairobi',$2,now()) RETURNING "id"`, f.country, around)
 	f.exec(`INSERT INTO "OperationalZone" ("marketplaceAreaId","name","publicName","boundaries","orderingEnabled","activatedAt") VALUES ($1,'ZZ Zone','ZZ Zone',$2,true,now())`, area, around)
 	permit := f.rule("OUTLET", "SUSPEND_OUTLET", nil)
+	f.exec(`INSERT INTO "OutletReadinessPolicy" ("countryId","finance","reason") VALUES ($1,'REVIEW','ZZ')`, f.country)
 	for range n {
 		m := f.merchant().merchant
 		o := f.outlet(m, "PENDING_ACTIVATION")

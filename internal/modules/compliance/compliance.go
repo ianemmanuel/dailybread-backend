@@ -76,6 +76,7 @@ type (
 	Applications  = ports.Applications
 	Merchants     = ports.Merchants
 	Countries     = ports.Countries
+	PayoutProofs  = ports.PayoutProofs
 	MerchantFacts = ports.Merchant
 	OutletFacts   = ports.Outlet
 	Lookup        = ports.Lookup
@@ -154,7 +155,7 @@ func New(db store.TxDB, d Deps) *Module {
 	return &Module{
 		store: st, state: sv, files: files, mailer: mailer,
 		documents:    &documents.Handlers{Store: st, State: sv, Files: files},
-		requirements: &requirements.Handlers{Store: st, Merchants: ports.Unset{}, Countries: ports.Unset{}},
+		requirements: &requirements.Handlers{Store: st, Merchants: ports.Unset{}, Countries: ports.Unset{}, Proofs: ports.Unset{}},
 		cases:        &cases.Handlers{Store: st, State: sv},
 		inspections:  &inspections.Handlers{Store: st, State: sv, Files: files},
 	}
@@ -171,6 +172,9 @@ func (m *Module) UseMerchants(a Merchants) {
 
 // UseCountries sets who answers about countries and cities (Geography).
 func (m *Module) UseCountries(c Countries) { m.state.Countries, m.requirements.Countries = c, c }
+
+// UsePayoutProofs sets who answers about payout proofs (Finance).
+func (m *Module) UsePayoutProofs(p PayoutProofs) { m.requirements.Proofs = p }
 
 // UseSuspensions sets who keeps the suspension records (Merchant Management).
 func (m *Module) UseSuspensions(s Suspensions) { m.state.Suspensions = s }

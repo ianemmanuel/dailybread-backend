@@ -43,16 +43,18 @@ func TestAutomaticActivation(t *testing.T) {
 		change func(*tradetest.Facts)
 		want   string
 	}{
-		"ready":                    {want: "ACTIVE"},
-		"flagged":                  {sql: `UPDATE "Outlet" SET "reviewStatus" = 'FLAGGED' WHERE "id" = $1`, want: "PENDING_ACTIVATION"},
-		"rejected":                 {sql: `UPDATE "Outlet" SET "reviewStatus" = 'MANUALLY_REJECTED' WHERE "id" = $1`, want: "PENDING_ACTIVATION"},
-		"suspended while waiting":  {sql: `INSERT INTO "OutletSuspension" ("outletId","merchantId","source","reason","startsAt") SELECT "id", "merchantId", 'PLATFORM', 'under review', now() FROM "Outlet" WHERE "id" = $1`, want: "PENDING_ACTIVATION"},
-		"no schedule":              {sql: `DELETE FROM "OutletOperatingHours" WHERE "outletId" = $1`, want: "PENDING_ACTIVATION"},
-		"merchant suspended":       {sql: `UPDATE "MerchantAccount" SET "status" = 'SUSPENDED' WHERE "id" = (SELECT "merchantId" FROM "Outlet" WHERE "id" = $1)`, want: "PENDING_ACTIVATION"},
-		"decommissioned":           {sql: `UPDATE "Outlet" SET "status" = 'DECOMMISSIONED', "decommissionedAt" = now(), "decommissionReason" = 'x' WHERE "id" = $1`, want: "DECOMMISSIONED"},
-		"documents missing":        {change: func(f *tradetest.Facts) { f.Verdict.Cleared = false }, want: "PENDING_ACTIVATION"},
-		"payout account to verify": {change: func(f *tradetest.Facts) { f.Money.Met = false }, want: "PENDING_ACTIVATION"},
-		"nothing to sell":          {change: func(f *tradetest.Facts) { f.Listings = 0 }, want: "PENDING_ACTIVATION"},
+		"ready":                   {want: "ACTIVE"},
+		"flagged":                 {sql: `UPDATE "Outlet" SET "reviewStatus" = 'FLAGGED' WHERE "id" = $1`, want: "PENDING_ACTIVATION"},
+		"rejected":                {sql: `UPDATE "Outlet" SET "reviewStatus" = 'MANUALLY_REJECTED' WHERE "id" = $1`, want: "PENDING_ACTIVATION"},
+		"suspended while waiting": {sql: `INSERT INTO "OutletSuspension" ("outletId","merchantId","source","reason","startsAt") SELECT "id", "merchantId", 'PLATFORM', 'under review', now() FROM "Outlet" WHERE "id" = $1`, want: "PENDING_ACTIVATION"},
+		"no schedule":             {sql: `DELETE FROM "OutletOperatingHours" WHERE "outletId" = $1`, want: "PENDING_ACTIVATION"},
+		"merchant suspended":      {sql: `UPDATE "MerchantAccount" SET "status" = 'SUSPENDED' WHERE "id" = (SELECT "merchantId" FROM "Outlet" WHERE "id" = $1)`, want: "PENDING_ACTIVATION"},
+		"decommissioned":          {sql: `UPDATE "Outlet" SET "status" = 'DECOMMISSIONED', "decommissionedAt" = now(), "decommissionReason" = 'x' WHERE "id" = $1`, want: "DECOMMISSIONED"},
+		"documents missing":       {change: func(f *tradetest.Facts) { f.Verdict.Cleared = false }, want: "PENDING_ACTIVATION"},
+		"no payout account":       {change: func(f *tradetest.Facts) { f.Money = ports.Prerequisites{AccountState: "NONE"} }, want: "ACTIVE"},
+		"one, asked to be checked": {sql: `INSERT INTO "OutletReadinessPolicy" ("countryId","finance","reason") SELECT m."countryId", 'REVIEW', 'x' FROM "Outlet" o JOIN "MerchantAccount" m ON m."id" = o."merchantId" WHERE o."id" = $1`,
+			change: func(f *tradetest.Facts) { f.Money.Met = false }, want: "PENDING_ACTIVATION"},
+		"nothing to sell": {change: func(f *tradetest.Facts) { f.Listings = 0 }, want: "PENDING_ACTIVATION"},
 		"a zone not open yet": {change: func(f *tradetest.Facts) {
 			f.Place.Zone, f.Place.Ordering = nil, ports.Capability{Reasons: []string{"ORDERING_NOT_ACTIVATED"}}
 		}, want: "PENDING_ACTIVATION"},

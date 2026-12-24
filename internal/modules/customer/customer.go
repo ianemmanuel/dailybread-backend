@@ -1,6 +1,5 @@
 // Package customer is the Customer module (accounts' profile data, addresses,
-// markets). It is a skeleton holding the customer session's reads (Go ADR-0002
-// §3.1) and the outlets a customer may be offered, for the browsing pages that
+// markets). So far it holds the customer session's reads (Go ADR-0002 §3.1) and the outlets a customer may be offered, for the browsing pages that
 // are still the Express backend's (merchant PLAN 4.9). Read-only: Express writes
 // its tables.
 //

@@ -27,6 +27,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/logger"
 )
 
 // Handlers serve /api/admin/v1/document-types.
@@ -35,6 +36,7 @@ type Handlers struct {
 	Admins    ports.Admins
 	Merchants ports.Merchants
 	Countries ports.Countries
+	Proofs    ports.PayoutProofs
 	Now       func() time.Time
 }
 
@@ -342,14 +344,16 @@ type TypeView struct {
 	DeactivatedByName  *string     `json:"deactivatedByName"`
 	CreatedAt          httpx.Time  `json:"createdAt"`
 	UpdatedAt          httpx.Time  `json:"updatedAt"`
-	DocumentCount      int         `json:"documentCount"`
-	Requirements       []RuleView  `json:"requirements"`
-	History            []RuleView  `json:"history,omitempty"`
+	// DocumentCount is null when Finance could not count its proofs: unknown,
+	// never told as none.
+	DocumentCount *int       `json:"documentCount"`
+	Requirements  []RuleView `json:"requirements"`
+	History       []RuleView `json:"history,omitempty"`
 
 	deactivatedBy string
 }
 
-func typeView(d sqlc.DocumentTypeConfig, documents int) TypeView {
+func typeView(d sqlc.DocumentTypeConfig, documents *int) TypeView {
 	return TypeView{ID: d.ID, Name: d.Name, Code: d.Code, Description: store.Ptr(d.Description), Scope: string(d.Scope), CountryID: d.CountryId,
 		Instructions: store.Ptr(d.Instructions), SampleURL: store.Ptr(d.SampleUrl), Status: string(d.Status), DeactivatedAt: tm(store.Time(d.DeactivatedAt)),
 		DeactivationReason: store.Ptr(d.DeactivationReason), CreatedAt: httpx.Time(d.CreatedAt.Time), UpdatedAt: httpx.Time(d.UpdatedAt.Time),
@@ -450,21 +454,26 @@ func (h *Handlers) List(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	total, err := h.Store.Q.CountDocumentTypes(r.Context(), sqlc.CountDocumentTypesParams{CountryID: c, Scope: p.Scope, Status: p.Status, Search: p.Search, IsRequired: p.IsRequired})
+	n, err := h.Store.Q.CountDocumentTypes(r.Context(), sqlc.CountDocumentTypesParams{CountryID: c, Scope: p.Scope, Status: p.Status, Search: p.Search, IsRequired: p.IsRequired})
 	if err != nil {
 		return err
 	}
+	ids := make([]string, len(rows))
+	for i, d := range rows {
+		ids[i] = d.ID
+	}
+	proofs := h.proofs(r.Context(), ids)
 	ts := make([]TypeView, len(rows))
 	for i, d := range rows {
 		ts[i] = typeView(sqlc.DocumentTypeConfig{ID: d.ID, Name: d.Name, Code: d.Code, Description: d.Description, Scope: d.Scope, CountryId: d.CountryId, Instructions: d.Instructions,
 			SampleUrl: d.SampleUrl, Status: d.Status, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt, DeactivatedAt: d.DeactivatedAt, DeactivatedByAdminId: d.DeactivatedByAdminId,
-			DeactivationReason: d.DeactivationReason}, int(d.Documents))
+			DeactivationReason: d.DeactivationReason}, total(d.Documents, proofs, d.ID))
 	}
 	if err := h.fill(r.Context(), ts, false); err != nil {
 		return err
 	}
-	return httpx.Success(w, 200, "Document types fetched", map[string]any{"documentTypes": ts, "total": total, "page": page, "pageSize": size,
-		"totalPages": max(1, (int(total)+size-1)/size)})
+	return httpx.Success(w, 200, "Document types fetched", map[string]any{"documentTypes": ts, "total": n, "page": page, "pageSize": size,
+		"totalPages": max(1, (int(n)+size-1)/size)})
 }
 
 // scoped reads a type in the admin's scope.
@@ -475,20 +484,61 @@ func scoped(a ports.Admin, d sqlc.DocumentTypeConfig, err error) (sqlc.DocumentT
 	return d, err
 }
 
-func (h *Handlers) respond(w http.ResponseWriter, r *http.Request, status int, msg, id string) error {
-	d, err := h.Store.Q.DocumentTypeRow(r.Context(), id)
+// proofs is Finance's count of each type's payout proofs, for a page that shows
+// it: nil when Finance cannot answer, which costs the page that number only.
+func (h *Handlers) proofs(ctx context.Context, ids []string) map[string]int {
+	n, err := h.Proofs.PayoutProofsOfTypes(ctx, h.Store.DB(), ids)
 	if err != nil {
-		return err
+		logger.FromContext(ctx).Warn("payout proofs not counted; the document count is shown as unknown", "err", err.Error())
+		return nil
 	}
-	n, err := h.Store.Q.DocumentTypeUsage(r.Context(), id)
+	return n
+}
+
+// total is every document of a type, or nil when the proofs are not known.
+func total(own int32, proofs map[string]int, id string) *int {
+	if proofs == nil {
+		return nil
+	}
+	n := int(own) + proofs[id]
+	return &n
+}
+
+// usage counts every document of a type before a write that depends on there
+// being none: Compliance's own, and the payout proofs Finance keeps. When
+// Finance cannot answer, the write does not happen.
+func (h *Handlers) usage(ctx context.Context, q *sqlc.Queries, db store.DB, id string) (int, error) {
+	own, err := q.DocumentTypeUsage(ctx, id)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	ts := []TypeView{typeView(d, int(n))}
-	if err := h.fill(r.Context(), ts, true); err != nil {
-		return err
+	proofs, err := h.Proofs.PayoutProofsOfTypes(ctx, db, []string{id})
+	return int(own) + proofs[id], err
+}
+
+func (h *Handlers) view(ctx context.Context, id string) (TypeView, error) {
+	d, err := h.Store.Q.DocumentTypeRow(ctx, id)
+	if err != nil {
+		return TypeView{}, err
 	}
-	return httpx.Success(w, status, msg, ts[0])
+	own, err := h.Store.Q.DocumentTypeUsage(ctx, id)
+	if err != nil {
+		return TypeView{}, err
+	}
+	ts := []TypeView{typeView(d, total(own, h.proofs(ctx, []string{id}), id))}
+	err = h.fill(ctx, ts, true)
+	return ts[0], err
+}
+
+// saved answers a write that is committed. A type that then cannot be read back
+// is answered without it (data is null): the save did not fail.
+func (h *Handlers) saved(w http.ResponseWriter, r *http.Request, status int, msg, id string) error {
+	v, err := h.view(r.Context(), id)
+	if err != nil {
+		logger.FromContext(r.Context()).Error("document type saved, but not read back", "documentTypeId", id, "err", err.Error())
+		return httpx.Success(w, status, msg, nil)
+	}
+	return httpx.Success(w, status, msg, v)
 }
 
 // Get: GET /api/admin/v1/document-types/{id}, with every version of its rules.
@@ -497,7 +547,11 @@ func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 	if _, err := scoped(ports.AdminOf(r), d, err); err != nil {
 		return err
 	}
-	return h.respond(w, r, 200, "Document type fetched", d.ID)
+	v, err := h.view(r.Context(), d.ID)
+	if err != nil {
+		return err
+	}
+	return httpx.Success(w, 200, "Document type fetched", v)
 }
 
 // Preview: GET /api/admin/v1/document-types/requirements: what a merchant or
@@ -626,7 +680,7 @@ func (h *Handlers) Create(w http.ResponseWriter, r *http.Request) error {
 	if done, err := answered(w, err); done || err != nil {
 		return err
 	}
-	return h.respond(w, r, 201, "Document type created", id)
+	return h.saved(w, r, 201, "Document type created", id)
 }
 
 // change runs fn on a locked type in the admin's scope and answers the type.
@@ -642,7 +696,7 @@ func (h *Handlers) change(w http.ResponseWriter, r *http.Request, msg string, fn
 	if done, err := answered(w, err); done || err != nil {
 		return err
 	}
-	return h.respond(w, r, 200, msg, id)
+	return h.saved(w, r, 200, msg, id)
 }
 
 func texts(d sqlc.DocumentTypeConfig) map[string]any {
@@ -820,7 +874,7 @@ func (h *Handlers) SetScope(w http.ResponseWriter, r *http.Request) error {
 		if string(d.Scope) == b.Scope {
 			return errNoChange
 		}
-		n, err := tx.Q.DocumentTypeUsage(ctx, d.ID)
+		n, err := h.usage(ctx, tx.Q, tx.Tx, d.ID)
 		if err != nil {
 			return err
 		}
