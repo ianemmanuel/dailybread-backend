@@ -56,9 +56,6 @@ func answered(w http.ResponseWriter, err error) (bool, error) {
 
 // reach counts the live merchants and outlets that have the facts.
 func (h *Handlers) reach(ctx context.Context, db store.DB, scope string, f rules.Facts) (Reach, error) {
-	if h.Merchants == nil {
-		return Reach{}, errors.New("compliance: no Merchants to count what a requirement reaches")
-	}
 	m, o, err := h.Merchants.CountReached(ctx, db, store.Kind(scope), f)
 	return Reach{m, o}, err
 }
@@ -141,11 +138,11 @@ func (h *Handlers) weigh(ctx context.Context, tx *store.Tx, d sqlc.DocumentTypeC
 	if err != nil {
 		return Impact{}, err
 	}
-	c, err := tx.Q.CountryName(ctx, d.CountryId)
+	c, err := h.Countries.Country(ctx, tx.Tx, d.CountryId)
 	if err != nil {
 		return Impact{}, err
 	}
-	zone, err := time.LoadLocation(c.Zone)
+	zone, err := time.LoadLocation(c.Timezone)
 	if err != nil {
 		zone = time.UTC
 	}

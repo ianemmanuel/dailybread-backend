@@ -49,7 +49,7 @@ func (h *Handlers) Export(w http.ResponseWriter, r *http.Request) error {
 	var b strings.Builder
 	b.WriteString("Merchant,Outlet,Merchant Status,Document Type,Issue Status,Severity,In Grace Period,Expiry Date,Case Status,Assigned To,Escalated By,Waived,Waiver Reason,Waiver Expires")
 	for off := 0; off < exportMax; off += exportPage {
-		rows, err := h.Store.Q.Cases(r.Context(), f.rows(exportPage, off, now))
+		rows, err := h.cases(r.Context(), f.book, f.rows(exportPage, off, now))
 		if err != nil {
 			return err
 		}
@@ -65,7 +65,7 @@ func (h *Handlers) Export(w http.ResponseWriter, r *http.Request) error {
 			if x.Waiver != nil {
 				reason, until = x.Waiver.Reason, time.Time(*x.Waiver.ExpiresAt).UTC().Format(time.DateOnly)
 			}
-			cells := []string{rows[i].LegalBusinessName, rows[i].OutletName.String, rows[i].MerchantStatus, rows[i].DocumentTypeName, x.IssueStatus, x.Severity, strconv.FormatBool(x.InGrace),
+			cells := []string{rows[i].LegalBusinessName, rows[i].OutletName, rows[i].MerchantStatus, rows[i].DocumentTypeName, x.IssueStatus, x.Severity, strconv.FormatBool(x.InGrace),
 				expiry, x.Case.Status, str(x.Case.AssignedReviewerName), str(x.Case.EscalatedByName), strconv.FormatBool(x.Waiver != nil), reason, until}
 			for j := range cells {
 				cells[j] = csvCell(cells[j])
@@ -78,7 +78,7 @@ func (h *Handlers) Export(w http.ResponseWriter, r *http.Request) error {
 	}
 	// Who exported a country's compliance list is itself worth a record.
 	if err := h.Store.Write(r.Context(), func(tx *store.Tx) error {
-		return tx.Audit(r.Context(), a.By(), "compliance_case.exported", entity, "", nil, map[string]any{"countryId": store.Ptr(f.CountryID)}, now)
+		return tx.Audit(r.Context(), a.By(), "compliance_case.exported", entity, "", nil, map[string]any{"countryId": orNil(f.countryID)}, now)
 	}); err != nil {
 		return err
 	}

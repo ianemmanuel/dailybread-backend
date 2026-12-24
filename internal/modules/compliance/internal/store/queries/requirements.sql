@@ -78,14 +78,11 @@ WHERE d."countryId" = @country_id
 -- name: RulesOfTypes :many
 -- Every version of the types' rules, the open one last in each rule.
 SELECT r."id", r."ruleId", r."version", r."documentTypeId", r."scope"::text AS "scope", r."countryId",
-       r."cityId", ci."name" AS "cityName", r."merchantTypeId", mt."name" AS "merchantTypeName", r."operatingFormatId", f."name" AS "operatingFormatName",
+       r."cityId", r."merchantTypeId", r."operatingFormatId",
        r."isRequired", r."legallyMandatory", r."verificationMethod"::text AS "verificationMethod", r."severity"::text AS "severity",
        r."requiresExpiry", r."expiryWarningDays", r."gracePeriodDays", r."enforcementAction"::text AS "enforcementAction",
        r."effectiveFrom", r."effectiveTo", r."createdByAdminId", r."changeReason", r."createdAt"
 FROM "DocumentRequirement" r
-LEFT JOIN "City" ci ON ci."id" = r."cityId"
-LEFT JOIN "MerchantType" mt ON mt."id" = r."merchantTypeId"
-LEFT JOIN "OperatingFormat" f ON f."id" = r."operatingFormatId"
 WHERE r."documentTypeId" = ANY(@type_ids::text[])
 ORDER BY r."documentTypeId", r."ruleId", r."version";
 
@@ -118,12 +115,6 @@ UPDATE "DocumentRequirement" SET "effectiveTo" = @effective_to, "updatedAt" = @n
 -- the new start.
 UPDATE "DocumentRequirement" SET "effectiveTo" = @effective_to, "updatedAt" = @now
 WHERE "ruleId" = @rule_id AND "version" < @version AND "effectiveTo" = @was AND "effectiveFrom" < @was;
-
--- name: ApplicabilityOK :one
--- Whether the city, business type and format exist where the rule is for.
-SELECT ((sqlc.narg(city_id)::text IS NULL OR EXISTS (SELECT 1 FROM "City" c WHERE c."id" = sqlc.narg(city_id)::text AND c."countryId" = @country_id::text)))::bool AS "city",
-       ((sqlc.narg(merchant_type_id)::text IS NULL OR EXISTS (SELECT 1 FROM "MerchantType" t WHERE t."id" = sqlc.narg(merchant_type_id)::text AND t."deletedAt" IS NULL)))::bool AS "merchantType",
-       ((sqlc.narg(operating_format_id)::text IS NULL OR EXISTS (SELECT 1 FROM "OperatingFormat" f WHERE f."id" = sqlc.narg(operating_format_id)::text)))::bool AS "format";
 
 -- name: DocumentTypeConfigCounts :many
 -- Per country: every DocumentTypeConfig row (Prisma's Country._count of

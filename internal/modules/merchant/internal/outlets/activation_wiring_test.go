@@ -10,6 +10,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/iamtest/admintest"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/reviewtest"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/testdb"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
@@ -54,7 +55,7 @@ func TestActivationWithTheRealComplianceDoesNotWaitForItself(t *testing.T) {
 		VALUES (gen_random_uuid()::text,1,$1,$2,'OUTLET',true,'CRITICAL','RESTRICT_ORDERS',0,false,30,'2020-01-01') RETURNING "id"`, doc, country)
 
 	h := &Lifecycle{Store: store.New(pool, nil), Geography: &fakeGeo{ok: true},
-		Clearance: complianceClearance{compliance.New(pool, compliance.Deps{})}}
+		Clearance: complianceClearance{reviewtest.Compliance(pool)}}
 	activate := func() (int, string) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

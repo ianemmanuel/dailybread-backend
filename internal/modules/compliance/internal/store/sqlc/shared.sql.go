@@ -94,40 +94,6 @@ func (q *Queries) AuditTrail(ctx context.Context, arg AuditTrailParams) ([]Audit
 	return items, nil
 }
 
-const countryIDBySlug = `-- name: CountryIDBySlug :one
-SELECT "id" FROM "Country" WHERE "slug" = $1
-`
-
-func (q *Queries) CountryIDBySlug(ctx context.Context, slug string) (string, error) {
-	row := q.db.QueryRow(ctx, countryIDBySlug, slug)
-	var id string
-	err := row.Scan(&id)
-	return id, err
-}
-
-const countryName = `-- name: CountryName :one
-SELECT "id", "name", "slug", COALESCE("timezones"[1], 'UTC')::text AS "zone" FROM "Country" WHERE "id" = $1
-`
-
-type CountryNameRow struct {
-	ID   string
-	Name string
-	Slug string
-	Zone string
-}
-
-func (q *Queries) CountryName(ctx context.Context, id string) (CountryNameRow, error) {
-	row := q.db.QueryRow(ctx, countryName, id)
-	var i CountryNameRow
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Slug,
-		&i.Zone,
-	)
-	return i, err
-}
-
 const insertAdminNotification = `-- name: InsertAdminNotification :exec
 INSERT INTO "AdminNotification" ("adminUserId", "type", "title", "message", "metadata", "createdAt")
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -219,14 +185,14 @@ func (q *Queries) InsertMerchantNotification(ctx context.Context, arg InsertMerc
 }
 
 const notificationToEmail = `-- name: NotificationToEmail :one
-SELECT n."title", n."message", n."metadata", m."businessEmail" FROM "MerchantNotification" n JOIN "MerchantAccount" m ON m."id" = n."merchantId" WHERE n."id" = $1
+SELECT "merchantId", "title", "message", "metadata" FROM "MerchantNotification" WHERE "id" = $1
 `
 
 type NotificationToEmailRow struct {
-	Title         string
-	Message       string
-	Metadata      []byte
-	BusinessEmail string
+	MerchantId string
+	Title      string
+	Message    string
+	Metadata   []byte
 }
 
 // What the email says is what the in-app notice says.
@@ -234,10 +200,10 @@ func (q *Queries) NotificationToEmail(ctx context.Context, id string) (Notificat
 	row := q.db.QueryRow(ctx, notificationToEmail, id)
 	var i NotificationToEmailRow
 	err := row.Scan(
+		&i.MerchantId,
 		&i.Title,
 		&i.Message,
 		&i.Metadata,
-		&i.BusinessEmail,
 	)
 	return i, err
 }

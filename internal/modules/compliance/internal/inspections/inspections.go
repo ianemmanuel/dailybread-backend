@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/directory"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/evidence"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/notices"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/ports"
@@ -34,6 +35,7 @@ import (
 
 // Handlers serve the ERP's inspection routes and the merchant app's list.
 type Handlers struct {
+	State  *state.Service
 	Store  *store.Store
 	Files  *evidence.Files
 	Admins ports.Admins
@@ -133,7 +135,7 @@ type Row struct {
 	Capabilities     map[string]bool   `json:"capabilities"`
 }
 
-func capabilities(a ports.Admin, i sqlc.InspectionByIDRow) map[string]bool {
+func capabilities(a ports.Admin, i visit) map[string]bool {
 	st, may := string(i.Status), a.Perms.Has(iam.PermMerchantsOutletsInspect)
 	mine := i.InspectorAdminId.String == a.ID
 	over := !anothers(a, i.InspectorAdminId) || a.Perms.Has(iam.PermMerchantsInspectionsWaive)
@@ -180,7 +182,7 @@ func mayReassign(a ports.Admin, inspector pgtype.Text, to, reason string) error 
 	return overrides(a, inspector, reason, errNotReassigner, errTakeReason)
 }
 
-func (h *Handlers) rows(ctx context.Context, a ports.Admin, is []sqlc.InspectionByIDRow) ([]Row, error) {
+func (h *Handlers) rows(ctx context.Context, a ports.Admin, is []visit) ([]Row, error) {
 	var ids []string
 	for _, i := range is {
 		for _, id := range []string{i.InspectorAdminId.String, i.ScheduledByAdminId.String, i.DecidedByAdminId.String} {
@@ -211,39 +213,98 @@ func (h *Handlers) rows(ctx context.Context, a ports.Admin, is []sqlc.Inspection
 	return out, nil
 }
 
-func (h *Handlers) page(ctx context.Context, p sqlc.InspectionsParams) ([]sqlc.InspectionByIDRow, error) {
+// visit is an inspection with whose outlet it is.
+type visit struct {
+	sqlc.InspectionByIDRow
+	OutletName, AddressLine1, CityName, MerchantId, LegalBusinessName, CountryId string //nolint:revive // as the columns beside them
+}
+
+// scope is what a list may show: looked up once, for its counts and its page.
+type scope struct {
+	outlets map[string]ports.Outlet
+	cities  map[string]string
+	columns directory.Columns
+}
+
+func (h *Handlers) scope(ctx context.Context, db store.DB, p sqlc.InspectedOutletsParams, merchantID string, countries []string) (scope, error) {
+	ids, err := sqlc.New(db).InspectedOutlets(ctx, p)
+	if err != nil {
+		return scope{}, err
+	}
+	return h.scopeOf(ctx, db, ports.Lookup{OutletIDs: ids, MerchantID: merchantID, CountryIDs: countries})
+}
+
+func (h *Handlers) scopeOf(ctx context.Context, db store.DB, q ports.Lookup) (scope, error) {
+	b, err := directory.Open(ctx, db, h.State.Merchants, h.State.Countries, q)
+	if err != nil {
+		return scope{}, err
+	}
+	var cities []string
+	for _, o := range b.Outlets {
+		if !slices.Contains(cities, o.CityID) {
+			cities = append(cities, o.CityID)
+		}
+	}
+	names, err := h.State.Countries.CityNames(ctx, db, cities)
+	return scope{outlets: b.Outlets, cities: names, columns: b.Columns()}, err
+}
+
+func (s scope) visit(i sqlc.InspectionByIDRow) visit {
+	o := s.outlets[i.OutletId]
+	return visit{InspectionByIDRow: i, OutletName: o.Name, AddressLine1: o.Address, CityName: s.cities[o.CityID], MerchantId: o.Merchant.ID,
+		LegalBusinessName: o.Merchant.Name, CountryId: o.Merchant.CountryID}
+}
+
+func (h *Handlers) page(ctx context.Context, s scope, p sqlc.InspectionsParams) ([]visit, error) {
+	p.OutletIds, p.OutletNames, p.MerchantNames = s.columns.OutletIDs, s.columns.OutletNames, s.columns.OutletMerchantNames
 	rs, err := h.Store.Q.Inspections(ctx, p)
-	out := make([]sqlc.InspectionByIDRow, len(rs))
+	out := make([]visit, len(rs))
 	for i, r := range rs {
-		out[i] = sqlc.InspectionByIDRow(r)
+		out[i] = s.visit(sqlc.InspectionByIDRow(r))
 	}
 	return out, err
+}
+
+// visit reads an inspection with its outlet; pgx.ErrNoRows when there is none.
+func (h *Handlers) visit(ctx context.Context, db store.DB, id string) (visit, error) {
+	i, err := sqlc.New(db).InspectionByID(ctx, id)
+	if err != nil {
+		return visit{}, err
+	}
+	s, err := h.scopeOf(ctx, db, ports.Lookup{OutletIDs: []string{i.OutletId}})
+	return s.visit(i), err
 }
 
 // List: GET …/outlet-inspections?status&country&merchant&search&mine.
 func (h *Handlers) List(w http.ResponseWriter, r *http.Request) error {
 	ctx, a, q := r.Context(), ports.AdminOf(r), r.URL.Query()
 	page, size := requirements.Paging(r, 20)
-	p := sqlc.InspectionsParams{CountryIds: a.Countries(), Status: store.Text(q.Get("status")), MerchantID: store.Text(q.Get("merchant")), Search: store.Text(strings.TrimSpace(q.Get("search"))),
+	p := sqlc.InspectionsParams{Status: store.Text(q.Get("status")), Search: store.Text(strings.TrimSpace(q.Get("search"))),
 		RowLimit: int32(size), RowOffset: int32((page - 1) * size)} //nolint:gosec // bounded by Paging
 	if q.Get("mine") == "true" {
 		p.InspectorID = store.Text(a.ID)
 	}
+	countryID := ""
 	if slug := q.Get("country"); slug != "" {
-		id, err := h.Store.Q.CountryIDBySlug(ctx, slug)
-		if errors.Is(err, pgx.ErrNoRows) || err == nil && !a.Covers(id) {
+		id, err := h.State.Countries.CountryIDBySlug(ctx, h.Store.DB(), slug)
+		if errors.Is(err, ports.ErrCountryNotFound) || err == nil && !a.Covers(id) {
 			return refuse(404, "NOT_FOUND", "Country not found")
 		}
 		if err != nil {
 			return err
 		}
-		p.CountryID = store.Text(id)
+		countryID = id
 	}
-	n, err := h.Store.Q.InspectionCounts(ctx, sqlc.InspectionCountsParams{Status: p.Status, CountryIds: p.CountryIds, CountryID: p.CountryID, MerchantID: p.MerchantID, InspectorID: p.InspectorID, Search: p.Search})
+	in, err := h.scope(ctx, h.Store.DB(), sqlc.InspectedOutletsParams{InspectorID: p.InspectorID}, q.Get("merchant"), directory.Within(a.Countries(), countryID))
 	if err != nil {
 		return err
 	}
-	is, err := h.page(ctx, p)
+	n, err := h.Store.Q.InspectionCounts(ctx, sqlc.InspectionCountsParams{Status: p.Status, OutletIds: in.columns.OutletIDs, OutletNames: in.columns.OutletNames,
+		MerchantNames: in.columns.OutletMerchantNames, InspectorID: p.InspectorID, Search: p.Search})
+	if err != nil {
+		return err
+	}
+	is, err := h.page(ctx, in, p)
 	if err != nil {
 		return err
 	}
@@ -255,16 +316,20 @@ func (h *Handlers) List(w http.ResponseWriter, r *http.Request) error {
 		"total": n.Matching, "page": page, "pageSize": size, "totalPages": max(1, (int(n.Matching)+size-1)/size)})
 }
 
-func (h *Handlers) outlet(ctx context.Context, a ports.Admin, id string) (sqlc.OutletSubjectRow, error) {
-	o, err := h.Store.Q.OutletSubject(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && !a.Covers(o.CountryId) {
-		return o, errOutlet
+func (h *Handlers) outlet(ctx context.Context, a ports.Admin, id string) (ports.Outlet, *time.Location, error) {
+	o, err := h.State.Merchants.Outlet(ctx, h.Store.DB(), id)
+	if errors.Is(err, ports.ErrOutletNotFound) || err == nil && !a.Covers(o.Merchant.CountryID) {
+		return o, nil, errOutlet
 	}
-	return o, err
+	if err != nil {
+		return o, nil, err
+	}
+	zone, err := h.State.Zone(ctx, h.Store.DB(), o.Merchant.CountryID)
+	return o, zone, err
 }
 
-func (h *Handlers) find(ctx context.Context, a ports.Admin, id string) (sqlc.InspectionByIDRow, error) {
-	i, err := h.Store.Q.InspectionByID(ctx, id)
+func (h *Handlers) find(ctx context.Context, a ports.Admin, id string) (visit, error) {
+	i, err := h.visit(ctx, h.Store.DB(), id)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !a.Covers(i.CountryId) {
 		return i, errInspection
 	}
@@ -274,11 +339,15 @@ func (h *Handlers) find(ctx context.Context, a ports.Admin, id string) (sqlc.Ins
 // OfOutlet: GET …/outlets/{outletId}/inspections, newest first.
 func (h *Handlers) OfOutlet(w http.ResponseWriter, r *http.Request) error {
 	a := ports.AdminOf(r)
-	o, err := h.outlet(r.Context(), a, r.PathValue("outletId"))
+	o, _, err := h.outlet(r.Context(), a, r.PathValue("outletId"))
 	if err != nil {
 		return err
 	}
-	is, err := h.page(r.Context(), sqlc.InspectionsParams{OutletID: store.Text(o.ID), RowLimit: 100})
+	in, err := h.scopeOf(r.Context(), h.Store.DB(), ports.Lookup{OutletIDs: []string{o.ID}})
+	if err != nil {
+		return err
+	}
+	is, err := h.page(r.Context(), in, sqlc.InspectionsParams{RowLimit: 100})
 	if err != nil {
 		return err
 	}
@@ -315,7 +384,7 @@ func (h *Handlers) respond(w http.ResponseWriter, r *http.Request, a ports.Admin
 	if err != nil {
 		return err
 	}
-	rows, err := h.rows(ctx, a, []sqlc.InspectionByIDRow{i})
+	rows, err := h.rows(ctx, a, []visit{i})
 	if err != nil {
 		return err
 	}
@@ -368,11 +437,11 @@ func (h *Handlers) Photo(w http.ResponseWriter, r *http.Request) error {
 // Inspectors: GET …/outlets/{outletId}/inspections/inspectors: who may be
 // sent.
 func (h *Handlers) Inspectors(w http.ResponseWriter, r *http.Request) error {
-	o, err := h.outlet(r.Context(), ports.AdminOf(r), r.PathValue("outletId"))
+	o, _, err := h.outlet(r.Context(), ports.AdminOf(r), r.PathValue("outletId"))
 	if err != nil {
 		return err
 	}
-	all, err := h.Admins.AdminsHolding(r.Context(), iam.PermMerchantsOutletsInspect, o.CountryId)
+	all, err := h.Admins.AdminsHolding(r.Context(), iam.PermMerchantsOutletsInspect, o.Merchant.CountryID)
 	if err != nil {
 		return err
 	}
@@ -394,18 +463,26 @@ func (h *Handlers) Mine(w http.ResponseWriter, r *http.Request) error {
 	if !m.Outlets.Covers(id) {
 		return errOutlet
 	}
-	o, err := h.Store.Q.OutletSubject(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && o.MerchantId != m.MerchantID {
+	o, err := h.State.Merchants.Outlet(ctx, h.Store.DB(), id)
+	if errors.Is(err, ports.ErrOutletNotFound) || err == nil && o.Merchant.ID != m.MerchantID {
 		return errOutlet
 	}
 	if err != nil {
 		return err
 	}
-	verdict, err := state.Inspected(ctx, h.Store.Q, o.ID, o.InspectionPolicy, now)
+	c, err := h.State.Countries.Country(ctx, h.Store.DB(), o.Merchant.CountryID)
 	if err != nil {
 		return err
 	}
-	is, err := h.page(ctx, sqlc.InspectionsParams{OutletID: store.Text(o.ID), RowLimit: 50})
+	verdict, err := state.Inspected(ctx, h.Store.Q, o.ID, c.InspectionPolicy, now)
+	if err != nil {
+		return err
+	}
+	in, err := h.scopeOf(ctx, h.Store.DB(), ports.Lookup{OutletIDs: []string{o.ID}})
+	if err != nil {
+		return err
+	}
+	is, err := h.page(ctx, in, sqlc.InspectionsParams{RowLimit: 50})
 	if err != nil {
 		return err
 	}
@@ -418,7 +495,7 @@ func (h *Handlers) Mine(w http.ResponseWriter, r *http.Request) error {
 		out[n] = map[string]any{"id": i.ID, "status": string(i.Status), "scheduledFor": tm(i.ScheduledFor), "startedAt": tm(i.StartedAt), "completedAt": tm(i.CompletedAt),
 			"validUntil": tm(i.ValidUntil), "findings": store.Ptr(i.Findings), "failureReasons": reasons, "remediationDueAt": tm(i.RemediationDueAt), "createdAt": httpx.Time(i.CreatedAt.Time)}
 	}
-	return httpx.Success(w, 200, "Inspections fetched", map[string]any{"required": o.InspectionPolicy != "NONE", "policy": o.InspectionPolicy, "valid": verdict.Valid, "inspections": out})
+	return httpx.Success(w, 200, "Inspections fetched", map[string]any{"required": c.InspectionPolicy != "NONE", "policy": c.InspectionPolicy, "valid": verdict.Valid, "inspections": out})
 }
 
 // ─── Scheduling ──────────────────────────────────────────────────────────────
@@ -445,7 +522,7 @@ func (h *Handlers) inspector(ctx context.Context, id, countryID string) error {
 
 // moment reads a date or a time. A date is the whole day in the outlet's
 // country: its start, or (end) its last instant.
-func moment(s, zone string, end bool) (*time.Time, bool) {
+func moment(s string, z *time.Location, end bool) (*time.Time, bool) {
 	if s == "" {
 		return nil, true
 	}
@@ -456,10 +533,6 @@ func moment(s, zone string, end bool) (*time.Time, bool) {
 	d, err := time.Parse(time.DateOnly, s)
 	if err != nil {
 		return nil, false
-	}
-	z, err := time.LoadLocation(zone)
-	if err != nil {
-		z = time.UTC
 	}
 	t := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, z).UTC()
 	if end {
@@ -493,7 +566,7 @@ func (b *scheduleBody) Validate() []httpx.FieldError {
 	return errs
 }
 
-func (b *scheduleBody) when(zone string, now time.Time) (*time.Time, error) {
+func (b *scheduleBody) when(zone *time.Location, now time.Time) (*time.Time, error) {
 	t, ok := moment(b.ScheduledFor, zone, false)
 	if !ok {
 		return nil, field("scheduledFor", "must be a date or a time")
@@ -510,13 +583,9 @@ func (h *Handlers) tell(ctx context.Context, tx *store.Tx, typ, outletID, outlet
 		Metadata: map[string]any{"inspectionId": inspectionID, "outletName": outletName}}, now)
 }
 
-func on(t *time.Time, zone string) string {
+func on(t *time.Time, z *time.Location) string {
 	if t == nil {
 		return ""
-	}
-	z, err := time.LoadLocation(zone)
-	if err != nil {
-		z = time.UTC
 	}
 	return t.In(z).Format("2 January 2006")
 }
@@ -529,25 +598,22 @@ func (h *Handlers) Schedule(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ctx, a, now := r.Context(), ports.AdminOf(r), h.now()
-	o, err := h.outlet(ctx, a, r.PathValue("outletId"))
+	o, zone, err := h.outlet(ctx, a, r.PathValue("outletId"))
 	if err != nil {
 		return err
 	}
-	at, err := b.when(o.Zone, now)
+	at, err := b.when(zone, now)
 	if err != nil {
 		return err
 	}
 	if b.InspectorAdminID != "" {
-		if err := h.inspector(ctx, b.InspectorAdminID, o.CountryId); err != nil {
+		if err := h.inspector(ctx, b.InspectorAdminID, o.Merchant.CountryID); err != nil {
 			return err
 		}
 	}
 	id := ""
 	err = h.Store.Write(ctx, func(tx *store.Tx) error {
-		if err := state.LockOutlet(ctx, tx.Q, o.ID); err != nil {
-			return err
-		}
-		o, err := tx.Q.OutletSubject(ctx, o.ID)
+		o, err := h.State.Merchants.SettleOutlet(ctx, tx.Tx, o.ID)
 		if err != nil {
 			return err
 		}
@@ -573,9 +639,9 @@ func (h *Handlers) Schedule(w http.ResponseWriter, r *http.Request) error {
 		}
 		msg := "An inspection of " + o.Name + " has been scheduled"
 		if at != nil {
-			msg += " for " + on(at, o.Zone)
+			msg += " for " + on(at, zone)
 		}
-		if err := h.tell(ctx, tx, "OUTLET_INSPECTION_SCHEDULED", o.ID, o.Name, o.MerchantId, id, "Inspection booked for "+o.Name,
+		if err := h.tell(ctx, tx, "OUTLET_INSPECTION_SCHEDULED", o.ID, o.Name, o.Merchant.ID, id, "Inspection booked for "+o.Name,
 			msg+". Please make sure the premises are ready and someone is there to receive the inspector.", now); err != nil {
 			return err
 		}
@@ -589,12 +655,12 @@ func (h *Handlers) Schedule(w http.ResponseWriter, r *http.Request) error {
 }
 
 // change locks an inspection and runs fn with what it is then.
-func (h *Handlers) change(ctx context.Context, id string, fn func(tx *store.Tx, i sqlc.InspectionByIDRow) error) error {
+func (h *Handlers) change(ctx context.Context, id string, fn func(tx *store.Tx, i visit) error) error {
 	return stateErr(h.Store.Write(ctx, func(tx *store.Tx) error {
 		if _, err := tx.Q.LockInspection(ctx, id); err != nil {
 			return err
 		}
-		i, err := tx.Q.InspectionByID(ctx, id)
+		i, err := h.visit(ctx, tx.Tx, id)
 		if err != nil {
 			return err
 		}
@@ -627,15 +693,15 @@ func (h *Handlers) Reassign(w http.ResponseWriter, r *http.Request) error {
 	if err := h.inspector(ctx, b.InspectorAdminID, seen.CountryId); err != nil {
 		return err
 	}
-	o, err := h.outlet(ctx, a, seen.OutletId)
+	o, zone, err := h.outlet(ctx, a, seen.OutletId)
 	if err != nil {
 		return err
 	}
-	at, err := b.when(o.Zone, now)
+	at, err := b.when(zone, now)
 	if err != nil {
 		return err
 	}
-	err = h.change(ctx, seen.ID, func(tx *store.Tx, i sqlc.InspectionByIDRow) error {
+	err = h.change(ctx, seen.ID, func(tx *store.Tx, i visit) error {
 		if err := mayReassign(a, i.InspectorAdminId, b.InspectorAdminID, b.Reason); err != nil {
 			return err
 		}
@@ -647,8 +713,8 @@ func (h *Handlers) Reassign(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if at != nil && (!i.ScheduledFor.Valid || !i.ScheduledFor.Time.Equal(*at)) {
-			if err := h.tell(ctx, tx, "OUTLET_INSPECTION_SCHEDULED", o.ID, o.Name, o.MerchantId, i.ID, "Inspection of "+o.Name+" moved",
-				"The inspection of "+o.Name+" is now on "+on(at, o.Zone)+".", now); err != nil {
+			if err := h.tell(ctx, tx, "OUTLET_INSPECTION_SCHEDULED", o.ID, o.Name, o.Merchant.ID, i.ID, "Inspection of "+o.Name+" moved",
+				"The inspection of "+o.Name+" is now on "+on(at, zone)+".", now); err != nil {
 				return err
 			}
 		}
@@ -673,7 +739,7 @@ func (h *Handlers) Start(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	err = h.change(ctx, seen.ID, func(tx *store.Tx, i sqlc.InspectionByIDRow) error {
+	err = h.change(ctx, seen.ID, func(tx *store.Tx, i visit) error {
 		if string(i.Status) != scheduled {
 			return errTransition
 		}
@@ -693,7 +759,7 @@ func (h *Handlers) Start(w http.ResponseWriter, r *http.Request) error {
 }
 
 // underWay refuses unless the admin is carrying out the inspection.
-func underWay(a ports.Admin, i sqlc.InspectionByIDRow) error {
+func underWay(a ports.Admin, i visit) error {
 	if string(i.Status) != inProgress {
 		return errTransition
 	}
@@ -757,7 +823,7 @@ func (h *Handlers) Record(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	o, err := h.outlet(ctx, a, seen.OutletId)
+	o, zone, err := h.outlet(ctx, a, seen.OutletId)
 	if err != nil {
 		return err
 	}
@@ -765,16 +831,16 @@ func (h *Handlers) Record(w http.ResponseWriter, r *http.Request) error {
 	var ok bool
 	if to == passed {
 		b.FailureReasons = []string{}
-		if until, ok = moment(b.ValidUntil, o.Zone, true); !ok || until != nil && !until.After(now) {
+		if until, ok = moment(b.ValidUntil, zone, true); !ok || until != nil && !until.After(now) {
 			return field("validUntil", "must be a date in the future")
 		}
-	} else if due, ok = moment(b.RemediationDueAt, o.Zone, true); !ok || due != nil && !due.After(now) {
+	} else if due, ok = moment(b.RemediationDueAt, zone, true); !ok || due != nil && !due.After(now) {
 		return field("remediationDueAt", "must be a date in the future")
 	}
 	if string(b.Checklist) == "null" {
 		b.Checklist = nil
 	}
-	err = h.change(ctx, seen.ID, func(tx *store.Tx, i sqlc.InspectionByIDRow) error {
+	err = h.change(ctx, seen.ID, func(tx *store.Tx, i visit) error {
 		if err := underWay(a, i); err != nil {
 			return err
 		}
@@ -784,17 +850,17 @@ func (h *Handlers) Record(w http.ResponseWriter, r *http.Request) error {
 		}
 		typ, title, msg := "OUTLET_INSPECTION_PASSED", o.Name+" passed its inspection", o.Name+" passed its premises inspection."
 		if until != nil {
-			msg += " It is valid until " + on(until, o.Zone) + ", after which a new inspection is needed."
+			msg += " It is valid until " + on(until, zone) + ", after which a new inspection is needed."
 		}
 		if to == failed {
 			typ, title = "OUTLET_INSPECTION_FAILED", "Action needed: "+o.Name+" did not pass its inspection"
 			msg = o.Name + " did not pass its premises inspection. Reasons: " + strings.Join(b.FailureReasons, "; ") + "."
 			if due != nil {
-				msg += " Put them right by " + on(due, o.Zone) + "."
+				msg += " Put them right by " + on(due, zone) + "."
 			}
 			msg += " We will arrange a follow-up inspection."
 		}
-		if err := h.tell(ctx, tx, typ, o.ID, o.Name, o.MerchantId, i.ID, title, msg, now); err != nil {
+		if err := h.tell(ctx, tx, typ, o.ID, o.Name, o.Merchant.ID, i.ID, title, msg, now); err != nil {
 			return err
 		}
 		return tx.Audit(ctx, a.By(), "outlet_inspection."+strings.ToLower(to), entity, i.ID, map[string]any{"before": map[string]any{"status": inProgress}, "after": map[string]any{"status": to,
@@ -819,7 +885,7 @@ func (b *reasonBody) Validate() []httpx.FieldError {
 	return nil
 }
 
-func (h *Handlers) cancel(ctx context.Context, tx *store.Tx, a ports.Admin, i sqlc.InspectionByIDRow, reason string, now time.Time) error {
+func (h *Handlers) cancel(ctx context.Context, tx *store.Tx, a ports.Admin, i visit, reason string, now time.Time) error {
 	if err := one(tx.Q.CancelInspection(ctx, sqlc.CancelInspectionParams{ID: i.ID, Notes: store.Text(reason), AdminID: a.ID, Now: store.TS(now)})); err != nil {
 		return err
 	}
@@ -838,7 +904,7 @@ func (h *Handlers) Cancel(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	err = h.change(ctx, seen.ID, func(tx *store.Tx, i sqlc.InspectionByIDRow) error {
+	err = h.change(ctx, seen.ID, func(tx *store.Tx, i visit) error {
 		if err := mayCancel(a, i.InspectorAdminId, b.Reason); err != nil {
 			return err
 		}
@@ -866,17 +932,17 @@ func (h *Handlers) Waive(w http.ResponseWriter, r *http.Request) error {
 	if len([]rune(b.Reason)) < 10 {
 		return field("reason", "must be at least 10 characters")
 	}
-	o, err := h.outlet(ctx, a, r.PathValue("outletId"))
+	o, zone, err := h.outlet(ctx, a, r.PathValue("outletId"))
 	if err != nil {
 		return err
 	}
-	until, ok := moment(b.ValidUntil, o.Zone, true)
+	until, ok := moment(b.ValidUntil, zone, true)
 	if !ok || until != nil && !until.After(now) {
 		return field("validUntil", "must be a date in the future")
 	}
 	id := ""
 	err = h.Store.Write(ctx, func(tx *store.Tx) error {
-		if err := state.LockOutlet(ctx, tx.Q, o.ID); err != nil {
+		if err := h.State.Lock(ctx, tx.Tx, store.Outlet, o.ID); err != nil {
 			return err
 		}
 		cur, err := tx.Q.ActiveInspection(ctx, o.ID)
@@ -885,7 +951,7 @@ func (h *Handlers) Waive(w http.ResponseWriter, r *http.Request) error {
 			if _, err := tx.Q.LockInspection(ctx, cur.ID); err != nil {
 				return err
 			}
-			i, err := tx.Q.InspectionByID(ctx, cur.ID)
+			i, err := h.visit(ctx, tx.Tx, cur.ID)
 			if err != nil {
 				return err
 			}
@@ -959,7 +1025,7 @@ func (h *Handlers) Attach(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	err = h.change(ctx, seen.ID, func(tx *store.Tx, i sqlc.InspectionByIDRow) error {
+	err = h.change(ctx, seen.ID, func(tx *store.Tx, i visit) error {
 		if err := underWay(a, i); err != nil {
 			return err
 		}

@@ -58,9 +58,10 @@ var registrationRefusal = map[string]string{
 
 // RegistrationGeography answers Geography's §5.1: may an outlet of a merchant
 // registered in the country be registered at the point? Reasons are
-// Geography's codes; an error means it could not be asked.
+// Geography's codes; an error means it could not be asked. It is read on db: a
+// caller in a transaction passes that, and waits for no second connection.
 type RegistrationGeography interface {
-	RegistrationAt(ctx context.Context, countryID string, latitude, longitude float64, at time.Time) (allowed bool, reasons []string, err error)
+	RegistrationAt(ctx context.Context, db store.DB, countryID string, latitude, longitude float64, at time.Time) (allowed bool, reasons []string, err error)
 }
 
 // Clearance is Compliance's outlet clearance (the Compliance module owns the
@@ -328,12 +329,12 @@ func txt(s *string) pgtype.Text { return store.TextPtr(s) }
 
 // checkRegistration asks Geography whether an outlet may be registered at the
 // point: 422 with its strongest reason, 503 when it cannot be asked. It never
-// falls back to another rule.
-func (h *Registration) checkRegistration(ctx context.Context, countryID string, lat, lng float64, now time.Time) error {
+// falls back to another rule. db is the caller's transaction when it has one.
+func (h *Registration) checkRegistration(ctx context.Context, db store.DB, countryID string, lat, lng float64, now time.Time) error {
 	if h.Geography == nil {
 		return errGeoDown
 	}
-	ok, reasons, err := h.Geography.RegistrationAt(ctx, countryID, lat, lng, now)
+	ok, reasons, err := h.Geography.RegistrationAt(ctx, db, countryID, lat, lng, now)
 	if err != nil {
 		slog.WarnContext(ctx, "outlet registration: geography unavailable", slog.Any("err", err))
 		return errGeoDown
@@ -477,7 +478,7 @@ func (h *Registration) Update(w http.ResponseWriter, r *http.Request) error {
 			if err != nil {
 				return err
 			}
-			if err := h.checkRegistration(ctx, m.CountryId, lat, lng, now); err != nil {
+			if err := h.checkRegistration(ctx, tx.Tx, m.CountryId, lat, lng, now); err != nil {
 				return err
 			}
 		}

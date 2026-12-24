@@ -22,33 +22,15 @@ import (
 // cases. A settlement holds its subject's row, so two of the same subject run
 // one after the other and the later one sees the earlier one's writes.
 
-// LockMerchant and LockOutlet serialise changes to one subject's documents.
-func LockMerchant(ctx context.Context, q *sqlc.Queries, id string) error {
-	_, err := q.LockMerchantSubject(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrMerchantNotFound
-	}
-	return err
-}
-
-// LockOutlet: see LockMerchant.
-func LockOutlet(ctx context.Context, q *sqlc.Queries, id string) error {
-	_, err := q.ShareOutletMerchant(ctx, id)
-	if err == nil {
-		_, err = q.LockOutletSubject(ctx, id)
-	}
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrOutletNotFound
-	}
-	return err
-}
-
-// Lock locks the subject of a kind.
-func Lock(ctx context.Context, q *sqlc.Queries, kind store.Kind, id string) error {
+// Lock locks the subject of a kind: Merchant Management's row, by its contract.
+// It serialises the changes to one subject's documents.
+func (v *Service) Lock(ctx context.Context, tx pgx.Tx, kind store.Kind, id string) error {
 	if kind == store.Outlet {
-		return LockOutlet(ctx, q, id)
+		_, err := v.Merchants.SettleOutlet(ctx, tx, id)
+		return err
 	}
-	return LockMerchant(ctx, q, id)
+	_, err := v.Merchants.SettleMerchant(ctx, tx, id)
+	return err
 }
 
 // Settle settles a merchant and all its outlets, or one outlet, in the
@@ -61,7 +43,7 @@ func (v *Service) Settle(ctx context.Context, tx *store.Tx, kind store.Kind, id 
 	if err != nil {
 		return nil, err
 	}
-	ids, err := tx.Q.OutletIDsOfMerchant(ctx, id)
+	ids, err := v.Merchants.OutletIDs(ctx, tx.Tx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -74,10 +56,11 @@ func (v *Service) Settle(ctx context.Context, tx *store.Tx, kind store.Kind, id 
 }
 
 func (v *Service) settleMerchant(ctx context.Context, tx *store.Tx, id string, actor store.Actor, now time.Time) (*State, error) {
-	if err := LockMerchant(ctx, tx.Q, id); err != nil {
+	m, err := v.Merchants.SettleMerchant(ctx, tx.Tx, id)
+	if err != nil {
 		return nil, err
 	}
-	s, docs, err := merchant(ctx, tx.Q, id, now)
+	s, docs, err := v.merchant(ctx, tx.Tx, m, now)
 	if err != nil {
 		return nil, err
 	}
@@ -88,10 +71,11 @@ func (v *Service) settleMerchant(ctx context.Context, tx *store.Tx, id string, a
 }
 
 func (v *Service) settleOutlet(ctx context.Context, tx *store.Tx, id string, actor store.Actor, now time.Time) (*State, error) {
-	if err := LockOutlet(ctx, tx.Q, id); err != nil {
+	o, err := v.Merchants.SettleOutlet(ctx, tx.Tx, id)
+	if err != nil {
 		return nil, err
 	}
-	s, docs, err := v.outlet(ctx, tx.Tx, id, now)
+	s, docs, err := v.outlet(ctx, tx.Tx, o, now)
 	if err != nil {
 		return nil, err
 	}
@@ -533,7 +517,7 @@ func (v *Service) SettleAll(ctx context.Context, now func() time.Time, log *slog
 		}
 	}
 	more, err := pass(func(ctx context.Context, after string) ([]string, error) {
-		return v.Store.Q.MerchantSubjectPage(ctx, sqlc.MerchantSubjectPageParams{AfterID: after, PageSize: pageSize})
+		return v.Merchants.Page(ctx, v.Store.DB(), store.Merchant, after, pageSize)
 	}, func(ctx context.Context, tx *store.Tx, id string) error {
 		_, err := v.settleMerchant(ctx, tx, id, store.System, now().UTC())
 		return err
@@ -542,7 +526,7 @@ func (v *Service) SettleAll(ctx context.Context, now func() time.Time, log *slog
 		return done, err
 	}
 	if _, err = pass(func(ctx context.Context, after string) ([]string, error) {
-		return v.Store.Q.OutletSubjectPage(ctx, sqlc.OutletSubjectPageParams{AfterID: after, PageSize: pageSize})
+		return v.Merchants.Page(ctx, v.Store.DB(), store.Outlet, after, pageSize)
 	}, func(ctx context.Context, tx *store.Tx, id string) error {
 		_, err := v.settleOutlet(ctx, tx, id, store.System, now().UTC())
 		return err

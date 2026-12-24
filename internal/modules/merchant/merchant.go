@@ -28,6 +28,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/review"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/session"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/subjects"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/suspensions"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
@@ -240,16 +241,88 @@ func (m *Module) OpenApplications(ctx context.Context, db DB, kind, afterID stri
 	return m.custody.Open(ctx, db, kind, afterID, limit)
 }
 
-// OutletApproval is an outlet's latest approved application and when it was
-// approved; "" for an outlet older than applications.
-func (m *Module) OutletApproval(ctx context.Context, db DB, outletID string) (applicationID string, at time.Time, err error) {
-	return m.custody.OutletApproval(ctx, db, outletID)
+// The facts of merchants and outlets, for Compliance (package subjects).
+type (
+	MerchantFacts = subjects.Merchant
+	OutletFacts   = subjects.Outlet
+	SubjectQuery  = subjects.Query
+	SubjectKind   = subjects.Facts
+	BusinessType  = subjects.BusinessType
+)
+
+// Not found, or deleted.
+var (
+	ErrMerchantNotFound = subjects.ErrMerchantNotFound
+	ErrOutletNotFound   = subjects.ErrOutletNotFound
+)
+
+// MerchantForSettlement and OutletForSettlement lock a subject in the caller's
+// transaction, then read its facts. An outlet's merchant is held first: the
+// lock order is application, merchant, outlets by id, documents, cases.
+func (*Module) MerchantForSettlement(ctx context.Context, tx Tx, id string) (MerchantFacts, error) {
+	return subjects.MerchantForSettlement(ctx, tx, id)
 }
 
-// CountReached counts the live merchants and outlets with the facts of a (its
-// kind, country, city, business type and format; an empty one is any).
-func (m *Module) CountReached(ctx context.Context, db DB, a Application) (merchants, outlets int, err error) {
-	return m.custody.CountReached(ctx, db, a)
+// OutletForSettlement: see MerchantForSettlement.
+func (*Module) OutletForSettlement(ctx context.Context, tx Tx, id string) (OutletFacts, error) {
+	return subjects.OutletForSettlement(ctx, tx, id)
+}
+
+// MerchantFactsOf reads a merchant's facts, OutletFactsOf an outlet's; neither
+// locks.
+func (*Module) MerchantFactsOf(ctx context.Context, db DB, id string) (MerchantFacts, error) {
+	return subjects.MerchantByID(ctx, db, id)
+}
+
+// OutletFactsOf: see MerchantFactsOf.
+func (*Module) OutletFactsOf(ctx context.Context, db DB, id string) (OutletFacts, error) {
+	return subjects.OutletByID(ctx, db, id)
+}
+
+// LookupSubjects answers which of the merchants and outlets asked about are in
+// the query's scope, with their names and facts.
+func (*Module) LookupSubjects(ctx context.Context, db DB, q SubjectQuery) ([]MerchantFacts, []OutletFacts, error) {
+	return subjects.Lookup(ctx, db, q)
+}
+
+// OutletIDsOf are a merchant's outlets, by id.
+func (*Module) OutletIDsOf(ctx context.Context, db DB, merchantID string) ([]string, error) {
+	return subjects.OutletIDs(ctx, db, merchantID)
+}
+
+// MerchantIDPage pages every live merchant by id, OutletIDPage every live
+// outlet.
+func (*Module) MerchantIDPage(ctx context.Context, db DB, afterID string, limit int) ([]string, error) {
+	return subjects.MerchantPage(ctx, db, afterID, limit)
+}
+
+// OutletIDPage: see MerchantIDPage.
+func (*Module) OutletIDPage(ctx context.Context, db DB, afterID string, limit int) ([]string, error) {
+	return subjects.OutletPage(ctx, db, afterID, limit)
+}
+
+// BusinessTypes and OperatingFormats name what a merchant is and how an outlet
+// trades; one that does not exist is absent.
+func (*Module) BusinessTypes(ctx context.Context, db DB, ids []string) (map[string]BusinessType, error) {
+	return subjects.BusinessTypes(ctx, db, ids)
+}
+
+// OperatingFormats: see BusinessTypes.
+func (*Module) OperatingFormats(ctx context.Context, db DB, ids []string) (map[string]string, error) {
+	return subjects.OperatingFormats(ctx, db, ids)
+}
+
+// OutletApproval is an outlet's latest approved application and when it was
+// approved; "" for an outlet older than applications.
+func (*Module) OutletApproval(ctx context.Context, db DB, outletID string) (applicationID string, at time.Time, err error) {
+	return subjects.OutletApproval(ctx, db, outletID)
+}
+
+// CountReached counts the live merchants and outlets of a kind (an empty fact
+// is any): merchants and all their outlets, or with ofOutlets the outlets and
+// their merchants.
+func (*Module) CountReached(ctx context.Context, db DB, ofOutlets bool, k SubjectKind) (merchants, outlets int, err error) {
+	return subjects.CountReached(ctx, db, ofOutlets, k)
 }
 
 // ApplyComplianceSuspension opens the COMPLIANCE suspension of a merchant or

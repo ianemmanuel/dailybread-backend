@@ -34,6 +34,7 @@ type Handlers struct {
 	Store     *store.Store
 	Admins    ports.Admins
 	Merchants ports.Merchants
+	Countries ports.Countries
 	Now       func() time.Time
 }
 
@@ -144,7 +145,7 @@ func (b *ruleBody) Validate() []httpx.FieldError {
 }
 
 // fits checks the terms against the document type's scope and country.
-func (b *ruleBody) fits(ctx context.Context, q *sqlc.Queries, d sqlc.DocumentTypeConfig) error {
+func (h *Handlers) fits(ctx context.Context, tx *store.Tx, b *ruleBody, d sqlc.DocumentTypeConfig) error {
 	bad := func(f, m string) error { return httpx.Validation(httpx.FieldError{Field: f, Message: m}) }
 	switch string(d.Scope) {
 	case rules.ScopeMerchant:
@@ -166,17 +167,28 @@ func (b *ruleBody) fits(ctx context.Context, q *sqlc.Queries, d sqlc.DocumentTyp
 	default:
 		return errPayout
 	}
-	ok, err := q.ApplicabilityOK(ctx, sqlc.ApplicabilityOKParams{CityID: store.Text(b.CityID), CountryID: d.CountryId,
-		MerchantTypeID: store.Text(b.MerchantTypeID), OperatingFormatID: store.Text(b.OperatingFormatID)})
-	switch {
-	case err != nil:
-		return err
-	case !ok.City:
-		return errCity
-	case !ok.MerchantType:
-		return errKind
-	case !ok.Format:
-		return errFormat
+	if b.CityID != "" {
+		if ok, err := h.Countries.CityInCountry(ctx, tx.Tx, b.CityID, d.CountryId); err != nil {
+			return err
+		} else if !ok {
+			return errCity
+		}
+	}
+	if b.MerchantTypeID != "" {
+		if ts, err := h.Merchants.BusinessTypes(ctx, tx.Tx, []string{b.MerchantTypeID}); err != nil {
+			return err
+		} else if !ts[b.MerchantTypeID].Live {
+			return errKind
+		}
+	}
+	if b.OperatingFormatID != "" {
+		fs, err := h.Merchants.OperatingFormats(ctx, tx.Tx, []string{b.OperatingFormatID})
+		if err != nil {
+			return err
+		}
+		if _, ok := fs[b.OperatingFormatID]; !ok {
+			return errFormat
+		}
 	}
 	return nil
 }
@@ -223,11 +235,41 @@ type named struct {
 	Name string `json:"name"`
 }
 
-func ref(id, name pgtype.Text) *named {
+func ref(id pgtype.Text, names map[string]string) *named {
 	if !id.Valid {
 		return nil
 	}
-	return &named{id.String, name.String}
+	return &named{id.String, names[id.String]}
+}
+
+// labels name what rules are for.
+type labels struct{ cities, types, formats map[string]string }
+
+func (h *Handlers) labels(ctx context.Context, rows []sqlc.RulesOfTypesRow) (labels, error) {
+	var cities, types, formats []string
+	add := func(ids *[]string, id pgtype.Text) {
+		if id.Valid && !slices.Contains(*ids, id.String) {
+			*ids = append(*ids, id.String)
+		}
+	}
+	for _, r := range rows {
+		add(&cities, r.CityId)
+		add(&types, r.MerchantTypeId)
+		add(&formats, r.OperatingFormatId)
+	}
+	l, db := labels{types: map[string]string{}}, h.Store.DB()
+	var err error
+	if l.cities, err = h.Countries.CityNames(ctx, db, cities); err != nil {
+		return l, err
+	}
+	if l.formats, err = h.Merchants.OperatingFormats(ctx, db, formats); err != nil {
+		return l, err
+	}
+	ts, err := h.Merchants.BusinessTypes(ctx, db, types)
+	for id, t := range ts {
+		l.types[id] = t.Name
+	}
+	return l, err
 }
 
 // RuleView is one version of a rule.
@@ -265,7 +307,7 @@ func tm(t *time.Time) *httpx.Time {
 	return &v
 }
 
-func ruleView(r sqlc.RulesOfTypesRow, now time.Time) RuleView {
+func ruleView(r sqlc.RulesOfTypesRow, l labels, now time.Time) RuleView {
 	from, to := r.EffectiveFrom.Time, store.Time(r.EffectiveTo)
 	st := "IN_FORCE"
 	switch {
@@ -276,8 +318,8 @@ func ruleView(r sqlc.RulesOfTypesRow, now time.Time) RuleView {
 	case from.After(now):
 		st = "SCHEDULED"
 	}
-	return RuleView{ID: r.ID, RuleID: r.RuleId, Version: int(r.Version), City: ref(r.CityId, r.CityName), MerchantType: ref(r.MerchantTypeId, r.MerchantTypeName),
-		OperatingFormat: ref(r.OperatingFormatId, r.OperatingFormatName), Required: r.IsRequired, LegallyMandatory: r.LegallyMandatory, VerificationMethod: r.VerificationMethod,
+	return RuleView{ID: r.ID, RuleID: r.RuleId, Version: int(r.Version), City: ref(r.CityId, l.cities), MerchantType: ref(r.MerchantTypeId, l.types),
+		OperatingFormat: ref(r.OperatingFormatId, l.formats), Required: r.IsRequired, LegallyMandatory: r.LegallyMandatory, VerificationMethod: r.VerificationMethod,
 		Severity: r.Severity, RequiresExpiry: r.RequiresExpiry, WarningDays: int(r.ExpiryWarningDays), GraceDays: int(r.GracePeriodDays), Action: r.EnforcementAction,
 		EffectiveFrom: httpx.Time(from), EffectiveTo: tm(to), State: st, Reason: store.Ptr(r.ChangeReason), CreatedAt: httpx.Time(r.CreatedAt.Time),
 		typeID: r.DocumentTypeId, createdBy: r.CreatedByAdminId.String}
@@ -328,10 +370,14 @@ func (h *Handlers) fill(ctx context.Context, ts []TypeView, history bool) error 
 	if err != nil {
 		return err
 	}
+	called, err := h.labels(ctx, rows)
+	if err != nil {
+		return err
+	}
 	now := h.now()
 	views := make([]RuleView, len(rows))
 	for i, r := range rows {
-		views[i] = ruleView(r, now)
+		views[i] = ruleView(r, called, now)
 		if history && views[i].createdBy != "" {
 			admins = append(admins, views[i].createdBy)
 		}
@@ -544,7 +590,7 @@ func (h *Handlers) Create(w http.ResponseWriter, r *http.Request) error {
 	if !a.Covers(b.CountryID) {
 		return errCountry
 	}
-	if _, err := h.Store.Q.CountryName(r.Context(), b.CountryID); errors.Is(err, pgx.ErrNoRows) {
+	if _, err := h.Countries.Country(r.Context(), h.Store.DB(), b.CountryID); errors.Is(err, ports.ErrCountryNotFound) {
 		return errCountry
 	} else if err != nil {
 		return err
@@ -868,7 +914,7 @@ func (h *Handlers) add(ctx context.Context, tx *store.Tx, a ports.Admin, d sqlc.
 	if d.Status != "ACTIVE" {
 		return errInactive
 	}
-	if err := b.fits(ctx, tx.Q, d); err != nil {
+	if err := h.fits(ctx, tx, b, d); err != nil {
 		return err
 	}
 	from, err := b.start(now)
@@ -973,7 +1019,7 @@ func (h *Handlers) EditRule(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		b.CityID, b.MerchantTypeID, b.OperatingFormatID = l.CityId.String, l.MerchantTypeId.String, l.OperatingFormatId.String
-		if err := b.fits(ctx, tx.Q, d); err != nil {
+		if err := h.fits(ctx, tx, &b, d); err != nil {
 			return err
 		}
 		from, err := b.start(now)

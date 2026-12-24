@@ -11,6 +11,7 @@ import (
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/iamtest/merchanttest"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
 
@@ -22,7 +23,7 @@ type regGeo struct {
 	asked   int
 }
 
-func (g *regGeo) RegistrationAt(_ context.Context, _ string, _, _ float64, _ time.Time) (bool, []string, error) {
+func (g *regGeo) RegistrationAt(_ context.Context, _ store.DB, _ string, _, _ float64, _ time.Time) (bool, []string, error) {
 	g.asked++
 	return g.allowed, g.reasons, g.err
 }

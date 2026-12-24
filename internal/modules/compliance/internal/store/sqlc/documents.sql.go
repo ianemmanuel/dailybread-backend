@@ -86,38 +86,41 @@ func (q *Queries) AttachOutletDocuments(ctx context.Context, arg AttachOutletDoc
 
 const countDocumentQueue = `-- name: CountDocumentQueue :one
 SELECT count(*)::int FROM (
-  SELECT 'MERCHANT' AS "subject", t."name" AS "documentTypeName", m."id" AS "merchantId", m."legalBusinessName" AS "merchantName", m."countryId", '' AS "outletName", d."status"
-  FROM "MerchantDocument" d JOIN "DocumentTypeConfig" t ON t."id" = d."documentTypeId" JOIN "MerchantAccount" m ON m."id" = d."merchantId"
-  WHERE d."supersededAt" IS NULL AND d."payoutAccountId" IS NULL AND m."deletedAt" IS NULL
+  SELECT 'MERCHANT' AS "subject", t."name" AS "documentTypeName", m."name" AS "merchantName", '' AS "outletName", d."status"
+  FROM "MerchantDocument" d JOIN "DocumentTypeConfig" t ON t."id" = d."documentTypeId"
+  JOIN (SELECT unnest($1::text[]) AS "id", unnest($2::text[]) AS "name") m ON m."id" = d."merchantId"
+  WHERE d."supersededAt" IS NULL AND d."payoutAccountId" IS NULL
   UNION ALL
-  SELECT 'OUTLET', t."name", m."id", m."legalBusinessName", m."countryId", o."name", d."status"
-  FROM "OutletDocument" d JOIN "DocumentTypeConfig" t ON t."id" = d."documentTypeId" JOIN "Outlet" o ON o."id" = d."outletId" JOIN "MerchantAccount" m ON m."id" = o."merchantId"
-  WHERE d."supersededAt" IS NULL AND o."deletedAt" IS NULL AND m."deletedAt" IS NULL
+  SELECT 'OUTLET', t."name", o."merchantName", o."name", d."status"
+  FROM "OutletDocument" d JOIN "DocumentTypeConfig" t ON t."id" = d."documentTypeId"
+  JOIN (SELECT unnest($3::text[]) AS "id", unnest($4::text[]) AS "name", unnest($5::text[]) AS "merchantName") o ON o."id" = d."outletId"
+  WHERE d."supersededAt" IS NULL
 ) q
-WHERE ($1::text[] IS NULL OR q."countryId" = ANY($1::text[]))
-  AND ($2::text IS NULL OR q."countryId" = $2::text)
-  AND ($3::text IS NULL OR q."status"::text = $3::text)
-  AND ($4::text IS NULL OR q."subject" = $4::text)
-  AND ($5::text IS NULL OR q."merchantId" = $5::text)
-  AND ($6::text IS NULL OR q."merchantName" ILIKE '%' || $6::text || '%' OR q."outletName" ILIKE '%' || $6::text || '%' OR q."documentTypeName" ILIKE '%' || $6::text || '%')
+WHERE ($6::text IS NULL OR q."status"::text = $6::text)
+  AND ($7::text IS NULL OR q."subject" = $7::text)
+  AND ($8::text IS NULL OR q."merchantName" ILIKE '%' || $8::text || '%' OR q."outletName" ILIKE '%' || $8::text || '%' OR q."documentTypeName" ILIKE '%' || $8::text || '%')
 `
 
 type CountDocumentQueueParams struct {
-	CountryIds []string
-	CountryID  pgtype.Text
-	Status     pgtype.Text
-	Subject    pgtype.Text
-	MerchantID pgtype.Text
-	Search     pgtype.Text
+	MerchantIds         []string
+	MerchantNames       []string
+	OutletIds           []string
+	OutletNames         []string
+	OutletMerchantNames []string
+	Status              pgtype.Text
+	Subject             pgtype.Text
+	Search              pgtype.Text
 }
 
 func (q *Queries) CountDocumentQueue(ctx context.Context, arg CountDocumentQueueParams) (int32, error) {
 	row := q.db.QueryRow(ctx, countDocumentQueue,
-		arg.CountryIds,
-		arg.CountryID,
+		arg.MerchantIds,
+		arg.MerchantNames,
+		arg.OutletIds,
+		arg.OutletNames,
+		arg.OutletMerchantNames,
 		arg.Status,
 		arg.Subject,
-		arg.MerchantID,
 		arg.Search,
 	)
 	var column_1 int32
@@ -271,40 +274,40 @@ func (q *Queries) DeleteOutletDraftDocument(ctx context.Context, id string) (int
 
 const documentQueue = `-- name: DocumentQueue :many
 SELECT q."subject"::text AS "subject", q."id"::text AS "id", q."documentTypeId"::text AS "documentTypeId", q."documentTypeName"::text AS "documentTypeName",
-       q."merchantId"::text AS "merchantId", q."merchantName"::text AS "merchantName", q."countryId"::text AS "countryId", q."countryName"::text AS "countryName",
-       q."outletId"::text AS "outletId", q."outletName"::text AS "outletName", q."documentName", q."status"::text AS "status", q."expiryDate",
+       q."ownerId"::text AS "ownerId", q."documentName", q."status"::text AS "status", q."expiryDate",
        q."uploadedAt"::timestamp(3) AS "uploadedAt", q."version"::int AS "version", q."renewal"::bool AS "renewal"
 FROM (
-  SELECT 'MERCHANT' AS "subject", d."id", d."documentTypeId", t."name" AS "documentTypeName", m."id" AS "merchantId", m."legalBusinessName" AS "merchantName",
-         m."countryId", c."name" AS "countryName", '' AS "outletId", '' AS "outletName", d."documentName", d."status", d."expiryDate", d."uploadedAt", d."version",
+  SELECT 'MERCHANT' AS "subject", d."id", d."documentTypeId", t."name" AS "documentTypeName", m."id" AS "ownerId", m."name" AS "merchantName", '' AS "outletName",
+         d."documentName", d."status", d."expiryDate", d."uploadedAt", d."version",
          EXISTS (SELECT 1 FROM "MerchantDocument" x WHERE x."merchantId" = d."merchantId" AND x."documentTypeId" = d."documentTypeId" AND x."supersededAt" IS NULL AND x."id" <> d."id") AS "renewal"
-  FROM "MerchantDocument" d JOIN "DocumentTypeConfig" t ON t."id" = d."documentTypeId" JOIN "MerchantAccount" m ON m."id" = d."merchantId" JOIN "Country" c ON c."id" = m."countryId"
-  WHERE d."supersededAt" IS NULL AND d."payoutAccountId" IS NULL AND m."deletedAt" IS NULL
+  FROM "MerchantDocument" d JOIN "DocumentTypeConfig" t ON t."id" = d."documentTypeId"
+  JOIN (SELECT unnest($1::text[]) AS "id", unnest($2::text[]) AS "name") m ON m."id" = d."merchantId"
+  WHERE d."supersededAt" IS NULL AND d."payoutAccountId" IS NULL
   UNION ALL
-  SELECT 'OUTLET', d."id", d."documentTypeId", t."name", m."id", m."legalBusinessName", m."countryId", c."name", o."id", o."name", d."documentName", d."status", d."expiryDate", d."submittedAt", d."version",
+  SELECT 'OUTLET', d."id", d."documentTypeId", t."name", o."id", o."merchantName", o."name", d."documentName", d."status", d."expiryDate", d."submittedAt", d."version",
          EXISTS (SELECT 1 FROM "OutletDocument" x WHERE x."outletId" = d."outletId" AND x."documentTypeId" = d."documentTypeId" AND x."supersededAt" IS NULL AND x."id" <> d."id")
-  FROM "OutletDocument" d JOIN "DocumentTypeConfig" t ON t."id" = d."documentTypeId" JOIN "Outlet" o ON o."id" = d."outletId" JOIN "MerchantAccount" m ON m."id" = o."merchantId" JOIN "Country" c ON c."id" = m."countryId"
-  WHERE d."supersededAt" IS NULL AND o."deletedAt" IS NULL AND m."deletedAt" IS NULL
+  FROM "OutletDocument" d JOIN "DocumentTypeConfig" t ON t."id" = d."documentTypeId"
+  JOIN (SELECT unnest($3::text[]) AS "id", unnest($4::text[]) AS "name", unnest($5::text[]) AS "merchantName") o ON o."id" = d."outletId"
+  WHERE d."supersededAt" IS NULL
 ) q
-WHERE ($1::text[] IS NULL OR q."countryId" = ANY($1::text[]))
-  AND ($2::text IS NULL OR q."countryId" = $2::text)
-  AND ($3::text IS NULL OR q."status"::text = $3::text)
-  AND ($4::text IS NULL OR q."subject" = $4::text)
-  AND ($5::text IS NULL OR q."merchantId" = $5::text)
-  AND ($6::text IS NULL OR q."merchantName" ILIKE '%' || $6::text || '%' OR q."outletName" ILIKE '%' || $6::text || '%' OR q."documentTypeName" ILIKE '%' || $6::text || '%')
+WHERE ($6::text IS NULL OR q."status"::text = $6::text)
+  AND ($7::text IS NULL OR q."subject" = $7::text)
+  AND ($8::text IS NULL OR q."merchantName" ILIKE '%' || $8::text || '%' OR q."outletName" ILIKE '%' || $8::text || '%' OR q."documentTypeName" ILIKE '%' || $8::text || '%')
 ORDER BY (q."status"::text = 'PENDING') DESC, q."uploadedAt", q."id"
-LIMIT $8 OFFSET $7
+LIMIT $10 OFFSET $9
 `
 
 type DocumentQueueParams struct {
-	CountryIds []string
-	CountryID  pgtype.Text
-	Status     pgtype.Text
-	Subject    pgtype.Text
-	MerchantID pgtype.Text
-	Search     pgtype.Text
-	RowOffset  int32
-	RowLimit   int32
+	MerchantIds         []string
+	MerchantNames       []string
+	OutletIds           []string
+	OutletNames         []string
+	OutletMerchantNames []string
+	Status              pgtype.Text
+	Subject             pgtype.Text
+	Search              pgtype.Text
+	RowOffset           int32
+	RowLimit            int32
 }
 
 type DocumentQueueRow struct {
@@ -312,12 +315,7 @@ type DocumentQueueRow struct {
 	ID               string
 	DocumentTypeId   string
 	DocumentTypeName string
-	MerchantId       string
-	MerchantName     string
-	CountryId        string
-	CountryName      string
-	OutletId         string
-	OutletName       string
+	OwnerId          string
 	DocumentName     pgtype.Text
 	Status           string
 	ExpiryDate       pgtype.Timestamp
@@ -330,11 +328,13 @@ type DocumentQueueRow struct {
 // Application documents are decided in their application.
 func (q *Queries) DocumentQueue(ctx context.Context, arg DocumentQueueParams) ([]DocumentQueueRow, error) {
 	rows, err := q.db.Query(ctx, documentQueue,
-		arg.CountryIds,
-		arg.CountryID,
+		arg.MerchantIds,
+		arg.MerchantNames,
+		arg.OutletIds,
+		arg.OutletNames,
+		arg.OutletMerchantNames,
 		arg.Status,
 		arg.Subject,
-		arg.MerchantID,
 		arg.Search,
 		arg.RowOffset,
 		arg.RowLimit,
@@ -351,12 +351,7 @@ func (q *Queries) DocumentQueue(ctx context.Context, arg DocumentQueueParams) ([
 			&i.ID,
 			&i.DocumentTypeId,
 			&i.DocumentTypeName,
-			&i.MerchantId,
-			&i.MerchantName,
-			&i.CountryId,
-			&i.CountryName,
-			&i.OutletId,
-			&i.OutletName,
+			&i.OwnerId,
 			&i.DocumentName,
 			&i.Status,
 			&i.ExpiryDate,
@@ -1455,6 +1450,66 @@ func (q *Queries) OutletDocuments(ctx context.Context, ownerID string) ([]Outlet
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const queuedMerchants = `-- name: QueuedMerchants :many
+SELECT DISTINCT "merchantId"::text AS "merchantId" FROM "MerchantDocument"
+WHERE "merchantId" IS NOT NULL AND "supersededAt" IS NULL AND "payoutAccountId" IS NULL
+  AND ($1::text IS NULL OR "status"::text = $1::text)
+  AND ($2::text IS NULL OR "merchantId" = $2::text)
+`
+
+type QueuedMerchantsParams struct {
+	Status     pgtype.Text
+	MerchantID pgtype.Text
+}
+
+// Whose documents the queue is about, QueuedOutlets the same for outlets, for
+// Merchant Management to answer which are in scope and their names (package
+// directory).
+func (q *Queries) QueuedMerchants(ctx context.Context, arg QueuedMerchantsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, queuedMerchants, arg.Status, arg.MerchantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var merchantId string
+		if err := rows.Scan(&merchantId); err != nil {
+			return nil, err
+		}
+		items = append(items, merchantId)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const queuedOutlets = `-- name: QueuedOutlets :many
+SELECT DISTINCT "outletId"::text AS "outletId" FROM "OutletDocument"
+WHERE "outletId" IS NOT NULL AND "supersededAt" IS NULL AND ($1::text IS NULL OR "status"::text = $1::text)
+`
+
+func (q *Queries) QueuedOutlets(ctx context.Context, status pgtype.Text) ([]string, error) {
+	rows, err := q.db.Query(ctx, queuedOutlets, status)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var outletId string
+		if err := rows.Scan(&outletId); err != nil {
+			return nil, err
+		}
+		items = append(items, outletId)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

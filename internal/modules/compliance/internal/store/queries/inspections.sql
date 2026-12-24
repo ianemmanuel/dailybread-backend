@@ -13,33 +13,31 @@ SELECT "id", "status"::text AS "status", "scheduledFor" FROM "OutletInspection"
 WHERE "outletId" = @outlet_id AND "status" IN ('SCHEDULED', 'IN_PROGRESS');
 
 -- name: InspectionByID :one
-SELECT i.*, o."name" AS "outletName", o."merchantId", o."addressLine1", ci."name" AS "cityName", m."legalBusinessName", m."countryId",
+SELECT i.*,
        (SELECT count(*) FROM "InspectionEvidence" e WHERE e."inspectionId" = i."id")::int AS "evidence"
 FROM "OutletInspection" i
-JOIN "Outlet" o ON o."id" = i."outletId"
-JOIN "City" ci ON ci."id" = o."cityId"
-JOIN "MerchantAccount" m ON m."id" = o."merchantId"
 WHERE i."id" = @id;
 
 -- name: LockInspection :one
 SELECT "id" FROM "OutletInspection" WHERE "id" = @id FOR UPDATE;
 
+-- name: InspectedOutlets :many
+-- Whose inspections a list is about, for Merchant Management to answer which
+-- are in scope and their names (package directory).
+SELECT DISTINCT "outletId" FROM "OutletInspection"
+WHERE (sqlc.narg(outlet_id)::text IS NULL OR "outletId" = sqlc.narg(outlet_id)::text)
+  AND (sqlc.narg(inspector_id)::text IS NULL OR "inspectorAdminId" = sqlc.narg(inspector_id)::text);
+
 -- name: Inspections :many
 -- Open visits first, then the finished ones, the latest finished first: the
 -- order in which LatestOutcome lets them speak, not the day they were planned for.
-SELECT i.*, o."name" AS "outletName", o."merchantId", o."addressLine1", ci."name" AS "cityName", m."legalBusinessName", m."countryId",
+SELECT i.*,
        (SELECT count(*) FROM "InspectionEvidence" e WHERE e."inspectionId" = i."id")::int AS "evidence"
 FROM "OutletInspection" i
-JOIN "Outlet" o ON o."id" = i."outletId"
-JOIN "City" ci ON ci."id" = o."cityId"
-JOIN "MerchantAccount" m ON m."id" = o."merchantId"
-WHERE (sqlc.narg(country_ids)::text[] IS NULL OR m."countryId" = ANY(sqlc.narg(country_ids)::text[]))
-  AND (sqlc.narg(country_id)::text IS NULL OR m."countryId" = sqlc.narg(country_id)::text)
-  AND (sqlc.narg(merchant_id)::text IS NULL OR o."merchantId" = sqlc.narg(merchant_id)::text)
-  AND (sqlc.narg(outlet_id)::text IS NULL OR i."outletId" = sqlc.narg(outlet_id)::text)
-  AND (sqlc.narg(inspector_id)::text IS NULL OR i."inspectorAdminId" = sqlc.narg(inspector_id)::text)
+JOIN (SELECT unnest(@outlet_ids::text[]) AS "id", unnest(@outlet_names::text[]) AS "name", unnest(@merchant_names::text[]) AS "merchantName") o ON o."id" = i."outletId"
+WHERE (sqlc.narg(inspector_id)::text IS NULL OR i."inspectorAdminId" = sqlc.narg(inspector_id)::text)
   AND (sqlc.narg(status)::text IS NULL OR i."status"::text = sqlc.narg(status)::text)
-  AND (sqlc.narg(search)::text IS NULL OR o."name" ILIKE '%' || sqlc.narg(search)::text || '%' OR m."legalBusinessName" ILIKE '%' || sqlc.narg(search)::text || '%')
+  AND (sqlc.narg(search)::text IS NULL OR o."name" ILIKE '%' || sqlc.narg(search)::text || '%' OR o."merchantName" ILIKE '%' || sqlc.narg(search)::text || '%')
 ORDER BY (i."status" IN ('SCHEDULED', 'IN_PROGRESS')) DESC,
          CASE WHEN i."status" IN ('SCHEDULED', 'IN_PROGRESS') THEN COALESCE(i."scheduledFor", i."createdAt") ELSE COALESCE(i."completedAt", i."updatedAt") END DESC, i."id"
 LIMIT @row_limit OFFSET @row_offset;
@@ -50,12 +48,10 @@ SELECT count(*)::int AS "total",
        (count(*) FILTER (WHERE i."status" = 'SCHEDULED'))::int AS "scheduled",
        (count(*) FILTER (WHERE i."status" = 'IN_PROGRESS'))::int AS "inProgress",
        (count(*) FILTER (WHERE i."status" = 'FAILED'))::int AS "failed"
-FROM "OutletInspection" i JOIN "Outlet" o ON o."id" = i."outletId" JOIN "MerchantAccount" m ON m."id" = o."merchantId"
-WHERE (sqlc.narg(country_ids)::text[] IS NULL OR m."countryId" = ANY(sqlc.narg(country_ids)::text[]))
-  AND (sqlc.narg(country_id)::text IS NULL OR m."countryId" = sqlc.narg(country_id)::text)
-  AND (sqlc.narg(merchant_id)::text IS NULL OR o."merchantId" = sqlc.narg(merchant_id)::text)
-  AND (sqlc.narg(inspector_id)::text IS NULL OR i."inspectorAdminId" = sqlc.narg(inspector_id)::text)
-  AND (sqlc.narg(search)::text IS NULL OR o."name" ILIKE '%' || sqlc.narg(search)::text || '%' OR m."legalBusinessName" ILIKE '%' || sqlc.narg(search)::text || '%');
+FROM "OutletInspection" i
+JOIN (SELECT unnest(@outlet_ids::text[]) AS "id", unnest(@outlet_names::text[]) AS "name", unnest(@merchant_names::text[]) AS "merchantName") o ON o."id" = i."outletId"
+WHERE (sqlc.narg(inspector_id)::text IS NULL OR i."inspectorAdminId" = sqlc.narg(inspector_id)::text)
+  AND (sqlc.narg(search)::text IS NULL OR o."name" ILIKE '%' || sqlc.narg(search)::text || '%' OR o."merchantName" ILIKE '%' || sqlc.narg(search)::text || '%');
 
 -- name: InsertInspection :one
 INSERT INTO "OutletInspection" ("outletId", "status", "scheduledFor", "scheduledByAdminId", "inspectorAdminId", "notes", "previousInspectionId", "waiveReason", "validUntil",

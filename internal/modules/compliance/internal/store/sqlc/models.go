@@ -667,3 +667,18 @@ type MerchantComplianceCase struct {
 	StaleNotifiedAt       pgtype.Timestamp
 	OutletId              pgtype.Text
 }
+
+type MerchantComplianceWaiver struct {
+	ID               string
+	MerchantId       string
+	DocumentTypeId   string
+	Reason           string
+	ExpiresAt        pgtype.Timestamp
+	GrantedByAdminId string
+	RevokedAt        pgtype.Timestamp
+	RevokedByAdminId pgtype.Text
+	RevokedReason    pgtype.Text
+	CreatedAt        pgtype.Timestamp
+	UpdatedAt        pgtype.Timestamp
+	OutletId         pgtype.Text
+}

@@ -529,7 +529,7 @@ func (h *Applications) Submit(w http.ResponseWriter, r *http.Request) error {
 		if err := checkRefs(ctx, q, a); err != nil {
 			return err
 		}
-		if err := k.Reg.checkRegistration(ctx, a.CountryId, a.Latitude.Float64, a.Longitude.Float64, now); err != nil {
+		if err := k.Reg.checkRegistration(ctx, tx.Tx, a.CountryId, a.Latitude.Float64, a.Longitude.Float64, now); err != nil {
 			return err
 		}
 		if k.Documents == nil {
@@ -698,7 +698,7 @@ func (k *Kind) assess(ctx context.Context, q *sqlc.Queries, db store.DB, a sqlc.
 		for _, check := range []func() error{
 			func() error { return checkRefs(ctx, q, a) },
 			func() error {
-				return k.Reg.checkRegistration(ctx, a.CountryId, a.Latitude.Float64, a.Longitude.Float64, now)
+				return k.Reg.checkRegistration(ctx, db, a.CountryId, a.Latitude.Float64, a.Longitude.Float64, now)
 			},
 		} {
 			if err := check(); err != nil {

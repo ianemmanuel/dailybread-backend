@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/applications"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/directory"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/events"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/notices"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/ports"
@@ -100,23 +101,23 @@ func (h *Handlers) visible(ctx context.Context, a ports.Admin, k store.Kind, id 
 	case d.OwnerID != "":
 		country, meta := "", map[string]any{}
 		if k == store.Outlet {
-			o, err := h.Store.Q.OutletSubject(ctx, d.OwnerID)
-			if errors.Is(err, pgx.ErrNoRows) {
+			o, err := h.State.Merchants.Outlet(ctx, h.Store.DB(), d.OwnerID)
+			if errors.Is(err, ports.ErrOutletNotFound) {
 				return d, nil, errDocument
 			}
 			if err != nil {
 				return d, nil, err
 			}
-			country, meta["outletId"], meta["merchantId"] = o.CountryId, o.ID, o.MerchantId
+			country, meta["outletId"], meta["merchantId"] = o.Merchant.CountryID, o.ID, o.Merchant.ID
 		} else {
-			m, err := h.Store.Q.MerchantSubject(ctx, d.OwnerID)
-			if errors.Is(err, pgx.ErrNoRows) {
+			m, err := h.State.Merchants.Merchant(ctx, h.Store.DB(), d.OwnerID)
+			if errors.Is(err, ports.ErrMerchantNotFound) {
 				return d, nil, errDocument
 			}
 			if err != nil {
 				return d, nil, err
 			}
-			country, meta["merchantId"] = m.CountryId, m.ID
+			country, meta["merchantId"] = m.CountryID, m.ID
 		}
 		if !a.Covers(country) {
 			return d, nil, errDocument
@@ -226,13 +227,14 @@ func (h *Handlers) Decide(k store.Kind, pathKey, kind string) httpx.HandlerFunc 
 
 func (h *Handlers) decide(ctx context.Context, tx *store.Tx, a ports.Admin, k store.Kind, seen store.Document, kind string, b decisionBody, words string, now time.Time) error {
 	live, submission, owner := seen.OwnerID != "", "", ""
-	zone, dated := time.UTC, false // dated: its requirement asks for an expiry date
+	var zone *time.Location
+	dated := false // its requirement asks for an expiry date
 	if live {
 		// Who holds only an application's review key decides nothing here.
 		if !a.Perms.Has(iam.PermMerchantsDocumentsReview) {
 			return errForbidden
 		}
-		if err := state.Lock(ctx, tx.Q, k, seen.OwnerID); err != nil {
+		if err := h.State.Lock(ctx, tx.Tx, k, seen.OwnerID); err != nil {
 			return err
 		}
 		s, err := h.read(ctx, tx.Tx, k, seen.OwnerID, now)
@@ -260,12 +262,8 @@ func (h *Handlers) decide(ctx context.Context, tx *store.Tx, a ports.Admin, k st
 			return err
 		}
 		dated = req.RequiresExpiry
-		c, err := tx.Q.CountryName(ctx, app.Facts.CountryID)
-		if err != nil {
+		if zone, err = h.State.Zone(ctx, tx.Tx, app.Facts.CountryID); err != nil {
 			return err
-		}
-		if l, err := time.LoadLocation(c.Zone); err == nil {
-			zone = l
 		}
 	}
 	d, err := k.Lock(ctx, tx.Q, seen.ID)
@@ -279,7 +277,7 @@ func (h *Handlers) decide(ctx context.Context, tx *store.Tx, a ports.Admin, k st
 		return errVersion
 	}
 	if live {
-		if err := handled(ctx, tx, a, k, d); err != nil {
+		if err := h.handled(ctx, tx, a, k, d); err != nil {
 			return err
 		}
 	}
@@ -387,14 +385,14 @@ func (h *Handlers) decide(ctx context.Context, tx *store.Tx, a ports.Admin, k st
 
 // handled refuses a document whose compliance case another admin has taken:
 // one person sees an issue through.
-func handled(ctx context.Context, tx *store.Tx, a ports.Admin, k store.Kind, d store.Document) error {
+func (h *Handlers) handled(ctx context.Context, tx *store.Tx, a ports.Admin, k store.Kind, d store.Document) error {
 	merchantID, outletID := d.OwnerID, ""
 	if k == store.Outlet {
-		o, err := tx.Q.OutletSubject(ctx, d.OwnerID)
+		o, err := h.State.Merchants.Outlet(ctx, tx.Tx, d.OwnerID)
 		if err != nil {
 			return err
 		}
-		merchantID, outletID = o.MerchantId, o.ID
+		merchantID, outletID = o.Merchant.ID, o.ID
 	}
 	cs, err := tx.Q.UnresolvedCases(ctx, sqlc.UnresolvedCasesParams{MerchantID: merchantID, OutletID: store.Text(outletID)})
 	if err != nil {
@@ -614,25 +612,43 @@ func (h *Handlers) Queue(w http.ResponseWriter, r *http.Request) error {
 	} else if !slices.Contains([]string{store.Pending, store.Approved, store.Rejected, store.Expired, store.Invalidated}, status) {
 		return refuse(400, "INVALID_STATUS", "Unknown status")
 	}
-	p := sqlc.CountDocumentQueueParams{CountryIds: a.Countries(), CountryID: store.Text(q.Get("countryId")), Status: store.Text(status), Subject: store.Text(q.Get("subject")),
-		MerchantID: store.Text(q.Get("merchantId")), Search: store.Text(strings.TrimSpace(q.Get("search")))}
-	total, err := h.Store.Q.CountDocumentQueue(r.Context(), p)
+	ctx, db, st, about, merchant := r.Context(), h.Store.DB(), store.Text(status), store.Text(q.Get("subject")), store.Text(q.Get("merchantId"))
+	merchants, err := h.Store.Q.QueuedMerchants(ctx, sqlc.QueuedMerchantsParams{Status: st, MerchantID: merchant})
 	if err != nil {
 		return err
 	}
-	rows, err := h.Store.Q.DocumentQueue(r.Context(), sqlc.DocumentQueueParams{CountryIds: p.CountryIds, CountryID: p.CountryID, Status: p.Status, Subject: p.Subject,
-		MerchantID: p.MerchantID, Search: p.Search, RowLimit: int32(size), RowOffset: int32((page - 1) * size)}) //nolint:gosec // bounded by Paging
+	outlets, err := h.Store.Q.QueuedOutlets(ctx, st)
+	if err != nil {
+		return err
+	}
+	book, err := directory.Open(ctx, db, h.State.Merchants, h.State.Countries, ports.Lookup{MerchantIDs: merchants, OutletIDs: outlets,
+		CountryIDs: directory.Within(a.Countries(), q.Get("countryId")), MerchantID: merchant.String, Live: true})
+	if err != nil {
+		return err
+	}
+	c := book.Columns()
+	p := sqlc.CountDocumentQueueParams{Status: st, Subject: about, Search: store.Text(strings.TrimSpace(q.Get("search"))),
+		MerchantIds: c.MerchantIDs, MerchantNames: c.MerchantNames, OutletIds: c.OutletIDs, OutletNames: c.OutletNames, OutletMerchantNames: c.OutletMerchantNames}
+	total, err := h.Store.Q.CountDocumentQueue(ctx, p)
+	if err != nil {
+		return err
+	}
+	rows, err := h.Store.Q.DocumentQueue(ctx, sqlc.DocumentQueueParams{Status: p.Status, Subject: p.Subject, Search: p.Search,
+		MerchantIds: p.MerchantIds, MerchantNames: p.MerchantNames, OutletIds: p.OutletIds, OutletNames: p.OutletNames, OutletMerchantNames: p.OutletMerchantNames,
+		RowLimit: int32(size), RowOffset: int32((page - 1) * size)}) //nolint:gosec // bounded by Paging
 	if err != nil {
 		return err
 	}
 	out := make([]map[string]any, len(rows))
 	for i, x := range rows {
 		var outlet any
-		if x.OutletId != "" {
-			outlet = map[string]any{"id": x.OutletId, "name": x.OutletName}
+		m := book.Merchants[x.OwnerId]
+		if x.Subject == string(store.Outlet) {
+			o := book.Outlets[x.OwnerId]
+			m, outlet = o.Merchant, map[string]any{"id": o.ID, "name": o.Name}
 		}
 		out[i] = map[string]any{"subject": x.Subject, "id": x.ID, "documentType": map[string]any{"id": x.DocumentTypeId, "name": x.DocumentTypeName},
-			"merchant": map[string]any{"id": x.MerchantId, "legalBusinessName": x.MerchantName}, "country": map[string]any{"id": x.CountryId, "name": x.CountryName},
+			"merchant": map[string]any{"id": m.ID, "legalBusinessName": m.Name}, "country": map[string]any{"id": m.CountryID, "name": book.Countries[m.CountryID]},
 			"outlet": outlet, "documentName": store.Ptr(x.DocumentName), "status": x.Status, "expiryDate": tm(store.Time(x.ExpiryDate)), "uploadedAt": httpx.Time(x.UploadedAt.Time),
 			"version": x.Version, "isRenewal": x.Renewal}
 	}

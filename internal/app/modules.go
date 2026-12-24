@@ -105,6 +105,7 @@ func newModules(d Deps) modules {
 	// records and gates the merchant app's routes; IAM answers who may review.
 	m.compliance.UseApplications(complianceApplications{m.merchant})
 	m.compliance.UseMerchants(complianceMerchants{m.merchant})
+	m.compliance.UseCountries(complianceCountries{m.geography})
 	m.compliance.UseSuspensions(complianceSuspensions{m.merchant})
 	m.compliance.UseAdmins(m.iam)
 	m.compliance.UsePolicies(compliance.Policies{Applicant: m.merchant.ApplicantPolicy(), Documents: m.merchant.DocumentsPolicy(),
@@ -142,9 +143,9 @@ func (o outletGeography) OrderingAt(ctx context.Context, tx geography.Tx, lat, l
 }
 
 // RegistrationAt answers merchant.RegistrationGeography from Geography's
-// registration eligibility (§5.1).
-func (o outletGeography) RegistrationAt(ctx context.Context, countryID string, lat, lng float64, at time.Time) (bool, []string, error) {
-	res, err := o.g.RegistrationEligibility(ctx, countryID, geography.EvalPoint{Latitude: lat, Longitude: lng}, at)
+// registration eligibility (§5.1), read on the caller's connection.
+func (o outletGeography) RegistrationAt(ctx context.Context, db merchant.DB, countryID string, lat, lng float64, at time.Time) (bool, []string, error) {
+	res, err := o.g.RegistrationEligibilityIn(ctx, db, countryID, geography.EvalPoint{Latitude: lat, Longitude: lng}, at)
 	if err != nil {
 		return false, nil, err
 	}

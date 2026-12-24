@@ -154,8 +154,44 @@ type (
 	DeliveryResult     = policy.DeliveryResult
 )
 
-// Tx is a caller's transaction.
-type Tx = store.PgTx
+// Tx is a caller's transaction, DB its connection of either kind.
+type (
+	Tx = store.PgTx
+	DB = store.DB
+)
+
+// CountryFacts are the facts of a country other modules' rules depend on.
+type CountryFacts = store.CountryFacts
+
+// ErrNoCountry: no such country.
+var ErrNoCountry = store.ErrNoCountry
+
+// The facts other modules ask for by id, each read on the caller's connection.
+
+// Country is one country's facts; ErrNoCountry when there is none.
+func (*Module) Country(ctx context.Context, db DB, id string) (CountryFacts, error) {
+	return store.CountryFactsOf(ctx, db, id)
+}
+
+// CountryIDBySlug resolves a slug; ErrNoCountry when there is none.
+func (*Module) CountryIDBySlug(ctx context.Context, db DB, slug string) (string, error) {
+	return store.CountryIDBySlug(ctx, db, slug)
+}
+
+// CountryNames names countries; an unknown one is absent.
+func (*Module) CountryNames(ctx context.Context, db DB, ids []string) (map[string]string, error) {
+	return store.CountryNames(ctx, db, ids)
+}
+
+// CityNames names cities; an unknown one is absent.
+func (*Module) CityNames(ctx context.Context, db DB, ids []string) (map[string]string, error) {
+	return store.CityNames(ctx, db, ids)
+}
+
+// CityInCountry reports whether the city is one of the country's.
+func (*Module) CityInCountry(ctx context.Context, db DB, cityID, countryID string) (bool, error) {
+	return store.CityInCountry(ctx, db, cityID, countryID)
+}
 
 // CapabilityOrdering is the ordering capability's key in a PointResult.
 const CapabilityOrdering = policy.Ordering
@@ -163,6 +199,12 @@ const CapabilityOrdering = policy.Ordering
 // RegistrationEligibility is §5.1 for one country and point at at.
 func (m *Module) RegistrationEligibility(ctx context.Context, countryID string, p EvalPoint, at time.Time) (RegistrationResult, error) {
 	return m.eval.RegistrationEligibility(ctx, countryID, p, at)
+}
+
+// RegistrationEligibilityIn is RegistrationEligibility read on the caller's
+// connection: one that holds a transaction must not wait for a second.
+func (*Module) RegistrationEligibilityIn(ctx context.Context, db DB, countryID string, p EvalPoint, at time.Time) (RegistrationResult, error) {
+	return (&policy.Evaluator{Store: store.NewPolicy(db)}).RegistrationEligibility(ctx, countryID, p, at)
 }
 
 // OpenForMerchantOnboarding is §3's country gate on its own: whether the

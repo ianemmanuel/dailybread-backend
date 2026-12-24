@@ -21,9 +21,9 @@ import (
 
 var (
 	// ErrMerchantNotFound: no such merchant (or it is deleted).
-	ErrMerchantNotFound = errors.New("compliance: merchant not found")
+	ErrMerchantNotFound = ports.ErrMerchantNotFound
 	// ErrOutletNotFound: no such outlet (or it is deleted).
-	ErrOutletNotFound = errors.New("compliance: outlet not found")
+	ErrOutletNotFound = ports.ErrOutletNotFound
 )
 
 // The overall statuses.
@@ -290,68 +290,70 @@ func (s *State) judge(ctx context.Context, q *sqlc.Queries, f rules.Facts, o ori
 	return nil
 }
 
-func merchant(ctx context.Context, q *sqlc.Queries, id string, now time.Time) (*State, []store.Document, error) {
-	m, err := q.MerchantSubject(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil, ErrMerchantNotFound
-	}
+// Zone is where a country's days end.
+func (v *Service) Zone(ctx context.Context, db store.DB, countryID string) (*time.Location, error) {
+	c, err := v.Countries.Country(ctx, db, countryID)
+	return zone(c.Timezone), err
+}
+
+func (v *Service) merchant(ctx context.Context, db store.DB, m ports.Merchant, now time.Time) (*State, []store.Document, error) {
+	q := sqlc.New(db)
+	z, err := v.Zone(ctx, db, m.CountryID)
 	if err != nil {
 		return nil, nil, err
 	}
-	docs, err := store.Merchant.Documents(ctx, q, id)
+	docs, err := store.Merchant.Documents(ctx, q, m.ID)
 	if err != nil {
 		return nil, nil, err
 	}
-	s := &State{Kind: store.Merchant, MerchantID: m.ID, MerchantName: m.LegalBusinessName, CountryID: m.CountryId, Lifecycle: m.Status, Zone: zone(m.Zone), EvaluatedAt: now}
-	since, err := from(ctx, q, store.Merchant, m.ApplicationId, m.CreatedAt.Time)
+	s := &State{Kind: store.Merchant, MerchantID: m.ID, MerchantName: m.Name, CountryID: m.CountryID, Lifecycle: m.Status, Zone: z, EvaluatedAt: now}
+	since, err := from(ctx, q, store.Merchant, m.ApplicationID, m.CreatedAt)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := s.judge(ctx, q, rules.Facts{CountryID: m.CountryId, MerchantTypeID: m.MerchantTypeId}, since, docs); err != nil {
+	if err := s.judge(ctx, q, rules.Facts{CountryID: m.CountryID, MerchantTypeID: m.TypeID}, since, docs); err != nil {
 		return nil, nil, err
 	}
 	s.finish()
 	return s, docs, nil
 }
 
-func (v *Service) outlet(ctx context.Context, db store.DB, id string, now time.Time) (*State, []store.Document, error) {
-	q := sqlc.New(db)
-	o, err := q.OutletSubject(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil, ErrOutletNotFound
-	}
+func (v *Service) outlet(ctx context.Context, db store.DB, o ports.Outlet, now time.Time) (*State, []store.Document, error) {
+	q, m := sqlc.New(db), o.Merchant
+	c, err := v.Countries.Country(ctx, db, m.CountryID)
 	if err != nil {
 		return nil, nil, err
 	}
-	docs, err := store.Outlet.Documents(ctx, q, id)
+	stored, err := q.OutletClearance(ctx, o.ID)
 	if err != nil {
 		return nil, nil, err
 	}
-	s := &State{Kind: store.Outlet, MerchantID: o.MerchantId, MerchantName: o.LegalBusinessName, OutletID: o.ID, OutletName: o.Name, CountryID: o.CountryId,
-		Lifecycle: o.Status, Zone: zone(o.Zone), EvaluatedAt: now, stored: o.ClearanceStatus}
+	docs, err := store.Outlet.Documents(ctx, q, o.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	s := &State{Kind: store.Outlet, MerchantID: m.ID, MerchantName: m.Name, OutletID: o.ID, OutletName: o.Name, CountryID: m.CountryID,
+		Lifecycle: o.Status, Zone: zone(c.Timezone), EvaluatedAt: now, stored: stored}
 	// A reopened outlet is older than the approval it trades by.
-	app, since := "", o.CreatedAt.Time
-	if v.Merchants != nil {
-		var at time.Time
-		if app, at, err = v.Merchants.OutletApproval(ctx, db, id); err != nil {
-			return nil, nil, err
-		}
-		if at.After(since) {
-			since = at
-		}
+	since := o.CreatedAt
+	app, at, err := v.Merchants.OutletApproval(ctx, db, o.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if at.After(since) {
+		since = at
 	}
 	by, err := from(ctx, q, store.Outlet, app, since)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := s.judge(ctx, q, rules.Facts{CountryID: o.CountryId, CityID: o.CityId, MerchantTypeID: o.MerchantTypeId, OperatingFormatID: o.OperatingFormatId.String},
-		by, docs); err != nil {
+	if err := s.judge(ctx, q, rules.Facts{CountryID: m.CountryID, CityID: o.CityID, MerchantTypeID: m.TypeID, OperatingFormatID: o.FormatID}, by, docs); err != nil {
 		return nil, nil, err
 	}
-	if s.Merchant, _, err = merchant(ctx, q, o.MerchantId, now); err != nil {
+	if s.Merchant, _, err = v.merchant(ctx, db, m, now); err != nil {
 		return nil, nil, err
 	}
-	if s.Inspection, err = Inspected(ctx, q, id, o.InspectionPolicy, now); err != nil {
+	if s.Inspection, err = Inspected(ctx, q, o.ID, c.InspectionPolicy, now); err != nil {
 		return nil, nil, err
 	}
 	s.finish()
@@ -387,20 +389,29 @@ func InspectionValid(ctx context.Context, db store.DB, outletID string, now time
 type Service struct {
 	Store       *store.Store
 	Merchants   ports.Merchants
+	Countries   ports.Countries
 	Suspensions ports.Suspensions
 	Admins      ports.Admins
 }
 
 // Merchant is a merchant's state now, from its documents. It writes nothing
 // and takes no lock.
-func (*Service) Merchant(ctx context.Context, db store.DB, id string, now time.Time) (*State, error) {
-	s, _, err := merchant(ctx, sqlc.New(db), id, now)
+func (v *Service) Merchant(ctx context.Context, db store.DB, id string, now time.Time) (*State, error) {
+	m, err := v.Merchants.Merchant(ctx, db, id)
+	if err != nil {
+		return nil, err
+	}
+	s, _, err := v.merchant(ctx, db, m, now)
 	return s, err
 }
 
 // Outlet is an outlet's state now, whatever is stored: activation asks it
 // while holding the outlet's row in its own transaction.
 func (v *Service) Outlet(ctx context.Context, db store.DB, id string, now time.Time) (*State, error) {
-	s, _, err := v.outlet(ctx, db, id, now)
+	o, err := v.Merchants.Outlet(ctx, db, id)
+	if err != nil {
+		return nil, err
+	}
+	s, _, err := v.outlet(ctx, db, o, now)
 	return s, err
 }

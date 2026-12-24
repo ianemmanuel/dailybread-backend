@@ -11,203 +11,19 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const lockMerchantSubject = `-- name: LockMerchantSubject :one
-SELECT "id" FROM "MerchantAccount" WHERE "id" = $1 AND "deletedAt" IS NULL FOR UPDATE
+const outletClearance = `-- name: OutletClearance :one
+
+SELECT "clearanceStatus"::text FROM "Outlet" WHERE "id" = $1
 `
 
-func (q *Queries) LockMerchantSubject(ctx context.Context, id string) (string, error) {
-	row := q.db.QueryRow(ctx, lockMerchantSubject, id)
-	var id_2 string
-	err := row.Scan(&id_2)
-	return id_2, err
-}
-
-const lockOutletSubject = `-- name: LockOutletSubject :one
-SELECT "id" FROM "Outlet" WHERE "id" = $1 AND "deletedAt" IS NULL FOR UPDATE
-`
-
-func (q *Queries) LockOutletSubject(ctx context.Context, id string) (string, error) {
-	row := q.db.QueryRow(ctx, lockOutletSubject, id)
-	var id_2 string
-	err := row.Scan(&id_2)
-	return id_2, err
-}
-
-const merchantSubject = `-- name: MerchantSubject :one
-
-SELECT m."id", m."applicationId", m."legalBusinessName", m."businessEmail", m."countryId", m."merchantTypeId", m."status"::text AS "status", m."createdAt",
-       COALESCE(c."timezones"[1], 'UTC')::text AS "zone"
-FROM "MerchantAccount" m JOIN "Country" c ON c."id" = m."countryId"
-WHERE m."id" = $1 AND m."deletedAt" IS NULL
-`
-
-type MerchantSubjectRow struct {
-	ID                string
-	ApplicationId     string
-	LegalBusinessName string
-	BusinessEmail     string
-	CountryId         string
-	MerchantTypeId    string
-	Status            string
-	CreatedAt         pgtype.Timestamp
-	Zone              string
-}
-
-// The merchants and outlets Compliance judges. They are Merchant Management's
-// rows: read here for what the rules depend on (and to serialise judgements of
-// one subject), never written, except the outlet's clearance, which is
-// Compliance's column (docs/table-ownership.md).
-func (q *Queries) MerchantSubject(ctx context.Context, id string) (MerchantSubjectRow, error) {
-	row := q.db.QueryRow(ctx, merchantSubject, id)
-	var i MerchantSubjectRow
-	err := row.Scan(
-		&i.ID,
-		&i.ApplicationId,
-		&i.LegalBusinessName,
-		&i.BusinessEmail,
-		&i.CountryId,
-		&i.MerchantTypeId,
-		&i.Status,
-		&i.CreatedAt,
-		&i.Zone,
-	)
-	return i, err
-}
-
-const merchantSubjectPage = `-- name: MerchantSubjectPage :many
-SELECT "id" FROM "MerchantAccount" WHERE "deletedAt" IS NULL AND "id" > $1 ORDER BY "id" LIMIT $2
-`
-
-type MerchantSubjectPageParams struct {
-	AfterID  string
-	PageSize int32
-}
-
-func (q *Queries) MerchantSubjectPage(ctx context.Context, arg MerchantSubjectPageParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, merchantSubjectPage, arg.AfterID, arg.PageSize)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const outletIDsOfMerchant = `-- name: OutletIDsOfMerchant :many
-SELECT "id" FROM "Outlet" WHERE "merchantId" = $1 AND "deletedAt" IS NULL ORDER BY "id"
-`
-
-func (q *Queries) OutletIDsOfMerchant(ctx context.Context, merchantID string) ([]string, error) {
-	rows, err := q.db.Query(ctx, outletIDsOfMerchant, merchantID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const outletSubject = `-- name: OutletSubject :one
-SELECT o."id", o."name", o."merchantId", o."cityId", o."operatingFormatId", o."status"::text AS "status", o."createdAt",
-       o."clearanceStatus"::text AS "clearanceStatus", o."clearanceUpdatedAt",
-       m."legalBusinessName", m."countryId", m."merchantTypeId", m."status"::text AS "merchantStatus", m."createdAt" AS "merchantCreatedAt",
-       COALESCE(c."timezones"[1], 'UTC')::text AS "zone", c."outletInspectionPolicy"::text AS "inspectionPolicy"
-FROM "Outlet" o
-JOIN "MerchantAccount" m ON m."id" = o."merchantId"
-JOIN "Country" c ON c."id" = m."countryId"
-WHERE o."id" = $1 AND o."deletedAt" IS NULL AND m."deletedAt" IS NULL
-`
-
-type OutletSubjectRow struct {
-	ID                 string
-	Name               string
-	MerchantId         string
-	CityId             string
-	OperatingFormatId  pgtype.Text
-	Status             string
-	CreatedAt          pgtype.Timestamp
-	ClearanceStatus    string
-	ClearanceUpdatedAt pgtype.Timestamp
-	LegalBusinessName  string
-	CountryId          string
-	MerchantTypeId     string
-	MerchantStatus     string
-	MerchantCreatedAt  pgtype.Timestamp
-	Zone               string
-	InspectionPolicy   string
-}
-
-func (q *Queries) OutletSubject(ctx context.Context, id string) (OutletSubjectRow, error) {
-	row := q.db.QueryRow(ctx, outletSubject, id)
-	var i OutletSubjectRow
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.MerchantId,
-		&i.CityId,
-		&i.OperatingFormatId,
-		&i.Status,
-		&i.CreatedAt,
-		&i.ClearanceStatus,
-		&i.ClearanceUpdatedAt,
-		&i.LegalBusinessName,
-		&i.CountryId,
-		&i.MerchantTypeId,
-		&i.MerchantStatus,
-		&i.MerchantCreatedAt,
-		&i.Zone,
-		&i.InspectionPolicy,
-	)
-	return i, err
-}
-
-const outletSubjectPage = `-- name: OutletSubjectPage :many
-SELECT "id" FROM "Outlet" WHERE "deletedAt" IS NULL AND "id" > $1 ORDER BY "id" LIMIT $2
-`
-
-type OutletSubjectPageParams struct {
-	AfterID  string
-	PageSize int32
-}
-
-func (q *Queries) OutletSubjectPage(ctx context.Context, arg OutletSubjectPageParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, outletSubjectPage, arg.AfterID, arg.PageSize)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+// An outlet's clearance: the two columns of Merchant Management's table that
+// are Compliance's own (docs/table-ownership.md). Everything else about a
+// merchant or an outlet comes from ports.Merchants.
+func (q *Queries) OutletClearance(ctx context.Context, outletID string) (string, error) {
+	row := q.db.QueryRow(ctx, outletClearance, outletID)
+	var clearanceStatus string
+	err := row.Scan(&clearanceStatus)
+	return clearanceStatus, err
 }
 
 const setOutletClearance = `-- name: SetOutletClearance :exec
@@ -225,18 +41,4 @@ type SetOutletClearanceParams struct {
 func (q *Queries) SetOutletClearance(ctx context.Context, arg SetOutletClearanceParams) error {
 	_, err := q.db.Exec(ctx, setOutletClearance, arg.Status, arg.Now, arg.OutletID)
 	return err
-}
-
-const shareOutletMerchant = `-- name: ShareOutletMerchant :one
-SELECT m."id" FROM "MerchantAccount" m WHERE m."id" = (SELECT o."merchantId" FROM "Outlet" o WHERE o."id" = $1) FOR KEY SHARE
-`
-
-// Taken before the outlet's row: what a settlement writes refers to the
-// merchant, so without it an outlet's and its merchant's could wait on each
-// other.
-func (q *Queries) ShareOutletMerchant(ctx context.Context, outletID string) (string, error) {
-	row := q.db.QueryRow(ctx, shareOutletMerchant, outletID)
-	var id string
-	err := row.Scan(&id)
-	return id, err
 }

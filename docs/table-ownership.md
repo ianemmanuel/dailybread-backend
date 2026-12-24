@@ -190,37 +190,25 @@ the inspections. Express keeps no writer, route or job for them.
   its own `COMPLIANCE_REQUIREMENT_CHANGED` rows). Express inserts its own and serves both
   inboxes. This ends when Notifications has an owner.
 
-**Exception: Compliance reads and locks Merchant's rows directly.** The rule is
-that another module's data is reached through its contract. These queries, all in
-`compliance/internal/store/queries`, do not follow it:
+**Compliance reads nobody else's tables** (Part 4; the exception Part 3 recorded
+here has ended). What it needs, it asks for on its own connection or transaction,
+through the interfaces in `compliance/internal/ports`, wired in
+`internal/app/compliance.go`:
 
-| What | Where | Owner |
-|---|---|---|
-| `MerchantAccount` and `Outlet` read by id (`MerchantSubject`, `OutletSubject`, `OutletIDsOfMerchant`) and paged by the settlement job | `subjects.sql` | Merchant Management |
-| `MerchantAccount` and `Outlet` rows locked: `LockMerchantSubject` and `LockOutletSubject` (`FOR UPDATE`), `ShareOutletMerchant` (`FOR KEY SHARE`) | `subjects.sql` | Merchant Management |
-| Joins for names, filters and scope: `MerchantAccount`, `Outlet`, `MerchantType`, `OperatingFormat` | `cases.sql`, `documents.sql`, `inspections.sql`, `requirements.sql`, `shared.sql` | Merchant Management |
-| `Country` and `City` (time zone, name, inspection policy, whether a city is in a country) | the same files | Geography |
+| Needs | Asked of |
+|---|---|
+| A merchant or outlet to settle: `MerchantForSettlement`, `OutletForSettlement` lock the rows (application, merchant, then outlet), then read the facts in a second statement, so what is read is what was committed when the lock was got | Merchant Management |
+| Facts by id, outlets of a merchant, pages of ids for the settlement job, names of business types and operating formats | Merchant Management |
+| A country's name, time zone and inspection policy; a country by slug; names of countries and cities; whether a city is in a country | Geography |
 
-- **Why the locks:** settling a subject reads its facts, documents and waivers,
-  then writes its clearance, cases and suspension. Two settlements of one subject
-  must run one after the other, always merchant before outlet, in the
-  transaction that changed the document.
-- **Why the joins:** the ERP's queues are filtered, sorted and paged by merchant,
-  outlet and country in one query.
-- **What is not excepted:** writes. The only columns of another module's table
-  Compliance writes are its own two on `Outlet` (above). New needs go through
-  the contract: which application an outlet was approved by
-  (`merchant.OutletApproval`) and whom a requirement reaches
-  (`merchant.CountReached`).
-- **Ends:** with the first slice of Part 4, before Express's outlet readiness
-  moves. Merchant then exports `SubjectForSettlement` (facts and lock in one
-  call, taking the transaction) and Geography its country and city facts, and
-  the first two rows go. The joins of the list queries go when Merchant offers a
-  lookup by ids; a list sorted by merchant name is the one that needs a
-  decision. Done when no query of Compliance names `MerchantAccount`, `Outlet`
-  (except its own two columns), `Country` or `City`, held by a test. It was not
-  done with the corrections to Part 3 because a changed lock path must be tested
-  against a database, which that pass could not use.
+- **The queues** are still filtered, sorted and paged in one query: the owners
+  answer the ids and names in scope first, and the query joins them as arrays
+  (`compliance/internal/directory`).
+- **An owner that cannot answer fails the request or the settlement.** Nothing is
+  cleared for want of an answer (`ports.Unset`).
+- **What Compliance still names on `Outlet`:** its own two columns, by id
+  (`OutletClearance`, `SetOutletClearance`).
+- Held by `TestComplianceReadsNobodyElsesTables`.
 
 **Express reads that stay until Part 4 or Finance's move:**
 

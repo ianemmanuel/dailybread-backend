@@ -197,13 +197,43 @@ func (q *Queries) InsertInspectionEvidence(ctx context.Context, arg InsertInspec
 	return id, err
 }
 
+const inspectedOutlets = `-- name: InspectedOutlets :many
+SELECT DISTINCT "outletId" FROM "OutletInspection"
+WHERE ($1::text IS NULL OR "outletId" = $1::text)
+  AND ($2::text IS NULL OR "inspectorAdminId" = $2::text)
+`
+
+type InspectedOutletsParams struct {
+	OutletID    pgtype.Text
+	InspectorID pgtype.Text
+}
+
+// Whose inspections a list is about, for Merchant Management to answer which
+// are in scope and their names (package directory).
+func (q *Queries) InspectedOutlets(ctx context.Context, arg InspectedOutletsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, inspectedOutlets, arg.OutletID, arg.InspectorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var outletId string
+		if err := rows.Scan(&outletId); err != nil {
+			return nil, err
+		}
+		items = append(items, outletId)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const inspectionByID = `-- name: InspectionByID :one
-SELECT i.id, i."outletId", i.status, i."scheduledFor", i."scheduledByAdminId", i."inspectorAdminId", i."startedAt", i."completedAt", i."validUntil", i.checklist, i.findings, i."failureReasons", i."waiveReason", i.photos, i.notes, i."createdAt", i."updatedAt", i."decidedByAdminId", i."remediationDueAt", i."previousInspectionId", o."name" AS "outletName", o."merchantId", o."addressLine1", ci."name" AS "cityName", m."legalBusinessName", m."countryId",
+SELECT i.id, i."outletId", i.status, i."scheduledFor", i."scheduledByAdminId", i."inspectorAdminId", i."startedAt", i."completedAt", i."validUntil", i.checklist, i.findings, i."failureReasons", i."waiveReason", i.photos, i.notes, i."createdAt", i."updatedAt", i."decidedByAdminId", i."remediationDueAt", i."previousInspectionId",
        (SELECT count(*) FROM "InspectionEvidence" e WHERE e."inspectionId" = i."id")::int AS "evidence"
 FROM "OutletInspection" i
-JOIN "Outlet" o ON o."id" = i."outletId"
-JOIN "City" ci ON ci."id" = o."cityId"
-JOIN "MerchantAccount" m ON m."id" = o."merchantId"
 WHERE i."id" = $1
 `
 
@@ -228,12 +258,6 @@ type InspectionByIDRow struct {
 	DecidedByAdminId     pgtype.Text
 	RemediationDueAt     pgtype.Timestamp
 	PreviousInspectionId pgtype.Text
-	OutletName           string
-	MerchantId           string
-	AddressLine1         string
-	CityName             string
-	LegalBusinessName    string
-	CountryId            string
 	Evidence             int32
 }
 
@@ -261,12 +285,6 @@ func (q *Queries) InspectionByID(ctx context.Context, id string) (InspectionByID
 		&i.DecidedByAdminId,
 		&i.RemediationDueAt,
 		&i.PreviousInspectionId,
-		&i.OutletName,
-		&i.MerchantId,
-		&i.AddressLine1,
-		&i.CityName,
-		&i.LegalBusinessName,
-		&i.CountryId,
 		&i.Evidence,
 	)
 	return i, err
@@ -278,21 +296,19 @@ SELECT count(*)::int AS "total",
        (count(*) FILTER (WHERE i."status" = 'SCHEDULED'))::int AS "scheduled",
        (count(*) FILTER (WHERE i."status" = 'IN_PROGRESS'))::int AS "inProgress",
        (count(*) FILTER (WHERE i."status" = 'FAILED'))::int AS "failed"
-FROM "OutletInspection" i JOIN "Outlet" o ON o."id" = i."outletId" JOIN "MerchantAccount" m ON m."id" = o."merchantId"
-WHERE ($2::text[] IS NULL OR m."countryId" = ANY($2::text[]))
-  AND ($3::text IS NULL OR m."countryId" = $3::text)
-  AND ($4::text IS NULL OR o."merchantId" = $4::text)
-  AND ($5::text IS NULL OR i."inspectorAdminId" = $5::text)
-  AND ($6::text IS NULL OR o."name" ILIKE '%' || $6::text || '%' OR m."legalBusinessName" ILIKE '%' || $6::text || '%')
+FROM "OutletInspection" i
+JOIN (SELECT unnest($2::text[]) AS "id", unnest($3::text[]) AS "name", unnest($4::text[]) AS "merchantName") o ON o."id" = i."outletId"
+WHERE ($5::text IS NULL OR i."inspectorAdminId" = $5::text)
+  AND ($6::text IS NULL OR o."name" ILIKE '%' || $6::text || '%' OR o."merchantName" ILIKE '%' || $6::text || '%')
 `
 
 type InspectionCountsParams struct {
-	Status      pgtype.Text
-	CountryIds  []string
-	CountryID   pgtype.Text
-	MerchantID  pgtype.Text
-	InspectorID pgtype.Text
-	Search      pgtype.Text
+	Status        pgtype.Text
+	OutletIds     []string
+	OutletNames   []string
+	MerchantNames []string
+	InspectorID   pgtype.Text
+	Search        pgtype.Text
 }
 
 type InspectionCountsRow struct {
@@ -306,9 +322,9 @@ type InspectionCountsRow struct {
 func (q *Queries) InspectionCounts(ctx context.Context, arg InspectionCountsParams) (InspectionCountsRow, error) {
 	row := q.db.QueryRow(ctx, inspectionCounts,
 		arg.Status,
-		arg.CountryIds,
-		arg.CountryID,
-		arg.MerchantID,
+		arg.OutletIds,
+		arg.OutletNames,
+		arg.MerchantNames,
 		arg.InspectorID,
 		arg.Search,
 	)
@@ -369,34 +385,27 @@ func (q *Queries) InspectionEvidence(ctx context.Context, inspectionID string) (
 }
 
 const inspections = `-- name: Inspections :many
-SELECT i.id, i."outletId", i.status, i."scheduledFor", i."scheduledByAdminId", i."inspectorAdminId", i."startedAt", i."completedAt", i."validUntil", i.checklist, i.findings, i."failureReasons", i."waiveReason", i.photos, i.notes, i."createdAt", i."updatedAt", i."decidedByAdminId", i."remediationDueAt", i."previousInspectionId", o."name" AS "outletName", o."merchantId", o."addressLine1", ci."name" AS "cityName", m."legalBusinessName", m."countryId",
+SELECT i.id, i."outletId", i.status, i."scheduledFor", i."scheduledByAdminId", i."inspectorAdminId", i."startedAt", i."completedAt", i."validUntil", i.checklist, i.findings, i."failureReasons", i."waiveReason", i.photos, i.notes, i."createdAt", i."updatedAt", i."decidedByAdminId", i."remediationDueAt", i."previousInspectionId",
        (SELECT count(*) FROM "InspectionEvidence" e WHERE e."inspectionId" = i."id")::int AS "evidence"
 FROM "OutletInspection" i
-JOIN "Outlet" o ON o."id" = i."outletId"
-JOIN "City" ci ON ci."id" = o."cityId"
-JOIN "MerchantAccount" m ON m."id" = o."merchantId"
-WHERE ($1::text[] IS NULL OR m."countryId" = ANY($1::text[]))
-  AND ($2::text IS NULL OR m."countryId" = $2::text)
-  AND ($3::text IS NULL OR o."merchantId" = $3::text)
-  AND ($4::text IS NULL OR i."outletId" = $4::text)
-  AND ($5::text IS NULL OR i."inspectorAdminId" = $5::text)
-  AND ($6::text IS NULL OR i."status"::text = $6::text)
-  AND ($7::text IS NULL OR o."name" ILIKE '%' || $7::text || '%' OR m."legalBusinessName" ILIKE '%' || $7::text || '%')
+JOIN (SELECT unnest($1::text[]) AS "id", unnest($2::text[]) AS "name", unnest($3::text[]) AS "merchantName") o ON o."id" = i."outletId"
+WHERE ($4::text IS NULL OR i."inspectorAdminId" = $4::text)
+  AND ($5::text IS NULL OR i."status"::text = $5::text)
+  AND ($6::text IS NULL OR o."name" ILIKE '%' || $6::text || '%' OR o."merchantName" ILIKE '%' || $6::text || '%')
 ORDER BY (i."status" IN ('SCHEDULED', 'IN_PROGRESS')) DESC,
          CASE WHEN i."status" IN ('SCHEDULED', 'IN_PROGRESS') THEN COALESCE(i."scheduledFor", i."createdAt") ELSE COALESCE(i."completedAt", i."updatedAt") END DESC, i."id"
-LIMIT $9 OFFSET $8
+LIMIT $8 OFFSET $7
 `
 
 type InspectionsParams struct {
-	CountryIds  []string
-	CountryID   pgtype.Text
-	MerchantID  pgtype.Text
-	OutletID    pgtype.Text
-	InspectorID pgtype.Text
-	Status      pgtype.Text
-	Search      pgtype.Text
-	RowOffset   int32
-	RowLimit    int32
+	OutletIds     []string
+	OutletNames   []string
+	MerchantNames []string
+	InspectorID   pgtype.Text
+	Status        pgtype.Text
+	Search        pgtype.Text
+	RowOffset     int32
+	RowLimit      int32
 }
 
 type InspectionsRow struct {
@@ -420,12 +429,6 @@ type InspectionsRow struct {
 	DecidedByAdminId     pgtype.Text
 	RemediationDueAt     pgtype.Timestamp
 	PreviousInspectionId pgtype.Text
-	OutletName           string
-	MerchantId           string
-	AddressLine1         string
-	CityName             string
-	LegalBusinessName    string
-	CountryId            string
 	Evidence             int32
 }
 
@@ -433,10 +436,9 @@ type InspectionsRow struct {
 // order in which LatestOutcome lets them speak, not the day they were planned for.
 func (q *Queries) Inspections(ctx context.Context, arg InspectionsParams) ([]InspectionsRow, error) {
 	rows, err := q.db.Query(ctx, inspections,
-		arg.CountryIds,
-		arg.CountryID,
-		arg.MerchantID,
-		arg.OutletID,
+		arg.OutletIds,
+		arg.OutletNames,
+		arg.MerchantNames,
 		arg.InspectorID,
 		arg.Status,
 		arg.Search,
@@ -471,12 +473,6 @@ func (q *Queries) Inspections(ctx context.Context, arg InspectionsParams) ([]Ins
 			&i.DecidedByAdminId,
 			&i.RemediationDueAt,
 			&i.PreviousInspectionId,
-			&i.OutletName,
-			&i.MerchantId,
-			&i.AddressLine1,
-			&i.CityName,
-			&i.LegalBusinessName,
-			&i.CountryId,
 			&i.Evidence,
 		); err != nil {
 			return nil, err
