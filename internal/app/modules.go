@@ -1,10 +1,6 @@
 package app
 
 import (
-	"context"
-	"fmt"
-	"time"
-
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/objectstore"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
 
@@ -28,8 +24,8 @@ type modules struct {
 	geography  *geography.Module
 	customer   *customer.Module
 	compliance *compliance.Module
-	// finance holds only a TEMPORARY read-only readiness copy (Go ADR-0003
-	// decision 10), removed when Finance moves to Go.
+	// finance holds only reads: a TEMPORARY readiness copy (Go ADR-0003 decision
+	// 10), removed when Finance moves to Go, and merchants' prerequisites.
 	finance *finance.Module
 	// outbox delivers the modules' side effects on other systems after their
 	// commit (platform/outbox); App.Run runs its worker.
@@ -48,9 +44,10 @@ func newModules(d Deps) modules {
 		internal: auth.SharedSecret{Secret: d.Config.InternalAPISecret},
 		outbox:   ob,
 		merchant: merchant.New(d.DB, merchant.Deps{
-			Outbox:         ob,
-			Mail:           mailer,
-			MerchantAppURL: d.Config.MerchantAppURL,
+			Outbox:          ob,
+			Mail:            mailer,
+			MerchantAppURL:  d.Config.MerchantAppURL,
+			LongestOverride: d.Config.LongestOutletOverride,
 		}),
 		meals:      meals.New(d.DB),
 		compliance: compliance.New(d.DB, compliance.Deps{Outbox: ob, Mail: mailer, MerchantAppURL: d.Config.MerchantAppURL}),
@@ -91,11 +88,12 @@ func newModules(d Deps) modules {
 	})
 	// IAM answers the verified email an invitation is accepted with.
 	m.merchant.UseEmailVerifier(m.iam)
-	// Geography answers what an outlet's point permits (manual activation).
-	m.merchant.UseGeography(outletGeography{m.geography})
+	// What an outlet trades on (outlets.go): Geography, Compliance, Finance and
+	// Meals each answer for their part.
 	m.merchant.UseRegistrationGeography(outletGeography{m.geography})
-	// Compliance owns outlet clearance; Merchant reads it live before activating.
-	m.merchant.UseClearance(outletClearance{m.compliance})
+	m.merchant.UseSources(merchant.Sources{Geography: outletGeography{m.geography}, Compliance: outletCompliance{m.compliance},
+		Finance: outletFinance{m.finance}, Catalogue: outletCatalogue{m.meals}})
+	m.customer.UseMerchants(customerOutlets{m.merchant, d.DB})
 	// Applications: IAM answers who may review, Geography which countries take
 	// merchants, Compliance which documents an application needs.
 	m.merchant.UseReviewAdmins(m.iam)
@@ -119,54 +117,6 @@ func newModules(d Deps) modules {
 		m.compliance.UseObjectStore(bucket)
 	}
 	return m
-}
-
-// outletGeography answers merchant.OutletGeography from Geography's point
-// policy: whether ordering is effective at the point, and Geography's
-// reasons when it is not.
-type outletGeography struct{ g *geography.Module }
-
-func (o outletGeography) OrderingAt(ctx context.Context, tx geography.Tx, lat, lng float64, at time.Time) (bool, []string, error) {
-	rs, err := o.g.PointPolicyIn(ctx, tx, []geography.EvalPoint{{Latitude: lat, Longitude: lng}}, at)
-	if err != nil {
-		return false, nil, err
-	}
-	if len(rs) != 1 {
-		return false, nil, fmt.Errorf("point policy: %d results for 1 point", len(rs))
-	}
-	st := rs[0].Capabilities[geography.CapabilityOrdering]
-	reasons := make([]string, len(st.Reasons))
-	for i, r := range st.Reasons {
-		reasons[i] = string(r)
-	}
-	return st.Effective, reasons, nil
-}
-
-// RegistrationAt answers merchant.RegistrationGeography from Geography's
-// registration eligibility (§5.1), read on the caller's connection.
-func (o outletGeography) RegistrationAt(ctx context.Context, db merchant.DB, countryID string, lat, lng float64, at time.Time) (bool, []string, error) {
-	res, err := o.g.RegistrationEligibilityIn(ctx, db, countryID, geography.EvalPoint{Latitude: lat, Longitude: lng}, at)
-	if err != nil {
-		return false, nil, err
-	}
-	reasons := make([]string, len(res.Reasons))
-	for i, r := range res.Reasons {
-		reasons[i] = string(r)
-	}
-	return res.Allowed, reasons, nil
-}
-
-// outletClearance answers merchant.OutletClearance from Compliance.
-type outletClearance struct{ c *compliance.Module }
-
-func (o outletClearance) Status(ctx context.Context, tx compliance.Tx, outletID string, at time.Time) (string, error) {
-	v, err := o.c.OutletClearance(ctx, tx, outletID, at)
-	return v.Status, err
-}
-
-// InspectionValid answers merchant.OutletInspections from Compliance.
-func (o outletClearance) InspectionValid(ctx context.Context, tx compliance.Tx, outletID string, at time.Time) (bool, error) {
-	return o.c.OutletInspectionValid(ctx, tx, outletID, at)
 }
 
 // enabled is THE list of modules the process runs, in mount order.

@@ -100,12 +100,6 @@ SELECT EXISTS (
     WHERE lower(p."displayName") = lower(@display_name) AND p."merchantAccountId" <> @merchant_id AND a."countryId" = @country_id
 );
 
--- name: PublishProfile :exec
-UPDATE "MerchantProfile" SET "isPublished" = true, "publishedAt" = @now, "updatedAt" = @now WHERE "id" = @id;
-
--- name: UnpublishProfile :exec
-UPDATE "MerchantProfile" SET "isPublished" = false, "updatedAt" = @now WHERE "id" = @id;
-
 -- name: ApproveProfile :exec
 UPDATE "MerchantProfile"
 SET "reviewStatus" = 'MANUALLY_APPROVED', "reviewedAt" = @now, "reviewedByAdminId" = @admin_id,
@@ -113,12 +107,9 @@ SET "reviewStatus" = 'MANUALLY_APPROVED', "reviewedAt" = @now, "reviewedByAdminI
 WHERE "id" = @id;
 
 -- name: RejectProfile :exec
--- A rejection force-unpublishes. publishedAt stays when the profile was not
--- live (as in Express); it is cleared only when the rejection takes it down.
 UPDATE "MerchantProfile"
 SET "reviewStatus" = 'MANUALLY_REJECTED', "reviewedAt" = @now, "reviewedByAdminId" = @admin_id,
-    "rejectionReason" = @reason, "isPublished" = false,
-    "publishedAt" = CASE WHEN "isPublished" THEN NULL ELSE "publishedAt" END, "updatedAt" = @now
+    "rejectionReason" = @reason, "updatedAt" = @now
 WHERE "id" = @id;
 
 -- name: MerchantCountryForAdmin :one

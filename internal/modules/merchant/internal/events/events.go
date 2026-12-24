@@ -6,6 +6,7 @@ package events
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -18,6 +19,11 @@ const (
 	TopicMerchantChanged = "merchant.merchant.changed"
 	TopicOutletChanged   = "merchant.outlet.changed"
 	TopicMemberChanged   = "merchant.member.changed"
+	// TopicAvailabilityChanged: when an outlet trades was changed (its hours, its
+	// merchant's default hours, an override). A schedule opening or closing, and
+	// an override lapsing, are the clock's and send nothing: who needs the answer
+	// at an instant asks package trading.
+	TopicAvailabilityChanged = "merchant.outlet.availability_changed"
 	// TopicProfileFlagged: a profile that moderation sent to review. Go owns the
 	// decision; admin fan-out (in-app, email) is still Express's, read from this
 	// topic's outbox rows: a MIGRATION BRIDGE (merchant PLAN 1.7).
@@ -32,8 +38,8 @@ const (
 	TopicAppealNotice = "merchant.appeal.notice"
 )
 
-// Topics lists them, for registration.
-var Topics = []string{TopicMerchantChanged, TopicOutletChanged, TopicMemberChanged, TopicProfileFlagged, TopicAppealNotice}
+// Topics lists those no handler of ours consumes, for registration.
+var Topics = []string{TopicMemberChanged, TopicProfileFlagged, TopicAppealNotice}
 
 // MerchantChanged is TopicMerchantChanged's payload. Action is one of
 // approved, suspended, reinstated, banned, legal_entity_linked, legal_entity_unlinked,
@@ -46,11 +52,21 @@ type MerchantChanged struct {
 
 // OutletChanged is TopicOutletChanged's payload. Action is one of created,
 // reopened, updated, activated, suspended, reinstated, decommissioned, moderated,
-// availability_changed, hours_changed, profile_changed.
+// profile_changed.
 type OutletChanged struct {
 	OutletID   string `json:"outletId"`
 	MerchantID string `json:"merchantId"`
 	Action     string `json:"action"`
+}
+
+// AvailabilityChanged is TopicAvailabilityChanged's payload. Cause is one of
+// hours, merchant_hours, override; Mode and ModeUntil are the setting after it.
+type AvailabilityChanged struct {
+	OutletID   string     `json:"outletId"`
+	MerchantID string     `json:"merchantId"`
+	Cause      string     `json:"cause"`
+	Mode       string     `json:"mode"`
+	ModeUntil  *time.Time `json:"modeUntil"`
 }
 
 // MemberChanged is TopicMemberChanged's payload. Action is one of invited,

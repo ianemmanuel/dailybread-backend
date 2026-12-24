@@ -193,8 +193,14 @@ func (*Module) CityInCountry(ctx context.Context, db DB, cityID, countryID strin
 	return store.CityInCountry(ctx, db, cityID, countryID)
 }
 
-// CapabilityOrdering is the ordering capability's key in a PointResult.
-const CapabilityOrdering = policy.Ordering
+// The capabilities' keys in a PointResult.
+const (
+	CapabilityOrdering         = policy.Ordering
+	CapabilityPlatformDelivery = policy.PlatformDelivery
+	CapabilityMerchantDelivery = policy.MerchantDelivery
+	CapabilityPickup           = policy.Pickup
+	CapabilityMealPlans        = policy.MealPlans
+)
 
 // RegistrationEligibility is §5.1 for one country and point at at.
 func (m *Module) RegistrationEligibility(ctx context.Context, countryID string, p EvalPoint, at time.Time) (RegistrationResult, error) {
@@ -221,7 +227,7 @@ func (m *Module) PointPolicy(ctx context.Context, ps []EvalPoint, at time.Time) 
 
 // PointPolicyIn is PointPolicy read on the caller's transaction, for one that
 // holds locks: it must not wait for a second connection.
-func (*Module) PointPolicyIn(ctx context.Context, tx Tx, ps []EvalPoint, at time.Time) ([]PointResult, error) {
+func (*Module) PointPolicyIn(ctx context.Context, tx DB, ps []EvalPoint, at time.Time) ([]PointResult, error) {
 	return (&policy.Evaluator{Store: store.NewPolicy(tx)}).PointPolicy(ctx, ps, at)
 }
 

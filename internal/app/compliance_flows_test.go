@@ -224,20 +224,23 @@ func TestInspections(t *testing.T) {
 	waiver := f.admin(f.country, append(keys, iam.PermMerchantsInspectionsWaive)...)
 	of, all := erp+"/outlets/"+o+"/inspections", erp+"/outlet-inspections"
 	valid := func() bool {
-		v, err := f.m.compliance.OutletInspectionValid(context.Background(), f.db, o, time.Now().UTC())
+		v, err := f.m.compliance.OutletClearance(context.Background(), f.db, o, time.Now().UTC())
 		if err != nil {
 			t.Fatal(err)
 		}
-		return v
+		return v.Inspection.Valid
 	}
 
-	// Express's readiness reads the same verdict, never its own.
+	// Merchant's readiness is told the same, and why.
 	blocker := func(want string) {
 		t.Helper()
-		got := f.want(f.call(who{}, "GET", "/internal/v1/compliance/outlets/"+o+"/clearance", nil), 200, "").data["inspection"].(map[string]any)
-		why, _ := got["blocker"].(string)
-		if why != want || got["required"] != true || got["valid"] != (want == "") {
-			t.Fatalf("Express is told %v, want %q", got, want)
+		got, err := outletCompliance{f.m.compliance}.Clearance(context.Background(), f.db, o, time.Now().UTC())
+		why := ""
+		if got.Inspection.Blocker != nil {
+			why = *got.Inspection.Blocker
+		}
+		if err != nil || why != want || got.Inspection.Valid != (want == "") {
+			t.Fatalf("Merchant is told %+v (%v), want %q", got.Inspection, err, want)
 		}
 	}
 	blocker("INSPECTION_REQUIRED")

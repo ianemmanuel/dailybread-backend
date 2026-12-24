@@ -19,7 +19,6 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/access"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/events"
-	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/session"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
@@ -60,15 +59,9 @@ type ObjectStore interface {
 	Delete(ctx context.Context, key string) error
 }
 
-// GoLive answers the merchant's go-live status (the session's own read).
-type GoLive interface {
-	GoLive(ctx context.Context, merchantID string) (session.GoLiveStatus, error)
-}
-
 // MerchantHandlers serves the merchant profile routes.
 type MerchantHandlers struct {
 	Store   *store.Store
-	Live    GoLive
 	Objects ObjectStore
 	Now     func() time.Time
 }
@@ -101,10 +94,8 @@ type row struct {
 	IsVerifiedBadge     bool        `json:"isVerifiedBadge"`
 	IsTopRated          bool        `json:"isTopRated"`
 	IsCommunityFavorite bool        `json:"isCommunityFavorite"`
-	IsPublished         bool        `json:"isPublished"`
 	IsFeatured          bool        `json:"isFeatured"`
 	VideoURLs           []string    `json:"videoUrls"`
-	PublishedAt         *httpx.Time `json:"publishedAt"`
 	ReviewStatus        string      `json:"reviewStatus"`
 	FlagReasons         []string    `json:"flagReasons"`
 	FlagDetails         rawJSON     `json:"flagDetails"`
@@ -156,8 +147,8 @@ func toRow(p sqlc.MerchantProfile) row {
 		CoverStorageKey: str(p.CoverStorageKey), PublicEmail: str(p.PublicEmail), PublicPhone: str(p.PublicPhone),
 		Website: str(p.Website), SocialLinks: p.SocialLinks, PrimaryCuisineID: str(p.PrimaryCuisineId),
 		TotalReviews: p.TotalReviews, AverageRating: p.AverageRating, IsVerifiedBadge: p.IsVerifiedBadge,
-		IsTopRated: p.IsTopRated, IsCommunityFavorite: p.IsCommunityFavorite, IsPublished: p.IsPublished,
-		IsFeatured: p.IsFeatured, VideoURLs: nz(p.VideoUrls), PublishedAt: tm(p.PublishedAt),
+		IsTopRated: p.IsTopRated, IsCommunityFavorite: p.IsCommunityFavorite,
+		IsFeatured: p.IsFeatured, VideoURLs: nz(p.VideoUrls),
 		ReviewStatus: string(p.ReviewStatus), FlagReasons: nz(p.FlagReasons), FlagDetails: p.FlagDetails,
 		FlaggedAt: tm(p.FlaggedAt), ReviewedAt: tm(p.ReviewedAt), ReviewedByAdminID: str(p.ReviewedByAdminId),
 		RejectionReason: str(p.RejectionReason), StaleNotifiedAt: tm(p.StaleNotifiedAt),
@@ -306,17 +297,8 @@ func (h *MerchantHandlers) BusinessCategories(w http.ResponseWriter, r *http.Req
 	return httpx.Success(w, http.StatusOK, "Business categories fetched", out)
 }
 
-// GoLiveStatus serves GET /profile/go-live-status.
-func (h *MerchantHandlers) GoLiveStatus(w http.ResponseWriter, r *http.Request) error {
-	st, err := h.Live.GoLive(r.Context(), access.From(r).MerchantID)
-	if err != nil {
-		return err
-	}
-	return httpx.Success(w, http.StatusOK, "Go-live status fetched", st)
-}
-
 // profilePutRequest is the full-form save. Fields are named one by one on purpose: a
-// client can never set isPublished or a moderation column.
+// client can never set a moderation column.
 type profilePutRequest struct {
 	DisplayName         *string         `json:"displayName"`
 	Tagline             *string         `json:"tagline"`
@@ -803,111 +785,6 @@ func (h *MerchantHandlers) DiscardMedia(w http.ResponseWriter, r *http.Request) 
 	return httpx.Success(w, http.StatusOK, "Image removed", map[string]bool{"discarded": true})
 }
 
-// Publish serves POST /profile/publish: the merchant goes live. The go-live
-// status is the single authority; publish enforces exactly it.
-func (h *MerchantHandlers) Publish(w http.ResponseWriter, r *http.Request) error {
-	ctx, c := r.Context(), access.From(r)
-	now := h.now()
-	var out row
-	err := h.Store.Write(ctx, func(tx *store.Tx) error {
-		m, err := merchantOf(ctx, tx.Q, c.MerchantID)
-		if err != nil {
-			return err
-		}
-		p, err := tx.Q.MerchantProfileLocked(ctx, c.MerchantID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return apiErr(400, "PROFILE_NOT_FOUND", "Create your public profile before going live")
-		}
-		if err != nil {
-			return err
-		}
-		switch p.ReviewStatus {
-		case sqlc.ProfileReviewStatusFLAGGED:
-			return apiErr(400, "PROFILE_UNDER_REVIEW", "Your profile is pending review and cannot be published yet")
-		case sqlc.ProfileReviewStatusMANUALLYREJECTED:
-			msg := "Your profile was rejected by an admin"
-			if p.RejectionReason.Valid && p.RejectionReason.String != "" {
-				msg = "Your profile was rejected: " + p.RejectionReason.String
-			}
-			return apiErr(400, "PROFILE_REJECTED", msg)
-		}
-		st, err := h.Live.GoLive(ctx, c.MerchantID)
-		if err != nil {
-			return err
-		}
-		if !st.HasVerifiedPayoutAccount {
-			return apiErr(400, "PAYOUT_ACCOUNT_REQUIRED", "Add and verify a payout account before going live")
-		}
-		if !st.HasActiveOutlet {
-			return apiErr(400, "OUTLET_REQUIRED", "Add at least one active outlet before going live")
-		}
-		if !st.CanGoLive {
-			return apiErr(400, "NOT_READY_TO_GO_LIVE", "Your storefront isn't ready to go live yet ("+strings.Join(st.Blockers, ", ")+")")
-		}
-		if err := tx.Q.PublishProfile(ctx, sqlc.PublishProfileParams{ID: p.ID, Now: store.TS(now)}); err != nil {
-			return err
-		}
-		if err := tx.Audit(ctx, store.MerchantUser(c.MerchantUserID), "merchant_profile.published", "MerchantProfile", p.ID,
-			map[string]any{"before": map[string]any{"isPublished": p.IsPublished}, "after": map[string]any{"isPublished": true}},
-			map[string]any{"merchantId": c.MerchantID}, now); err != nil {
-			return err
-		}
-		if err := tx.Enqueue(ctx, events.TopicMerchantChanged, c.MerchantID,
-			events.MerchantChanged{MerchantID: c.MerchantID, CountryID: m.CountryId, Action: "published"}); err != nil {
-			return err
-		}
-		saved, err := tx.Q.MerchantProfileByMerchant(ctx, c.MerchantID)
-		out = toRow(saved)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	return httpx.Success(w, http.StatusOK, "You're live!", out)
-}
-
-// Unpublish serves POST /profile/unpublish.
-func (h *MerchantHandlers) Unpublish(w http.ResponseWriter, r *http.Request) error {
-	ctx, c := r.Context(), access.From(r)
-	now := h.now()
-	var out row
-	err := h.Store.Write(ctx, func(tx *store.Tx) error {
-		m, err := merchantOf(ctx, tx.Q, c.MerchantID)
-		if err != nil {
-			return err
-		}
-		p, err := tx.Q.MerchantProfileLocked(ctx, c.MerchantID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return apiErr(404, "NOT_FOUND", "Profile not found")
-		}
-		if err != nil {
-			return err
-		}
-		if !p.IsPublished {
-			return apiErr(400, "ALREADY_UNPUBLISHED", "Profile is already unpublished")
-		}
-		if err := tx.Q.UnpublishProfile(ctx, sqlc.UnpublishProfileParams{ID: p.ID, Now: store.TS(now)}); err != nil {
-			return err
-		}
-		if err := tx.Audit(ctx, store.MerchantUser(c.MerchantUserID), "merchant_profile.unpublished", "MerchantProfile", p.ID,
-			map[string]any{"before": map[string]any{"isPublished": true}, "after": map[string]any{"isPublished": false}},
-			map[string]any{"merchantId": c.MerchantID}, now); err != nil {
-			return err
-		}
-		if err := tx.Enqueue(ctx, events.TopicMerchantChanged, c.MerchantID,
-			events.MerchantChanged{MerchantID: c.MerchantID, CountryID: m.CountryId, Action: "unpublished"}); err != nil {
-			return err
-		}
-		saved, err := tx.Q.MerchantProfileByMerchant(ctx, c.MerchantID)
-		out = toRow(saved)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	return httpx.Success(w, http.StatusOK, "Profile unpublished", out)
-}
-
 // moderateScope loads the merchant for an admin decision: another country's
 // merchant, outside the admin's scope, and a missing one are all 404.
 func moderateScope(ctx context.Context, q *sqlc.Queries, merchantID string) (sqlc.MerchantCountryForAdminRow, error) {
@@ -925,7 +802,8 @@ func (h *MerchantHandlers) Approve(w http.ResponseWriter, r *http.Request) error
 	return h.decide(w, r, true)
 }
 
-// Reject serves POST .../reject (a reason is required; a live profile goes down).
+// Reject serves POST .../reject (a reason is required). Customers are not shown
+// a merchant whose profile is rejected.
 func (h *MerchantHandlers) Reject(w http.ResponseWriter, r *http.Request) error {
 	return h.decide(w, r, false)
 }
@@ -980,11 +858,11 @@ func (h *MerchantHandlers) decide(w http.ResponseWriter, r *http.Request, approv
 		}
 		meta := map[string]any{"merchantId": m.ID}
 		if !approve {
-			meta["reason"], meta["forceUnpublished"] = reason, p.IsPublished
+			meta["reason"] = reason
 		}
 		if err := tx.Audit(ctx, store.Admin(a.ID), action, "MerchantProfile", p.ID,
-			map[string]any{"before": map[string]any{"reviewStatus": string(p.ReviewStatus), "isPublished": p.IsPublished},
-				"after": map[string]any{"reviewStatus": to, "isPublished": p.IsPublished && approve}}, meta, now); err != nil {
+			map[string]any{"before": map[string]any{"reviewStatus": string(p.ReviewStatus)},
+				"after": map[string]any{"reviewStatus": to}}, meta, now); err != nil {
 			return err
 		}
 		if err := tx.Enqueue(ctx, events.TopicMerchantChanged, m.ID,

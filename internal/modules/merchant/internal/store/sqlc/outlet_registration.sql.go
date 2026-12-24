@@ -15,7 +15,7 @@ const approveOutletReview = `-- name: ApproveOutletReview :one
 UPDATE "Outlet"
 SET "reviewStatus" = 'MANUALLY_APPROVED', "reviewedAt" = $1, "adminReviewedBy" = $2, "rejectionReason" = NULL, "updatedAt" = $1
 WHERE "id" = $3
-RETURNING id, "merchantId", name, slug, avatar, bio, "coverBanner", images, "cityId", "addressLine1", "addressLine2", "postalCode", neighborhood, latitude, longitude, "deliveryRadius", "deliveryZones", phone, email, ratings, "totalReviews", "isFeatured", "adminStatus", "adminSuspendedAt", "adminSuspendUntil", "adminBannedAt", "merchantDisabledAt", "deletedAt", "merchantUpdatedAt", "createdAt", "reviewStatus", "adminReviewedBy", "flagReasons", "flaggedAt", "reviewedAt", "isMainOutlet", "temporarilyClosedUntil", "rejectionReason", "adminSuspensionReason", "adminBanReason", "clearanceStatus", "clearanceUpdatedAt", "deliveryFeeMinor", "minimumOrderMinor", status, "updatedAt", "activatedAt", "activatedByAdminId", "decommissionedAt", "decommissionReason", "decommissionedByAdminId", "operatingFormatId"
+RETURNING id, "merchantId", name, slug, avatar, bio, "coverBanner", images, "cityId", "addressLine1", "addressLine2", "postalCode", neighborhood, latitude, longitude, "deliveryRadius", "deliveryZones", phone, email, ratings, "totalReviews", "isFeatured", "adminStatus", "adminSuspendedAt", "adminSuspendUntil", "adminBannedAt", "merchantDisabledAt", "deletedAt", "merchantUpdatedAt", "createdAt", "reviewStatus", "adminReviewedBy", "flagReasons", "flaggedAt", "reviewedAt", "isMainOutlet", "temporarilyClosedUntil", "rejectionReason", "adminSuspensionReason", "adminBanReason", "clearanceStatus", "clearanceUpdatedAt", "deliveryFeeMinor", "minimumOrderMinor", status, "updatedAt", "activatedAt", "activatedByAdminId", "decommissionedAt", "decommissionReason", "decommissionedByAdminId", "operatingFormatId", "inheritsOperatingHours"
 `
 
 type ApproveOutletReviewParams struct {
@@ -80,6 +80,7 @@ func (q *Queries) ApproveOutletReview(ctx context.Context, arg ApproveOutletRevi
 		&i.DecommissionReason,
 		&i.DecommissionedByAdminId,
 		&i.OperatingFormatId,
+		&i.InheritsOperatingHours,
 	)
 	return i, err
 }
@@ -151,7 +152,7 @@ INSERT INTO "Outlet" ("merchantId", "cityId", "operatingFormatId", "name", "addr
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
     $9, $10, $11, $12, $13, $14, $15, $16,
     $17, 'PENDING_ACTIVATION', 'ACTIVE', $18::"OutletReviewStatus", $19::text[], $20, $21, $21)
-RETURNING id, "merchantId", name, slug, avatar, bio, "coverBanner", images, "cityId", "addressLine1", "addressLine2", "postalCode", neighborhood, latitude, longitude, "deliveryRadius", "deliveryZones", phone, email, ratings, "totalReviews", "isFeatured", "adminStatus", "adminSuspendedAt", "adminSuspendUntil", "adminBannedAt", "merchantDisabledAt", "deletedAt", "merchantUpdatedAt", "createdAt", "reviewStatus", "adminReviewedBy", "flagReasons", "flaggedAt", "reviewedAt", "isMainOutlet", "temporarilyClosedUntil", "rejectionReason", "adminSuspensionReason", "adminBanReason", "clearanceStatus", "clearanceUpdatedAt", "deliveryFeeMinor", "minimumOrderMinor", status, "updatedAt", "activatedAt", "activatedByAdminId", "decommissionedAt", "decommissionReason", "decommissionedByAdminId", "operatingFormatId"
+RETURNING id, "merchantId", name, slug, avatar, bio, "coverBanner", images, "cityId", "addressLine1", "addressLine2", "postalCode", neighborhood, latitude, longitude, "deliveryRadius", "deliveryZones", phone, email, ratings, "totalReviews", "isFeatured", "adminStatus", "adminSuspendedAt", "adminSuspendUntil", "adminBannedAt", "merchantDisabledAt", "deletedAt", "merchantUpdatedAt", "createdAt", "reviewStatus", "adminReviewedBy", "flagReasons", "flaggedAt", "reviewedAt", "isMainOutlet", "temporarilyClosedUntil", "rejectionReason", "adminSuspensionReason", "adminBanReason", "clearanceStatus", "clearanceUpdatedAt", "deliveryFeeMinor", "minimumOrderMinor", status, "updatedAt", "activatedAt", "activatedByAdminId", "decommissionedAt", "decommissionReason", "decommissionedByAdminId", "operatingFormatId", "inheritsOperatingHours"
 `
 
 type InsertOutletParams struct {
@@ -256,6 +257,7 @@ func (q *Queries) InsertOutlet(ctx context.Context, arg InsertOutletParams) (Out
 		&i.DecommissionReason,
 		&i.DecommissionedByAdminId,
 		&i.OperatingFormatId,
+		&i.InheritsOperatingHours,
 	)
 	return i, err
 }
@@ -321,7 +323,7 @@ func (q *Queries) NearbyOutlet(ctx context.Context, arg NearbyOutletParams) (boo
 }
 
 const outletOwnedForUpdate = `-- name: OutletOwnedForUpdate :one
-SELECT id, "merchantId", name, slug, avatar, bio, "coverBanner", images, "cityId", "addressLine1", "addressLine2", "postalCode", neighborhood, latitude, longitude, "deliveryRadius", "deliveryZones", phone, email, ratings, "totalReviews", "isFeatured", "adminStatus", "adminSuspendedAt", "adminSuspendUntil", "adminBannedAt", "merchantDisabledAt", "deletedAt", "merchantUpdatedAt", "createdAt", "reviewStatus", "adminReviewedBy", "flagReasons", "flaggedAt", "reviewedAt", "isMainOutlet", "temporarilyClosedUntil", "rejectionReason", "adminSuspensionReason", "adminBanReason", "clearanceStatus", "clearanceUpdatedAt", "deliveryFeeMinor", "minimumOrderMinor", status, "updatedAt", "activatedAt", "activatedByAdminId", "decommissionedAt", "decommissionReason", "decommissionedByAdminId", "operatingFormatId" FROM "Outlet" WHERE "id" = $1 AND "merchantId" = $2 AND "deletedAt" IS NULL FOR UPDATE
+SELECT id, "merchantId", name, slug, avatar, bio, "coverBanner", images, "cityId", "addressLine1", "addressLine2", "postalCode", neighborhood, latitude, longitude, "deliveryRadius", "deliveryZones", phone, email, ratings, "totalReviews", "isFeatured", "adminStatus", "adminSuspendedAt", "adminSuspendUntil", "adminBannedAt", "merchantDisabledAt", "deletedAt", "merchantUpdatedAt", "createdAt", "reviewStatus", "adminReviewedBy", "flagReasons", "flaggedAt", "reviewedAt", "isMainOutlet", "temporarilyClosedUntil", "rejectionReason", "adminSuspensionReason", "adminBanReason", "clearanceStatus", "clearanceUpdatedAt", "deliveryFeeMinor", "minimumOrderMinor", status, "updatedAt", "activatedAt", "activatedByAdminId", "decommissionedAt", "decommissionReason", "decommissionedByAdminId", "operatingFormatId", "inheritsOperatingHours" FROM "Outlet" WHERE "id" = $1 AND "merchantId" = $2 AND "deletedAt" IS NULL FOR UPDATE
 `
 
 type OutletOwnedForUpdateParams struct {
@@ -386,6 +388,7 @@ func (q *Queries) OutletOwnedForUpdate(ctx context.Context, arg OutletOwnedForUp
 		&i.DecommissionReason,
 		&i.DecommissionedByAdminId,
 		&i.OperatingFormatId,
+		&i.InheritsOperatingHours,
 	)
 	return i, err
 }
@@ -394,7 +397,7 @@ const rejectOutletReview = `-- name: RejectOutletReview :one
 UPDATE "Outlet"
 SET "reviewStatus" = 'MANUALLY_REJECTED', "reviewedAt" = $1, "adminReviewedBy" = $2, "rejectionReason" = $3, "updatedAt" = $1
 WHERE "id" = $4
-RETURNING id, "merchantId", name, slug, avatar, bio, "coverBanner", images, "cityId", "addressLine1", "addressLine2", "postalCode", neighborhood, latitude, longitude, "deliveryRadius", "deliveryZones", phone, email, ratings, "totalReviews", "isFeatured", "adminStatus", "adminSuspendedAt", "adminSuspendUntil", "adminBannedAt", "merchantDisabledAt", "deletedAt", "merchantUpdatedAt", "createdAt", "reviewStatus", "adminReviewedBy", "flagReasons", "flaggedAt", "reviewedAt", "isMainOutlet", "temporarilyClosedUntil", "rejectionReason", "adminSuspensionReason", "adminBanReason", "clearanceStatus", "clearanceUpdatedAt", "deliveryFeeMinor", "minimumOrderMinor", status, "updatedAt", "activatedAt", "activatedByAdminId", "decommissionedAt", "decommissionReason", "decommissionedByAdminId", "operatingFormatId"
+RETURNING id, "merchantId", name, slug, avatar, bio, "coverBanner", images, "cityId", "addressLine1", "addressLine2", "postalCode", neighborhood, latitude, longitude, "deliveryRadius", "deliveryZones", phone, email, ratings, "totalReviews", "isFeatured", "adminStatus", "adminSuspendedAt", "adminSuspendUntil", "adminBannedAt", "merchantDisabledAt", "deletedAt", "merchantUpdatedAt", "createdAt", "reviewStatus", "adminReviewedBy", "flagReasons", "flaggedAt", "reviewedAt", "isMainOutlet", "temporarilyClosedUntil", "rejectionReason", "adminSuspensionReason", "adminBanReason", "clearanceStatus", "clearanceUpdatedAt", "deliveryFeeMinor", "minimumOrderMinor", status, "updatedAt", "activatedAt", "activatedByAdminId", "decommissionedAt", "decommissionReason", "decommissionedByAdminId", "operatingFormatId", "inheritsOperatingHours"
 `
 
 type RejectOutletReviewParams struct {
@@ -465,6 +468,7 @@ func (q *Queries) RejectOutletReview(ctx context.Context, arg RejectOutletReview
 		&i.DecommissionReason,
 		&i.DecommissionedByAdminId,
 		&i.OperatingFormatId,
+		&i.InheritsOperatingHours,
 	)
 	return i, err
 }
@@ -492,7 +496,7 @@ SET "name" = $1, "addressLine1" = $2, "addressLine2" = $3, "neighborhood" = $4,
     "flagReasons" = $15::text[], "flaggedAt" = $16, "rejectionReason" = $17,
     "merchantUpdatedAt" = $18, "updatedAt" = $18
 WHERE "id" = $19
-RETURNING id, "merchantId", name, slug, avatar, bio, "coverBanner", images, "cityId", "addressLine1", "addressLine2", "postalCode", neighborhood, latitude, longitude, "deliveryRadius", "deliveryZones", phone, email, ratings, "totalReviews", "isFeatured", "adminStatus", "adminSuspendedAt", "adminSuspendUntil", "adminBannedAt", "merchantDisabledAt", "deletedAt", "merchantUpdatedAt", "createdAt", "reviewStatus", "adminReviewedBy", "flagReasons", "flaggedAt", "reviewedAt", "isMainOutlet", "temporarilyClosedUntil", "rejectionReason", "adminSuspensionReason", "adminBanReason", "clearanceStatus", "clearanceUpdatedAt", "deliveryFeeMinor", "minimumOrderMinor", status, "updatedAt", "activatedAt", "activatedByAdminId", "decommissionedAt", "decommissionReason", "decommissionedByAdminId", "operatingFormatId"
+RETURNING id, "merchantId", name, slug, avatar, bio, "coverBanner", images, "cityId", "addressLine1", "addressLine2", "postalCode", neighborhood, latitude, longitude, "deliveryRadius", "deliveryZones", phone, email, ratings, "totalReviews", "isFeatured", "adminStatus", "adminSuspendedAt", "adminSuspendUntil", "adminBannedAt", "merchantDisabledAt", "deletedAt", "merchantUpdatedAt", "createdAt", "reviewStatus", "adminReviewedBy", "flagReasons", "flaggedAt", "reviewedAt", "isMainOutlet", "temporarilyClosedUntil", "rejectionReason", "adminSuspensionReason", "adminBanReason", "clearanceStatus", "clearanceUpdatedAt", "deliveryFeeMinor", "minimumOrderMinor", status, "updatedAt", "activatedAt", "activatedByAdminId", "decommissionedAt", "decommissionReason", "decommissionedByAdminId", "operatingFormatId", "inheritsOperatingHours"
 `
 
 type UpdateOutletDetailsParams struct {
@@ -593,6 +597,7 @@ func (q *Queries) UpdateOutletDetails(ctx context.Context, arg UpdateOutletDetai
 		&i.DecommissionReason,
 		&i.DecommissionedByAdminId,
 		&i.OperatingFormatId,
+		&i.InheritsOperatingHours,
 	)
 	return i, err
 }

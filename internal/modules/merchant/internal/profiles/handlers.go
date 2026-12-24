@@ -70,50 +70,11 @@ func text(t pgtype.Text) *string {
 	return &s
 }
 
-// load reads what the outlet inherits and what it overrides.
+// load reads what one outlet inherits and what it overrides.
 func load(ctx context.Context, q *sqlc.Queries, outletID, merchantID string) (Merchant, Override, *time.Time, error) {
-	var m Merchant
-	mp, err := q.MerchantProfileFacts(ctx, merchantID)
-	switch {
-	case err == nil:
-		m.Fields = Fields{DisplayName: &mp.DisplayName, Tagline: text(mp.Tagline), Description: text(mp.Description),
-			PublicEmail: text(mp.PublicEmail), PublicPhone: text(mp.PublicPhone), LogoKey: text(mp.LogoStorageKey), CoverKey: text(mp.CoverStorageKey)}
-		if mp.PrimaryCuisineId.Valid {
-			m.CuisineIDs = []string{mp.PrimaryCuisineId.String}
-		}
-	case !errors.Is(err, pgx.ErrNoRows):
-		return m, Override{}, nil, err
-	}
-	if m.CategoryIDs, err = q.MerchantBusinessCategoryIDs(ctx, merchantID); err != nil {
-		return m, Override{}, nil, err
-	}
-	var o Override
-	var version *time.Time
-	op, err := q.OutletProfileByOutlet(ctx, outletID)
-	switch {
-	case err == nil:
-		o.Fields = Fields{DisplayName: text(op.DisplayName), Tagline: text(op.Tagline), Description: text(op.Description),
-			PublicEmail: text(op.PublicEmail), PublicPhone: text(op.PublicPhone), LogoKey: text(op.LogoStorageKey), CoverKey: text(op.CoverStorageKey)}
-		t := op.UpdatedAt.Time
-		version = &t
-	case !errors.Is(err, pgx.ErrNoRows):
-		return m, o, nil, err
-	}
-	cats, err := q.OutletCategoryOverrides(ctx, outletID)
-	if err != nil {
-		return m, o, nil, err
-	}
-	for _, c := range cats {
-		o.Categories = append(o.Categories, Choice{ID: c.BusinessCategoryId, Mode: c.Mode})
-	}
-	cus, err := q.OutletCuisineOverrides(ctx, outletID)
-	if err != nil {
-		return m, o, nil, err
-	}
-	for _, c := range cus {
-		o.Cuisines = append(o.Cuisines, Choice{ID: c.CuisineId, Mode: c.Mode})
-	}
-	return m, o, version, nil
+	all, err := loadAll(ctx, q, map[string]string{outletID: merchantID})
+	p := all[outletID]
+	return p.merchant, p.override, p.version, err
 }
 
 func render(outletID string, m Merchant, o Override, version *time.Time) response {

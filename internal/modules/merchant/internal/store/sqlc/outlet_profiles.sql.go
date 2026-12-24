@@ -99,27 +99,55 @@ func (q *Queries) InsertOutletProfile(ctx context.Context, arg InsertOutletProfi
 	return err
 }
 
-const merchantBusinessCategoryIDs = `-- name: MerchantBusinessCategoryIDs :many
-SELECT pbc."businessCategoryId"
-FROM "MerchantProfileBusinessCategory" pbc
-JOIN "MerchantProfile" p ON p."id" = pbc."merchantProfileId"
-WHERE p."merchantAccountId" = $1
-ORDER BY pbc."businessCategoryId"
+const merchantProfileFacts = `-- name: MerchantProfileFacts :many
+SELECT p."merchantAccountId" AS "merchantId", p."displayName", p."tagline", p."description", p."publicEmail", p."publicPhone",
+       p."logoStorageKey", p."coverStorageKey",
+       ARRAY(SELECT c."businessCategoryId" FROM "MerchantProfileBusinessCategory" c WHERE c."merchantProfileId" = p."id" ORDER BY 1)::text[] AS "categoryIds",
+       ARRAY(SELECT c."cuisineId" FROM "MerchantProfileCuisine" c WHERE c."merchantProfileId" = p."id"
+             UNION SELECT p."primaryCuisineId" WHERE p."primaryCuisineId" IS NOT NULL ORDER BY 1)::text[] AS "cuisineIds"
+FROM "MerchantProfile" p
+WHERE p."merchantAccountId" = ANY($1::text[])
 `
 
-func (q *Queries) MerchantBusinessCategoryIDs(ctx context.Context, merchantID string) ([]string, error) {
-	rows, err := q.db.Query(ctx, merchantBusinessCategoryIDs, merchantID)
+type MerchantProfileFactsRow struct {
+	MerchantId      string
+	DisplayName     string
+	Tagline         pgtype.Text
+	Description     pgtype.Text
+	PublicEmail     pgtype.Text
+	PublicPhone     pgtype.Text
+	LogoStorageKey  pgtype.Text
+	CoverStorageKey pgtype.Text
+	CategoryIds     []string
+	CuisineIds      []string
+}
+
+// What outlets inherit. The primary cuisine is a cuisine of the profile even
+// when it was not listed among them.
+func (q *Queries) MerchantProfileFacts(ctx context.Context, merchantIds []string) ([]MerchantProfileFactsRow, error) {
+	rows, err := q.db.Query(ctx, merchantProfileFacts, merchantIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []string
+	var items []MerchantProfileFactsRow
 	for rows.Next() {
-		var businessCategoryId string
-		if err := rows.Scan(&businessCategoryId); err != nil {
+		var i MerchantProfileFactsRow
+		if err := rows.Scan(
+			&i.MerchantId,
+			&i.DisplayName,
+			&i.Tagline,
+			&i.Description,
+			&i.PublicEmail,
+			&i.PublicPhone,
+			&i.LogoStorageKey,
+			&i.CoverStorageKey,
+			&i.CategoryIds,
+			&i.CuisineIds,
+		); err != nil {
 			return nil, err
 		}
-		items = append(items, businessCategoryId)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -127,55 +155,19 @@ func (q *Queries) MerchantBusinessCategoryIDs(ctx context.Context, merchantID st
 	return items, nil
 }
 
-const merchantProfileFacts = `-- name: MerchantProfileFacts :one
-SELECT "displayName", "tagline", "description", "publicEmail", "publicPhone",
-       "logoStorageKey", "coverStorageKey", "primaryCuisineId"
-FROM "MerchantProfile"
-WHERE "merchantAccountId" = $1
-`
-
-type MerchantProfileFactsRow struct {
-	DisplayName      string
-	Tagline          pgtype.Text
-	Description      pgtype.Text
-	PublicEmail      pgtype.Text
-	PublicPhone      pgtype.Text
-	LogoStorageKey   pgtype.Text
-	CoverStorageKey  pgtype.Text
-	PrimaryCuisineId pgtype.Text
-}
-
-// The merchant's profile values an outlet inherits (no row: nothing to inherit).
-func (q *Queries) MerchantProfileFacts(ctx context.Context, merchantID string) (MerchantProfileFactsRow, error) {
-	row := q.db.QueryRow(ctx, merchantProfileFacts, merchantID)
-	var i MerchantProfileFactsRow
-	err := row.Scan(
-		&i.DisplayName,
-		&i.Tagline,
-		&i.Description,
-		&i.PublicEmail,
-		&i.PublicPhone,
-		&i.LogoStorageKey,
-		&i.CoverStorageKey,
-		&i.PrimaryCuisineId,
-	)
-	return i, err
-}
-
 const outletCategoryOverrides = `-- name: OutletCategoryOverrides :many
-SELECT "businessCategoryId", "mode"::text AS "mode"
-FROM "OutletProfileBusinessCategory"
-WHERE "outletId" = $1
-ORDER BY "businessCategoryId"
+SELECT "outletId", "businessCategoryId", "mode"::text AS "mode" FROM "OutletProfileBusinessCategory"
+WHERE "outletId" = ANY($1::text[]) ORDER BY "outletId", "businessCategoryId"
 `
 
 type OutletCategoryOverridesRow struct {
+	OutletId           string
 	BusinessCategoryId string
 	Mode               string
 }
 
-func (q *Queries) OutletCategoryOverrides(ctx context.Context, outletID string) ([]OutletCategoryOverridesRow, error) {
-	rows, err := q.db.Query(ctx, outletCategoryOverrides, outletID)
+func (q *Queries) OutletCategoryOverrides(ctx context.Context, outletIds []string) ([]OutletCategoryOverridesRow, error) {
+	rows, err := q.db.Query(ctx, outletCategoryOverrides, outletIds)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +175,7 @@ func (q *Queries) OutletCategoryOverrides(ctx context.Context, outletID string) 
 	var items []OutletCategoryOverridesRow
 	for rows.Next() {
 		var i OutletCategoryOverridesRow
-		if err := rows.Scan(&i.BusinessCategoryId, &i.Mode); err != nil {
+		if err := rows.Scan(&i.OutletId, &i.BusinessCategoryId, &i.Mode); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -195,19 +187,18 @@ func (q *Queries) OutletCategoryOverrides(ctx context.Context, outletID string) 
 }
 
 const outletCuisineOverrides = `-- name: OutletCuisineOverrides :many
-SELECT "cuisineId", "mode"::text AS "mode"
-FROM "OutletProfileCuisine"
-WHERE "outletId" = $1
-ORDER BY "cuisineId"
+SELECT "outletId", "cuisineId", "mode"::text AS "mode" FROM "OutletProfileCuisine"
+WHERE "outletId" = ANY($1::text[]) ORDER BY "outletId", "cuisineId"
 `
 
 type OutletCuisineOverridesRow struct {
+	OutletId  string
 	CuisineId string
 	Mode      string
 }
 
-func (q *Queries) OutletCuisineOverrides(ctx context.Context, outletID string) ([]OutletCuisineOverridesRow, error) {
-	rows, err := q.db.Query(ctx, outletCuisineOverrides, outletID)
+func (q *Queries) OutletCuisineOverrides(ctx context.Context, outletIds []string) ([]OutletCuisineOverridesRow, error) {
+	rows, err := q.db.Query(ctx, outletCuisineOverrides, outletIds)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +206,7 @@ func (q *Queries) OutletCuisineOverrides(ctx context.Context, outletID string) (
 	var items []OutletCuisineOverridesRow
 	for rows.Next() {
 		var i OutletCuisineOverridesRow
-		if err := rows.Scan(&i.CuisineId, &i.Mode); err != nil {
+		if err := rows.Scan(&i.OutletId, &i.CuisineId, &i.Mode); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -290,14 +281,12 @@ func (q *Queries) OutletForProfile(ctx context.Context, arg OutletForProfilePara
 	return i, err
 }
 
-const outletProfileByOutlet = `-- name: OutletProfileByOutlet :one
-SELECT "outletId", "displayName", "tagline", "description", "publicEmail", "publicPhone",
-       "logoStorageKey", "coverStorageKey", "createdAt", "updatedAt"
-FROM "OutletProfile"
-WHERE "outletId" = $1
+const outletProfilesOf = `-- name: OutletProfilesOf :many
+SELECT "outletId", "displayName", "tagline", "description", "publicEmail", "publicPhone", "logoStorageKey", "coverStorageKey", "updatedAt"
+FROM "OutletProfile" WHERE "outletId" = ANY($1::text[])
 `
 
-type OutletProfileByOutletRow struct {
+type OutletProfilesOfRow struct {
 	OutletId        string
 	DisplayName     pgtype.Text
 	Tagline         pgtype.Text
@@ -306,26 +295,37 @@ type OutletProfileByOutletRow struct {
 	PublicPhone     pgtype.Text
 	LogoStorageKey  pgtype.Text
 	CoverStorageKey pgtype.Text
-	CreatedAt       pgtype.Timestamp
 	UpdatedAt       pgtype.Timestamp
 }
 
-func (q *Queries) OutletProfileByOutlet(ctx context.Context, outletID string) (OutletProfileByOutletRow, error) {
-	row := q.db.QueryRow(ctx, outletProfileByOutlet, outletID)
-	var i OutletProfileByOutletRow
-	err := row.Scan(
-		&i.OutletId,
-		&i.DisplayName,
-		&i.Tagline,
-		&i.Description,
-		&i.PublicEmail,
-		&i.PublicPhone,
-		&i.LogoStorageKey,
-		&i.CoverStorageKey,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
+func (q *Queries) OutletProfilesOf(ctx context.Context, outletIds []string) ([]OutletProfilesOfRow, error) {
+	rows, err := q.db.Query(ctx, outletProfilesOf, outletIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OutletProfilesOfRow
+	for rows.Next() {
+		var i OutletProfilesOfRow
+		if err := rows.Scan(
+			&i.OutletId,
+			&i.DisplayName,
+			&i.Tagline,
+			&i.Description,
+			&i.PublicEmail,
+			&i.PublicPhone,
+			&i.LogoStorageKey,
+			&i.CoverStorageKey,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateOutletProfile = `-- name: UpdateOutletProfile :execrows

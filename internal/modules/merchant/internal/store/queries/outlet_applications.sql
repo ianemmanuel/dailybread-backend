@@ -117,9 +117,6 @@ SET "status" = 'PENDING_ACTIVATION', "decommissionedAt" = NULL, "decommissionRea
 WHERE "id" = @id AND "merchantId" = @merchant_id AND "status" = 'DECOMMISSIONED'
 RETURNING *;
 
--- name: InspectionPolicyOf :one
-SELECT "outletInspectionPolicy"::text FROM "Country" WHERE "id" = @country_id;
-
 -- name: ListOutletApplications :many
 -- The ERP's outlet queue; filters and scope as ListApplications.
 SELECT a."id", a."merchantId", a."countryId", a."kind"::text AS "kind", a."outletId", a."name", a."addressLine1", a."status"::text AS "status",

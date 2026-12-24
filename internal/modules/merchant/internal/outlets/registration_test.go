@@ -54,9 +54,8 @@ type regFx struct {
 
 func newRegFx(t *testing.T) *regFx {
 	f := newFixture(t)
-	user := f.one(`SELECT "id" FROM "MerchantUser" WHERE "externalAuthId" = 'user_zz_out'`)
 	g := &regGeo{allowed: true}
-	return &regFx{fixture: f, geo: g, user: user,
+	return &regFx{fixture: f, geo: g, user: f.User,
 		h: &Registration{Store: f.st, Geography: g, Now: func() time.Time { return f.clock }}}
 }
 
@@ -65,7 +64,7 @@ func (f *regFx) call(hf httpx.HandlerFunc, method, id, body string) outletResp {
 	req := httptest.NewRequest(method, "/x", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.SetPathValue("id", id)
-	req = req.WithContext(merchanttest.WithMerchant(req.Context(), f.user, f.merchant))
+	req = req.WithContext(merchanttest.WithMerchant(req.Context(), f.user, f.Merchant))
 	rec := httptest.NewRecorder()
 	if err := hf(rec, req); err != nil {
 		httpx.WriteError(rec, req, err)
@@ -80,7 +79,7 @@ func (f *regFx) call(hf httpx.HandlerFunc, method, id, body string) outletResp {
 // how one comes to exist).
 func (f *regFx) existing(name string, lat, lng float64, main bool) string {
 	return f.one(`INSERT INTO "Outlet" ("merchantId","cityId","name","addressLine1","latitude","longitude","deliveryRadius","isMainOutlet")
-		VALUES ($1,$2,$3,'1 Road',$4,$5,5,$6) RETURNING "id"`, f.merchant, f.city, name, lat, lng, main)
+		VALUES ($1,$2,$3,'1 Road',$4,$5,5,$6) RETURNING "id"`, f.Merchant, f.City, name, lat, lng, main)
 }
 
 func expect(t *testing.T, o outletResp, status int, code string) {
@@ -131,7 +130,7 @@ func TestSetPrimaryKeepsExactlyOne(t *testing.T) {
 	a := f.existing("Westlands", -1.2, 36.8, true)
 	b := f.existing("Karen", -1.3, 36.9, false)
 	expect(t, f.call(f.h.SetPrimary, "POST", b, ``), 200, "")
-	if n := f.one(`SELECT string_agg("name", ',' ORDER BY "name") FROM "Outlet" WHERE "merchantId" = $1 AND "isMainOutlet"`, f.merchant); n != "Karen" {
+	if n := f.one(`SELECT string_agg("name", ',' ORDER BY "name") FROM "Outlet" WHERE "merchantId" = $1 AND "isMainOutlet"`, f.Merchant); n != "Karen" {
 		t.Fatalf("main: %s", n)
 	}
 	expect(t, f.call(f.h.SetPrimary, "POST", "nope", ``), 404, "NOT_FOUND")

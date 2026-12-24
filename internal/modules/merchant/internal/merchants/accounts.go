@@ -356,10 +356,6 @@ func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	live, err := h.Sessions.GoLive(ctx, m.ID)
-	if err != nil {
-		return err
-	}
 	var legal *LegalEntity
 	if m.LegalEntityId.Valid {
 		le, err := h.Store.Q.LegalEntityByID(ctx, m.LegalEntityId.String)
@@ -409,7 +405,7 @@ func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 			ID     string `json:"id"`
 			Status string `json:"status"`
 		}{ID: m.ApplicationId, Status: m.ApplicationStatus},
-		User: user, Outlets: outlets, Count: outletCount{Outlets: m.OutletCount}, GoLiveStatus: live,
+		User: user, Outlets: outlets, Count: outletCount{Outlets: m.OutletCount}, SetupStatus: h.Sessions.Setup(ctx, m.ID),
 		LegalEntity: legal, OpenSuspensions: open, IdentityReleasedAt: ts(m.IdentityReleasedAt),
 	})
 }
@@ -426,7 +422,7 @@ type detailAccount struct {
 	User            *detailUser          `json:"user"`
 	Outlets         []detailOutlet       `json:"outlets"`
 	Count           outletCount          `json:"_count"`
-	GoLiveStatus    session.GoLiveStatus `json:"goLiveStatus"`
+	SetupStatus     *session.SetupStatus `json:"setupStatus"`
 	LegalEntity     *LegalEntity         `json:"legalEntity"`
 	OpenSuspensions []openSuspension     `json:"openSuspensions"`
 	// IdentityReleasedAt: the ban was overturned, so the business may apply again.

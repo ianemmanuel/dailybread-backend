@@ -14,76 +14,39 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/iamtest/admintest"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/merchants"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/ports"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/testdb"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/tradetest"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
 
-type fakeGeo struct {
-	ok      bool
-	reasons []string
-	err     error
-}
-
-func (g *fakeGeo) OrderingAt(context.Context, store.PgTx, float64, float64, time.Time) (bool, []string, error) {
-	return g.ok, g.reasons, g.err
-}
-
-// fakeClearance is Compliance's live verdict. The stored column is ignored.
-type fakeClearance struct {
-	status string
-	err    error
-}
-
-func (c *fakeClearance) Status(context.Context, store.PgTx, string, time.Time) (string, error) {
-	return c.status, c.err
-}
-
 type fixture struct {
-	clr      *fakeClearance
-	t        *testing.T
-	db       pgx.Tx
-	h        *Lifecycle
-	st       *store.Store
-	geo      *fakeGeo
-	clock    time.Time
-	admin    string
-	country  string
-	merchant string
-	city     string
+	*tradetest.Seed
+	facts *tradetest.Facts
+	t     *testing.T
+	db    pgx.Tx
+	h     *Lifecycle
+	st    *store.Store
+	clock time.Time
+	admin string
 }
 
-func (f *fixture) one(sql string, args ...any) string {
-	f.t.Helper()
-	var v string
-	if err := f.db.QueryRow(context.Background(), sql, args...).Scan(&v); err != nil {
-		f.t.Fatalf("%v\n%s", err, sql)
-	}
-	return v
-}
+func (f *fixture) one(sql string, args ...any) string { f.t.Helper(); return f.One(sql, args...) }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	tx := testdb.Tx(t)
-	f := &fixture{t: t, db: tx, clock: time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC), geo: &fakeGeo{ok: true}}
-	f.st = store.New(tx, nil)
-	f.clr = &fakeClearance{status: "CLEARED"}
-	f.h = &Lifecycle{Store: f.st, Geography: f.geo, Clearance: f.clr, Now: func() time.Time { return f.clock }}
-	f.admin = f.one(`INSERT INTO "AdminUser" ("email","firstName","lastName") VALUES ('zz-outlet-admin@example.test','Z','Z') RETURNING "id"`)
-	f.country = f.one(`INSERT INTO "Country" ("name","code","currency","phoneCode","slug") VALUES ('ZZ Out A','ZZOA','KES','+99961','zz-out-a') RETURNING "id"`)
-	f.city = f.one(`INSERT INTO "City" ("name","countryId","status") VALUES ('ZZ Out City',$1,'ACTIVE') RETURNING "id"`, f.country)
-	mtype := f.one(`INSERT INTO "MerchantType" ("name","slug") VALUES ('ZZ Out Type','zz-out-type') RETURNING "id"`)
-	user := f.one(`INSERT INTO "MerchantUser" ("externalAuthId","email") VALUES ('user_zz_out','zz-out@example.test') RETURNING "id"`)
-	app := f.one(`INSERT INTO "MerchantApplication" ("countryId","merchantTypeId","userId","status") VALUES ($1,$2,$3,'APPROVED') RETURNING "id"`, f.country, mtype, user)
-	f.merchant = f.one(`INSERT INTO "MerchantAccount" ("merchantTypeId","applicationId","countryId","legalBusinessName","businessEmail",
-		"businessPhone","ownerFirstName","ownerLastName","businessAddress","userId")
-		VALUES ($1,$2,$3,'ZZ Out Ltd','zz-out-biz@example.test','+99960','Z','Z','Somewhere',$4) RETURNING "id"`, mtype, app, f.country, user)
+	f := &fixture{t: t, db: tx, clock: time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC), facts: tradetest.Good(), Seed: tradetest.New(t, tx, "61")}
+	f.st, f.admin = store.New(tx, nil), f.Admin
+	f.h = &Lifecycle{Store: f.st, Readiness: f.facts.Assessor(), Now: func() time.Time { return f.clock }}
 	return f
 }
 
 func (f *fixture) outlet(status string) string {
-	return f.one(`INSERT INTO "Outlet" ("merchantId","cityId","name","addressLine1","latitude","longitude","status","isMainOutlet")
-		VALUES ($1,$2,'ZZ Outlet','1 Road',-1.28,36.82,$3,true) RETURNING "id"`, f.merchant, f.city, status)
+	id := f.Outlet("ZZ Outlet", status)
+	f.Exec(`UPDATE "Outlet" SET "isMainOutlet" = true WHERE "id" = $1`, id)
+	return id
 }
 
 type resp struct {
@@ -170,24 +133,28 @@ func TestManualActivation(t *testing.T) {
 	// Blockers: the outlet's own, the merchant's state, and Geography.
 	// The stored value says CLEARED; the live verdict says otherwise, and wins.
 	f.one(`UPDATE "Outlet" SET "clearanceStatus" = 'CLEARED', "reviewStatus" = 'MANUALLY_REJECTED' WHERE "id" = $1 RETURNING "id"`, o)
-	f.clr.status = "PENDING_DOCUMENTS"
-	f.geo.ok, f.geo.reasons = false, []string{"ORDERING_NOT_ACTIVATED"}
+	f.facts.Verdict.Cleared = false
+	f.facts.Place.Ordering = ports.Capability{Reasons: []string{"ORDERING_NOT_ACTIVATED"}}
+	f.facts.Listings, f.facts.Money.Met = 0, false
 	r := f.call(g, f.h.Activate, o, ``)
 	want(t, r, 409, "OUTLET_NOT_READY")
 	var got []string
 	for _, e := range r.Errors {
 		got = append(got, e.Message)
 	}
-	if strings.Join(got, ",") != "PENDING_DOCUMENTS,REVIEW_REJECTED,ORDERING_NOT_ACTIVATED" {
+	// The unverified payout account is not among them: an admin decides on it.
+	if strings.Join(got, ",") != "REVIEW_REJECTED,PENDING_DOCUMENTS,ORDERING_NOT_ACTIVATED,NOTHING_TO_SELL" {
 		t.Fatalf("blockers: %v", got)
 	}
-	f.geo.err = errors.New("down")
-	want(t, f.call(g, f.h.Activate, o, ``), 503, "GEOGRAPHY_UNAVAILABLE")
-	f.geo.err, f.geo.ok = nil, true
-	// Compliance that cannot answer is never approval.
-	f.clr.err = errors.New("down")
-	want(t, f.call(g, f.h.Activate, o, ``), 503, "CLEARANCE_UNAVAILABLE")
-	f.clr.err, f.clr.status = nil, "CLEARED"
+	*f.facts = *tradetest.Good()
+	// A module that cannot answer is never approval.
+	for code, broken := range map[string]*error{"GEOGRAPHY_UNAVAILABLE": &f.facts.GeographyErr, "CLEARANCE_UNAVAILABLE": &f.facts.ComplianceErr,
+		"FINANCE_UNAVAILABLE": &f.facts.FinanceErr, "CATALOGUE_UNAVAILABLE": &f.facts.CatalogueErr} {
+		*broken = errors.New("down")
+		want(t, f.call(g, f.h.Activate, o, ``), 503, code)
+		*broken = nil
+	}
+	f.facts.Money.Met = false
 	f.one(`UPDATE "Outlet" SET "clearanceStatus" = 'PENDING_DOCUMENTS', "reviewStatus" = 'AUTO_APPROVED' WHERE "id" = $1 RETURNING "id"`, o)
 	// A suspension recorded while pending applies on activation.
 	want(t, f.call(g, f.h.Suspend, o, `{"reason":"pending check"}`), 200, "")
@@ -203,17 +170,21 @@ func TestManualActivation(t *testing.T) {
 	if s := f.one(`SELECT "status"::text||'/'||("activatedAt" IS NOT NULL)::text||'/'||("activatedByAdminId" = $2)::text FROM "Outlet" WHERE "id" = $1`, o, f.admin); s != "ACTIVE/true/true" {
 		t.Fatalf("after activation: %s", s)
 	}
+	// What the admin decided in spite of is on record.
+	if s := f.one(`SELECT "metadata"->'decided'->>0||','||("metadata"->'decided'->>1)||','||("metadata"->>'automatic') FROM "AuditLog" WHERE "action" = 'outlet.activated' AND "entityId" = $1`, o); s != "SUSPENSION_OPEN,PAYOUT_ACCOUNT_UNVERIFIED,false" {
+		t.Fatalf("on record: %s", s)
+	}
 }
 
 func TestOutletScope(t *testing.T) {
 	f := newFixture(t)
 	o := f.outlet("ACTIVE")
 	other := f.one(`INSERT INTO "Country" ("name","code","currency","phoneCode","slug") VALUES ('ZZ Out B','ZZOB','KES','+99962','zz-out-b') RETURNING "id"`)
-	for _, s := range []iam.Scope{iam.CountryScope(other), iam.MarketScope("area", f.country), iam.NoScope} {
+	for _, s := range []iam.Scope{iam.CountryScope(other), iam.MarketScope("area", f.Country), iam.NoScope} {
 		want(t, f.call(s, f.h.Suspend, o, `{"reason":"x"}`), 404, "NOT_FOUND")
 		want(t, f.call(s, f.h.Decommission, o, `{"reason":"x"}`), 404, "NOT_FOUND")
 	}
-	want(t, f.call(iam.CountryScope(f.country), f.h.Suspend, o, `{"reason":"x"}`), 200, "")
+	want(t, f.call(iam.CountryScope(f.Country), f.h.Suspend, o, `{"reason":"x"}`), 200, "")
 	want(t, f.call(iam.GlobalScope, f.h.Suspend, "no-such-outlet", `{"reason":"x"}`), 404, "NOT_FOUND")
 }
 
@@ -257,13 +228,4 @@ func TestNoQueryMovesAnOutletToAnotherMerchant(t *testing.T) {
 			}
 		}
 	}
-}
-
-type fakeInspections struct {
-	ok  bool
-	err error
-}
-
-func (i *fakeInspections) InspectionValid(context.Context, store.PgTx, string, time.Time) (bool, error) {
-	return i.ok, i.err
 }

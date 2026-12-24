@@ -99,8 +99,7 @@
 
 	# Merchant Management Part 1 (docs/merchant/PLAN.md 1.10): the team and
 	# invitation API (new, all methods); the merchant account lifecycle and
-	# legal entities; the outlet lifecycle (POST only: the outlet reads
-	# stay in Express).
+	# legal entities.
 	# A named matcher ANDs different matcher types, so paths and the regexp
 	# are two matchers.
 	@goMerchantTeam {
@@ -119,15 +118,18 @@
 	handle @goMerchantDirectory {
 		reverse_proxy {$GO_UPSTREAM}
 	}
-	# Outlet profile overrides (PLAN 1.9): new routes, Go only.
-	@goOutletProfile {
-		path_regexp ^/api/(merchant/v1/outlets|admin/v1/merchants/outlets)/[^/]+/profile/?$
+	# Outlets (PLAN Parts 1-4): every method and sub-path, in both apps, with a
+	# merchant's business hours and the ERP's readiness policies. Express has no
+	# route under them, so a retired address (deactivate, close-temporarily)
+	# answers 404 from Go instead of falling back.
+	@goOutlets {
+		path_regexp ^/api/(merchant/v1/(outlets|operating-hours)|admin/v1/merchants/(outlets|readiness-policies))(/.*)?$
 	}
-	handle @goOutletProfile {
+	handle @goOutlets {
 		reverse_proxy {$GO_UPSTREAM}
 	}
 	@goMerchantLifecycle {
-		path_regexp ^/api/admin/v1/merchants/(accounts/[^/]+/(suspend|reinstate|ban|unban|legal-entity)|outlets/[^/]+/(suspend|reinstate|ban|unban|decommission|activate))/?$
+		path_regexp ^/api/admin/v1/merchants/accounts/[^/]+/(suspend|reinstate|ban|unban|legal-entity)/?$
 	}
 	handle @goMerchantLifecycle {
 		reverse_proxy {$GO_UPSTREAM}
@@ -161,38 +163,21 @@
 		reverse_proxy {$EXPRESS_UPSTREAM}
 	}
 	@goComplianceMerchant {
-		path_regexp ^/api/merchant/v1/((documents|account-documents)(/.*)?|outlets/[^/]+/(documents|inspections)(/.*)?)$
+		path_regexp ^/api/merchant/v1/(documents|account-documents)(/.*)?$
 	}
 	handle @goComplianceMerchant {
 		reverse_proxy {$GO_UPSTREAM}
 	}
 	@goComplianceAdmin {
-		path_regexp ^/api/admin/v1/(document-types(/.*)?|merchants/((documents|outlet-documents|outlet-inspections|compliance)(/.*)?|accounts/[^/]+/documents/?|outlets/[^/]+/(documents|inspections)(/.*)?))$
+		path_regexp ^/api/admin/v1/(document-types(/.*)?|merchants/((documents|outlet-documents|outlet-inspections|compliance)(/.*)?|accounts/[^/]+/documents/?))$
 	}
 	handle @goComplianceAdmin {
 		reverse_proxy {$GO_UPSTREAM}
 	}
-	# Outlet editing and the primary outlet (PLAN 1.8). The reads,
-	# availability and hours under /outlets stay Express's, so these
-	# are matched by method AND path.
-	@goOutletEdit {
-		method PATCH
-		path_regexp ^/api/merchant/v1/outlets/[^/]+/?$
-	}
-	handle @goOutletEdit {
-		reverse_proxy {$GO_UPSTREAM}
-	}
-	@goOutletPrimary {
-		method POST
-		path_regexp ^/api/merchant/v1/outlets/[^/]+/set-primary/?$
-	}
-	handle @goOutletPrimary {
-		reverse_proxy {$GO_UPSTREAM}
-	}
-	# The ERP's profile and outlet review decisions (PLAN 1.7, 1.8).
+	# The ERP's profile review decisions (PLAN 1.7).
 	@goMerchantReview {
 		method POST
-		path_regexp ^/api/admin/v1/merchants/(profiles|outlets)/[^/]+/(approve|reject)/?$
+		path_regexp ^/api/admin/v1/merchants/profiles/[^/]+/(approve|reject)/?$
 	}
 	handle @goMerchantReview {
 		reverse_proxy {$GO_UPSTREAM}

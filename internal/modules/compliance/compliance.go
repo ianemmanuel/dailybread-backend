@@ -31,7 +31,6 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/state"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
-	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/mail"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
@@ -202,14 +201,10 @@ func (m *Module) OutletState(ctx context.Context, db DB, outletID string, now ti
 }
 
 // OutletClearance is the live verdict for an outlet now, from its documents
-// (never the stored value), read on db: a caller in a transaction passes that.
-// An error is never approval.
+// (never the stored value) and its inspections, read on db: a caller in a
+// transaction passes that. An error is never approval.
 func (m *Module) OutletClearance(ctx context.Context, db DB, outletID string, now time.Time) (ClearanceVerdict, error) {
-	s, err := m.state.Outlet(ctx, db, outletID, now)
-	if err != nil {
-		return ClearanceVerdict{}, err
-	}
-	return s.Verdict(), nil
+	return m.state.Clearance(ctx, db, outletID, now)
 }
 
 // RecomputeOutletClearance settles the outlet: its stored clearance, cases,
@@ -220,12 +215,6 @@ func (m *Module) RecomputeOutletClearance(ctx context.Context, outletID string, 
 		return ClearanceVerdict{}, err
 	}
 	return s.Verdict(), nil
-}
-
-// OutletInspectionValid reports whether the outlet's latest completed
-// inspection passed or was waived, and has not lapsed; read on db.
-func (*Module) OutletInspectionValid(ctx context.Context, db DB, outletID string, now time.Time) (bool, error) {
-	return state.InspectionValid(ctx, db, outletID, now)
 }
 
 // ApplicationRequirements is what an application needs and where each document
@@ -325,9 +314,6 @@ func (*Module) Name() string { return "compliance" }
 
 // RegisterRoutes implements app.Module.
 func (m *Module) RegisterRoutes(r httpx.Routes) {
-	// The one internal route left: the Express reads that still show an
-	// outlet's clearance, until Part 4 (never routed by the gateway).
-	r.Internal.Handle("GET /internal/v1/compliance/outlets/{outletId}/clearance", auth.Required, m.state.ClearanceOf)
 	m.merchantRoutes(r)
 	m.adminRoutes(r)
 }

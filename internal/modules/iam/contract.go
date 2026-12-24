@@ -114,6 +114,8 @@ const (
 	PermMerchantsOutletApplicationsOverride          = admin.PermMerchantsOutletApplicationsOverride
 	PermSettingsOperatingFormatsRead                 = admin.PermSettingsOperatingFormatsRead
 	PermSettingsOperatingFormatsManage               = admin.PermSettingsOperatingFormatsManage
+	PermSettingsOutletReadinessRead                  = admin.PermSettingsOutletReadinessRead
+	PermSettingsOutletReadinessManage                = admin.PermSettingsOutletReadinessManage
 	PermMerchantsDocumentsReview                     = admin.PermMerchantsDocumentsReview
 	PermMerchantsInspectionsWaive                    = admin.PermMerchantsInspectionsWaive
 	PermMerchantsApplicationsReevaluateRequirements  = admin.PermMerchantsApplicationsReevaluateRequirements

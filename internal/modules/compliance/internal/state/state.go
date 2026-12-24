@@ -376,15 +376,6 @@ func Inspected(ctx context.Context, q *sqlc.Queries, outletID, policy string, no
 	return out, nil
 }
 
-// InspectionValid says whether an outlet's inspection stands now, read on db.
-func InspectionValid(ctx context.Context, db store.DB, outletID string, now time.Time) (bool, error) {
-	i, err := Inspected(ctx, sqlc.New(db), outletID, "", now)
-	if err != nil {
-		return false, err
-	}
-	return i.Valid, nil
-}
-
 // Service reads and settles.
 type Service struct {
 	Store       *store.Store

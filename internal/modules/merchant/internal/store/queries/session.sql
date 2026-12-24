@@ -21,29 +21,8 @@ WHERE a."userId" = $1
 ORDER BY (a."status" IN ('DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'NEEDS_REVISION')) DESC, a."createdAt" DESC, a."id"
 LIMIT 1;
 
--- name: VerifiedPayoutAccountCount :one
--- getMerchantGoLiveStatus (merchant.profile.service.ts) from here down.
-SELECT count(*) FROM "MerchantPayoutAccount"
-WHERE "merchantId" = $1 AND "isActive" AND "deletedAt" IS NULL AND "verificationStatus" = 'VERIFIED';
-
--- name: CurrentPayoutAccountState :one
--- The default account, else the most recently added active one. Prisma's
--- ORDER BY, with its tie left to Postgres as Express leaves it.
-SELECT "verificationStatus"::text
-FROM "MerchantPayoutAccount"
-WHERE "merchantId" = $1 AND "isActive" AND "deletedAt" IS NULL
-ORDER BY "isDefault" DESC, "createdAt" DESC
-LIMIT 1;
-
--- name: SellingOutletCount :one
--- An outlet that counts towards going live; notTemporarilyClosedWhere at @now.
-SELECT count(*) FROM "Outlet"
-WHERE "merchantId" = @merchant_id AND "deletedAt" IS NULL AND "merchantDisabledAt" IS NULL
-  AND "status" = 'ACTIVE' AND "adminStatus" = 'ACTIVE' AND "clearanceStatus" = 'CLEARED' AND "reviewStatus" <> 'MANUALLY_REJECTED'
-  AND ("temporarilyClosedUntil" IS NULL OR "temporarilyClosedUntil" <= @now);
-
--- name: ProfileForAccount :one
-SELECT "isPublished", "reviewStatus"::text FROM "MerchantProfile" WHERE "merchantAccountId" = $1;
+-- name: ProfileReviewOf :one
+SELECT "reviewStatus"::text FROM "MerchantProfile" WHERE "merchantAccountId" = @merchant_id;
 
 -- name: HasOpenAppeal :one
 -- hasOpenAppealIssuesForCountries (admin.merchant.appeal.service.ts): the

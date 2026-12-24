@@ -17,37 +17,28 @@ FROM "Outlet" o
 JOIN "MerchantAccount" m ON m."id" = o."merchantId"
 WHERE o."id" = @outlet_id AND o."deletedAt" IS NULL;
 
--- name: MerchantProfileFacts :one
--- The merchant's profile values an outlet inherits (no row: nothing to inherit).
-SELECT "displayName", "tagline", "description", "publicEmail", "publicPhone",
-       "logoStorageKey", "coverStorageKey", "primaryCuisineId"
-FROM "MerchantProfile"
-WHERE "merchantAccountId" = @merchant_id;
+-- name: MerchantProfileFacts :many
+-- What outlets inherit. The primary cuisine is a cuisine of the profile even
+-- when it was not listed among them.
+SELECT p."merchantAccountId" AS "merchantId", p."displayName", p."tagline", p."description", p."publicEmail", p."publicPhone",
+       p."logoStorageKey", p."coverStorageKey",
+       ARRAY(SELECT c."businessCategoryId" FROM "MerchantProfileBusinessCategory" c WHERE c."merchantProfileId" = p."id" ORDER BY 1)::text[] AS "categoryIds",
+       ARRAY(SELECT c."cuisineId" FROM "MerchantProfileCuisine" c WHERE c."merchantProfileId" = p."id"
+             UNION SELECT p."primaryCuisineId" WHERE p."primaryCuisineId" IS NOT NULL ORDER BY 1)::text[] AS "cuisineIds"
+FROM "MerchantProfile" p
+WHERE p."merchantAccountId" = ANY(@merchant_ids::text[]);
 
--- name: MerchantBusinessCategoryIDs :many
-SELECT pbc."businessCategoryId"
-FROM "MerchantProfileBusinessCategory" pbc
-JOIN "MerchantProfile" p ON p."id" = pbc."merchantProfileId"
-WHERE p."merchantAccountId" = @merchant_id
-ORDER BY pbc."businessCategoryId";
-
--- name: OutletProfileByOutlet :one
-SELECT "outletId", "displayName", "tagline", "description", "publicEmail", "publicPhone",
-       "logoStorageKey", "coverStorageKey", "createdAt", "updatedAt"
-FROM "OutletProfile"
-WHERE "outletId" = @outlet_id;
+-- name: OutletProfilesOf :many
+SELECT "outletId", "displayName", "tagline", "description", "publicEmail", "publicPhone", "logoStorageKey", "coverStorageKey", "updatedAt"
+FROM "OutletProfile" WHERE "outletId" = ANY(@outlet_ids::text[]);
 
 -- name: OutletCategoryOverrides :many
-SELECT "businessCategoryId", "mode"::text AS "mode"
-FROM "OutletProfileBusinessCategory"
-WHERE "outletId" = @outlet_id
-ORDER BY "businessCategoryId";
+SELECT "outletId", "businessCategoryId", "mode"::text AS "mode" FROM "OutletProfileBusinessCategory"
+WHERE "outletId" = ANY(@outlet_ids::text[]) ORDER BY "outletId", "businessCategoryId";
 
 -- name: OutletCuisineOverrides :many
-SELECT "cuisineId", "mode"::text AS "mode"
-FROM "OutletProfileCuisine"
-WHERE "outletId" = @outlet_id
-ORDER BY "cuisineId";
+SELECT "outletId", "cuisineId", "mode"::text AS "mode" FROM "OutletProfileCuisine"
+WHERE "outletId" = ANY(@outlet_ids::text[]) ORDER BY "outletId", "cuisineId";
 
 -- name: InsertOutletProfile :exec
 INSERT INTO "OutletProfile" ("outletId", "merchantId", "displayName", "tagline", "description", "publicEmail",

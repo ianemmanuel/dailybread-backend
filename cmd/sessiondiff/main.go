@@ -298,8 +298,8 @@ func describe(realm string, body []byte) string {
 	switch realm {
 	case "merchant":
 		s, _ := b.Data["state"].(string)
-		if live, ok := b.Data["goLiveStatus"].(map[string]any); ok {
-			s += fmt.Sprintf(" canGoLive=%v", live["canGoLive"])
+		if live, ok := b.Data["setupStatus"].(map[string]any); ok {
+			s += fmt.Sprintf(" operational=%v", live["operational"])
 		}
 		return "state=" + s
 	case "admin":

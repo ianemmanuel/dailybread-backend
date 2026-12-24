@@ -57,6 +57,9 @@ const (
 	PermMerchantsOutletApplicationsOverride          PermissionKey = "merchants:outlet_applications:override_requirements"
 	PermSettingsOperatingFormatsRead                 PermissionKey = "settings:operating_formats:read"
 	PermSettingsOperatingFormatsManage               PermissionKey = "settings:operating_formats:manage"
+	// Merchant Management Part 4: what an outlet needs before it may trade.
+	PermSettingsOutletReadinessRead   PermissionKey = "settings:outlet_readiness:read"
+	PermSettingsOutletReadinessManage PermissionKey = "settings:outlet_readiness:manage"
 	// Merchant Management Part 3: documents and compliance.
 	PermMerchantsDocumentsReview                    PermissionKey = "merchants:documents:review"
 	PermMerchantsInspectionsWaive                   PermissionKey = "merchants:inspections:waive"
@@ -149,6 +152,8 @@ var GoPermissionKeys = []PermissionKey{
 	PermMerchantsOutletApplicationsOverride,
 	PermSettingsOperatingFormatsRead,
 	PermSettingsOperatingFormatsManage,
+	PermSettingsOutletReadinessRead,
+	PermSettingsOutletReadinessManage,
 	PermMerchantsDocumentsReview,
 	PermMerchantsInspectionsWaive,
 	PermMerchantsApplicationsReevaluateRequirements,

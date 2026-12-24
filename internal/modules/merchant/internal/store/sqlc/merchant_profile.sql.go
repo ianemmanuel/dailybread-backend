@@ -542,25 +542,10 @@ func (q *Queries) ProfileDietaryTags(ctx context.Context, profileID string) ([]P
 	return items, nil
 }
 
-const publishProfile = `-- name: PublishProfile :exec
-UPDATE "MerchantProfile" SET "isPublished" = true, "publishedAt" = $1, "updatedAt" = $1 WHERE "id" = $2
-`
-
-type PublishProfileParams struct {
-	Now pgtype.Timestamp
-	ID  string
-}
-
-func (q *Queries) PublishProfile(ctx context.Context, arg PublishProfileParams) error {
-	_, err := q.db.Exec(ctx, publishProfile, arg.Now, arg.ID)
-	return err
-}
-
 const rejectProfile = `-- name: RejectProfile :exec
 UPDATE "MerchantProfile"
 SET "reviewStatus" = 'MANUALLY_REJECTED', "reviewedAt" = $1, "reviewedByAdminId" = $2,
-    "rejectionReason" = $3, "isPublished" = false,
-    "publishedAt" = CASE WHEN "isPublished" THEN NULL ELSE "publishedAt" END, "updatedAt" = $1
+    "rejectionReason" = $3, "updatedAt" = $1
 WHERE "id" = $4
 `
 
@@ -571,8 +556,6 @@ type RejectProfileParams struct {
 	ID      string
 }
 
-// A rejection force-unpublishes. publishedAt stays when the profile was not
-// live (as in Express); it is cleared only when the rejection takes it down.
 func (q *Queries) RejectProfile(ctx context.Context, arg RejectProfileParams) error {
 	_, err := q.db.Exec(ctx, rejectProfile,
 		arg.Now,
@@ -580,20 +563,6 @@ func (q *Queries) RejectProfile(ctx context.Context, arg RejectProfileParams) er
 		arg.Reason,
 		arg.ID,
 	)
-	return err
-}
-
-const unpublishProfile = `-- name: UnpublishProfile :exec
-UPDATE "MerchantProfile" SET "isPublished" = false, "updatedAt" = $1 WHERE "id" = $2
-`
-
-type UnpublishProfileParams struct {
-	Now pgtype.Timestamp
-	ID  string
-}
-
-func (q *Queries) UnpublishProfile(ctx context.Context, arg UnpublishProfileParams) error {
-	_, err := q.db.Exec(ctx, unpublishProfile, arg.Now, arg.ID)
 	return err
 }
 

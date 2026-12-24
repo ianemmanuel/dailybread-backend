@@ -5,10 +5,11 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/ports"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/trading"
 )
 
-// Ported from loadMerchantContext's deriveState and getMerchantGoLiveStatus.
+// Ported from loadMerchantContext's deriveState.
 
 func TestLifecycleState(t *testing.T) {
 	for _, c := range []struct {
@@ -34,28 +35,30 @@ func TestLifecycleState(t *testing.T) {
 	}
 }
 
-func TestGoLive(t *testing.T) {
-	clear := &sqlc.ProfileForAccountRow{IsPublished: true, ReviewStatus: "MANUALLY_APPROVED"}
-	flagged := &sqlc.ProfileForAccountRow{ReviewStatus: "FLAGGED"}
+func TestSetupStatus(t *testing.T) {
+	trades, active, waiting := trading.Outlet{Status: "ACTIVE"}, trading.Outlet{Status: "ACTIVE", Reasons: []string{trading.NothingToSell}}, trading.Outlet{Status: "PENDING_ACTIVATION", Reasons: []string{trading.PendingActivation}}
 	for _, c := range []struct {
-		name     string
-		payout   bool
-		outlet   bool
-		profile  *sqlc.ProfileForAccountRow
-		blockers []string
+		name                string
+		paid                bool
+		review              string
+		outlets             []trading.Outlet
+		operational, active bool
+		outstanding         []string
 	}{
-		{"ready", true, true, clear, []string{}},
-		{"nothing", false, false, nil, []string{"VERIFIED_PAYOUT_ACCOUNT", "PROFILE", "OUTLET"}},
-		{"profile under review", true, true, flagged, []string{"PROFILE_UNDER_REVIEW"}},
+		{"selling", true, "MANUALLY_APPROVED", []trading.Outlet{waiting, trades}, true, true, []string{}},
+		{"selling without a verified payout account", false, "AUTO_APPROVED", []trading.Outlet{trades}, true, true, []string{"VERIFIED_PAYOUT_ACCOUNT"}},
+		{"active with nothing to sell", true, "AUTO_APPROVED", []trading.Outlet{active}, false, true, []string{}},
+		{"nothing", false, "", nil, false, false, []string{"VERIFIED_PAYOUT_ACCOUNT", "PROFILE", "OUTLET"}},
+		{"profile under review", true, "FLAGGED", []trading.Outlet{waiting}, false, false, []string{"PROFILE_UNDER_REVIEW", "OUTLET"}},
 	} {
-		s := goLive(c.payout, "VERIFIED", c.outlet, c.profile)
-		if !reflect.DeepEqual(s.Blockers, c.blockers) || s.CanGoLive != (len(c.blockers) == 0) {
+		s := setupOf(ports.Prerequisites{Met: c.paid}, c.review, c.outlets)
+		if s.Operational != c.operational || s.HasActiveOutlet != c.active || !reflect.DeepEqual(s.Outstanding, c.outstanding) {
 			t.Errorf("%s: %+v", c.name, s)
 		}
 	}
-	b, _ := json.Marshal(goLive(false, "NONE", false, nil))
-	want := `{"hasVerifiedPayoutAccount":false,"payoutAccountState":"NONE","hasActiveOutlet":false,"hasProfile":false,` +
-		`"isProfileReviewClear":false,"isPublished":false,"canGoLive":false,"blockers":["VERIFIED_PAYOUT_ACCOUNT","PROFILE","OUTLET"]}`
+	b, _ := json.Marshal(setupOf(ports.Prerequisites{AccountState: "NONE"}, "", nil))
+	want := `{"hasVerifiedPayoutAccount":false,"payoutAccountState":"NONE","hasProfile":false,"isProfileReviewClear":false,` +
+		`"hasActiveOutlet":false,"operational":false,"outstanding":["VERIFIED_PAYOUT_ACCOUNT","PROFILE","OUTLET"]}`
 	if string(b) != want {
 		t.Fatalf("got  %s\nwant %s", b, want)
 	}

@@ -1,5 +1,5 @@
 // Package session is Merchant Management's part of the session endpoints:
-// the lifecycle state, the go-live status and the admin sidebar's merchant
+// the lifecycle state, the setup status and the admin sidebar's merchant
 // dots (Go ADR-0002 §3.1). IAM calls it through the merchant Module.
 package session
 
@@ -13,25 +13,35 @@ import (
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/access"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/ports"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/subjects"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/trading"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/logger"
 )
 
 // Merchant Management's contributions to the sessions (Go ADR-0002 §3.1):
-// the merchant lifecycle and go-live readiness for the merchant session, and
+// the merchant lifecycle and setup status for the merchant session, and
 // three nav dots for the admin session. Read-only; the merchant it answers
 // for is the principal's ACTIVE membership (merchant PLAN 1.2).
 
 // The JSON shapes are @repo/types' MerchantSessionApplication,
-// MerchantSessionAccount and MerchantGoLiveStatus, field for field and in the
+// MerchantSessionAccount and MerchantSetupStatus, field for field and in the
 // order Express builds them.
 
 // Contributor answers IAM's MerchantSessions and two of its MerchantNavFlags.
-type Contributor struct{ q *sqlc.Queries }
+type Contributor struct {
+	db store.DB
+	q  *sqlc.Queries
+	// Trading and Finance answer the setup status.
+	Trading *trading.Service
+	Finance ports.Finance
+}
 
 // New reads through db (a pool, or a transaction in tests).
-func New(db sqlc.DBTX) *Contributor { return &Contributor{q: sqlc.New(db)} }
+func New(db store.DB) *Contributor { return &Contributor{db: db, q: sqlc.New(db)} }
 
 type sessionApplication struct {
 	ID              string      `json:"id"`
@@ -71,22 +81,24 @@ type membership struct {
 	OutletIDs   []string `json:"outletIds"`
 }
 
-// GoLiveStatus is getMerchantGoLiveStatus's answer: whether an ACTIVE
-// merchant may sell, and what is in the way.
-type GoLiveStatus struct {
+// SetupStatus is how far an ACTIVE merchant is with setting its business up
+// (merchant PLAN 4.10). It switches nothing on: the merchant sells as soon as
+// one of its outlets may operate, and Operational says that one does.
+// Outstanding names what is left, which is not always in the way: a payout
+// account that is not verified stops no outlet that is already trading.
+type SetupStatus struct {
 	HasVerifiedPayoutAccount bool     `json:"hasVerifiedPayoutAccount"`
 	PayoutAccountState       string   `json:"payoutAccountState"`
-	HasActiveOutlet          bool     `json:"hasActiveOutlet"`
 	HasProfile               bool     `json:"hasProfile"`
 	IsProfileReviewClear     bool     `json:"isProfileReviewClear"`
-	IsPublished              bool     `json:"isPublished"`
-	CanGoLive                bool     `json:"canGoLive"`
-	Blockers                 []string `json:"blockers"`
+	HasActiveOutlet          bool     `json:"hasActiveOutlet"`
+	Operational              bool     `json:"operational"`
+	Outstanding              []string `json:"outstanding"`
 }
 
 // MerchantLifecycle implements iam.MerchantSessions: loadMerchantContext's
 // stages 1 and 2 past the identity gates (IAM has already refused a deleted,
-// inactive or banned principal), and the go-live status for an ACTIVE one.
+// inactive or banned principal), and the setup status for an ACTIVE one.
 func (c *Contributor) MerchantLifecycle(ctx context.Context, merchantUserID string) (iam.MerchantLifecycle, error) {
 	user := pgtype.Text{String: merchantUserID, Valid: true}
 	var out iam.MerchantLifecycle
@@ -131,11 +143,9 @@ func (c *Contributor) MerchantLifecycle(ctx context.Context, merchantUserID stri
 		}
 		out.State = lifecycleState("", string(acc.Status), true)
 		if out.State == "ACTIVE" {
-			live, err := c.goLiveStatus(ctx, acc.ID)
-			if err != nil {
-				return out, err
+			if s := c.Setup(ctx, acc.ID); s != nil {
+				out.SetupStatus = s
 			}
-			out.GoLiveStatus = live
 		}
 		return out, nil
 	case !errors.Is(err, pgx.ErrNoRows):
@@ -198,64 +208,60 @@ func lifecycleState(applicationStatus, accountStatus string, hasAccount bool) st
 	}
 }
 
-// GoLive is getMerchantGoLiveStatus for a merchant (the ERP's account page
-// shows the same answer the merchant's session does).
-func (c *Contributor) GoLive(ctx context.Context, merchantID string) (GoLiveStatus, error) {
-	return c.goLiveStatus(ctx, merchantID)
+// Setup answers for a merchant: its session and the ERP's account page show the
+// same. nil, logged, while a fact it needs cannot be read: neither page is
+// worth refusing for it.
+func (c *Contributor) Setup(ctx context.Context, merchantID string) *SetupStatus {
+	s, err := c.setup(ctx, merchantID)
+	if err != nil {
+		logger.FromContext(ctx).Error("merchant setup status is unavailable", "merchantId", merchantID, "err", err.Error())
+		return nil
+	}
+	return &s
 }
 
-func (c *Contributor) goLiveStatus(ctx context.Context, merchantID string) (GoLiveStatus, error) {
-	verified, err := c.q.VerifiedPayoutAccountCount(ctx, merchantID)
+func (c *Contributor) setup(ctx context.Context, merchantID string) (SetupStatus, error) {
+	if c.Finance == nil || c.Trading == nil {
+		return SetupStatus{}, trading.ErrNotWired
+	}
+	money, err := c.Finance.Prerequisites(ctx, c.db, []string{merchantID})
 	if err != nil {
-		return GoLiveStatus{}, err
+		return SetupStatus{}, err
 	}
-	payoutState, err := c.q.CurrentPayoutAccountState(ctx, merchantID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		payoutState, err = "NONE", nil
+	review, err := c.q.ProfileReviewOf(ctx, merchantID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return SetupStatus{}, err
 	}
+	ids, err := subjects.OutletIDs(ctx, c.db, merchantID)
 	if err != nil {
-		return GoLiveStatus{}, err
+		return SetupStatus{}, err
 	}
-	outlets, err := c.q.SellingOutletCount(ctx, sqlc.SellingOutletCountParams{
-		MerchantID: merchantID, Now: pgtype.Timestamp{Time: time.Now().UTC(), Valid: true},
-	})
+	outlets, err := c.Trading.Outlets(ctx, c.db, ids, time.Now().UTC())
 	if err != nil {
-		return GoLiveStatus{}, err
+		return SetupStatus{}, err
 	}
-	var profile *sqlc.ProfileForAccountRow
-	if p, err := c.q.ProfileForAccount(ctx, merchantID); err == nil {
-		profile = &p
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return GoLiveStatus{}, err
-	}
-	return goLive(verified > 0, payoutState, outlets > 0, profile), nil
+	return setupOf(money[merchantID], review, outlets), nil
 }
 
-// goLive is the pure half of getMerchantGoLiveStatus.
-func goLive(hasVerifiedPayout bool, payoutState string, hasActiveOutlet bool, profile *sqlc.ProfileForAccountRow) GoLiveStatus {
-	s := GoLiveStatus{
-		HasVerifiedPayoutAccount: hasVerifiedPayout,
-		PayoutAccountState:       payoutState,
-		HasActiveOutlet:          hasActiveOutlet,
-		HasProfile:               profile != nil,
-		Blockers:                 []string{},
-	}
-	if profile != nil {
-		s.IsProfileReviewClear = profile.ReviewStatus == "AUTO_APPROVED" || profile.ReviewStatus == "MANUALLY_APPROVED"
-		s.IsPublished = profile.IsPublished
+// setupOf is the pure half; review is "" without a profile.
+func setupOf(money ports.Prerequisites, review string, outlets []trading.Outlet) SetupStatus {
+	s := SetupStatus{HasVerifiedPayoutAccount: money.Met, PayoutAccountState: money.AccountState, HasProfile: review != "",
+		IsProfileReviewClear: review == "AUTO_APPROVED" || review == "MANUALLY_APPROVED", Outstanding: []string{}}
+	for _, o := range outlets {
+		s.HasActiveOutlet = s.HasActiveOutlet || o.Status == "ACTIVE"
+		s.Operational = s.Operational || o.Operational()
 	}
 	if !s.HasVerifiedPayoutAccount {
-		s.Blockers = append(s.Blockers, "VERIFIED_PAYOUT_ACCOUNT")
+		s.Outstanding = append(s.Outstanding, "VERIFIED_PAYOUT_ACCOUNT")
 	}
 	if !s.HasProfile {
-		s.Blockers = append(s.Blockers, "PROFILE")
+		s.Outstanding = append(s.Outstanding, "PROFILE")
 	} else if !s.IsProfileReviewClear {
-		s.Blockers = append(s.Blockers, "PROFILE_UNDER_REVIEW")
+		s.Outstanding = append(s.Outstanding, "PROFILE_UNDER_REVIEW")
 	}
 	if !s.HasActiveOutlet {
-		s.Blockers = append(s.Blockers, "OUTLET")
+		s.Outstanding = append(s.Outstanding, "OUTLET")
 	}
-	s.CanGoLive = len(s.Blockers) == 0
 	return s
 }
 

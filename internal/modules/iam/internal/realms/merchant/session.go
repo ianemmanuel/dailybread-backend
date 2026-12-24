@@ -13,13 +13,13 @@ import (
 // Merchant module answers its lifecycle.
 
 // Lifecycle is Merchant Management's part of the merchant session.
-// Application, Account and GoLiveStatus are the module's own JSON shapes; nil
+// Application, Account and SetupStatus are the module's own JSON shapes; nil
 // is JSON null.
 type Lifecycle struct {
-	State        string
-	Application  any
-	Account      any
-	GoLiveStatus any
+	State       string
+	Application any
+	Account     any
+	SetupStatus any
 	// Membership is the principal's role, permissions and outlet scope in
 	// the merchant it acts for (Merchant Management PLAN 1.2); nil = none.
 	Membership any
@@ -50,7 +50,7 @@ type session struct {
 	MerchantUser    sessionUser `json:"merchantUser"`
 	Application     any         `json:"application"`
 	MerchantAccount any         `json:"merchantAccount"`
-	GoLiveStatus    any         `json:"goLiveStatus"`
+	SetupStatus     any         `json:"setupStatus"`
 	// Membership is additive to the Express shape (Merchant Management PLAN 1.2).
 	Membership any `json:"membership"`
 }
@@ -77,7 +77,7 @@ func (h *Session) Serve(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		s.State, s.Application, s.MerchantAccount, s.GoLiveStatus = lc.State, lc.Application, lc.Account, lc.GoLiveStatus
+		s.State, s.Application, s.MerchantAccount, s.SetupStatus = lc.State, lc.Application, lc.Account, lc.SetupStatus
 		s.Membership = lc.Membership
 	}
 	return httpx.Success(w, http.StatusOK, "Session fetched", s)
