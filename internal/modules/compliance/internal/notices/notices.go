@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/events"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/ports"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/mail"
@@ -55,8 +56,9 @@ func Send(ctx context.Context, tx *store.Tx, n Notice, now time.Time) error {
 
 // Mailer emails the notices.
 type Mailer struct {
-	Mail   mail.Sender
-	AppURL string
+	Merchants ports.Merchants
+	Mail      mail.Sender
+	AppURL    string
 }
 
 // Handle implements the topic's outbox handler. A failed send is retried.
@@ -72,15 +74,22 @@ func (m *Mailer) Handle(ctx context.Context, tx pgx.Tx, d outbox.Delivery) error
 	if err != nil {
 		return err
 	}
-	if m.Mail == nil || n.BusinessEmail == "" {
+	if m.Mail == nil {
 		return nil
+	}
+	to, err := m.Merchants.Merchant(ctx, tx, n.MerchantId)
+	if errors.Is(err, ports.ErrMerchantNotFound) || err == nil && to.Email == "" {
+		return nil
+	}
+	if err != nil {
+		return err
 	}
 	var meta struct {
 		Path string `json:"path"`
 	}
 	_ = json.Unmarshal(n.Metadata, &meta)
 	url := strings.TrimSuffix(m.AppURL, "/") + meta.Path
-	_, err = m.Mail.Send(ctx, mail.Message{To: n.BusinessEmail, Subject: n.Title,
+	_, err = m.Mail.Send(ctx, mail.Message{To: to.Email, Subject: n.Title,
 		Text: n.Message + "\n\nOpen DailyBread: " + url,
 		HTML: "<p>" + strings.ReplaceAll(html.EscapeString(n.Message), "\n", "<br>") + `</p><p><a href="` + html.EscapeString(url) + `">Open DailyBread</a></p>`})
 	return err

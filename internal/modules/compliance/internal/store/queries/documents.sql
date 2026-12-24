@@ -248,49 +248,59 @@ UNION ALL
 SELECT "outletApplicationId"::text, count(*)::int FROM "OutletDocument"
 WHERE "outletApplicationId" = ANY(@application_ids::text[]) AND "supersededAt" IS NULL GROUP BY "outletApplicationId";
 
+-- name: QueuedMerchants :many
+-- Whose documents the queue is about, QueuedOutlets the same for outlets, for
+-- Merchant Management to answer which are in scope and their names (package
+-- directory).
+SELECT DISTINCT "merchantId"::text AS "merchantId" FROM "MerchantDocument"
+WHERE "merchantId" IS NOT NULL AND "supersededAt" IS NULL AND "payoutAccountId" IS NULL
+  AND (sqlc.narg(status)::text IS NULL OR "status"::text = sqlc.narg(status)::text)
+  AND (sqlc.narg(merchant_id)::text IS NULL OR "merchantId" = sqlc.narg(merchant_id)::text);
+
+-- name: QueuedOutlets :many
+SELECT DISTINCT "outletId"::text AS "outletId" FROM "OutletDocument"
+WHERE "outletId" IS NOT NULL AND "supersededAt" IS NULL AND (sqlc.narg(status)::text IS NULL OR "status"::text = sqlc.narg(status)::text);
+
 -- name: DocumentQueue :many
 -- The ERP's documents of merchants and outlets, waiting ones first by age.
 -- Application documents are decided in their application.
 SELECT q."subject"::text AS "subject", q."id"::text AS "id", q."documentTypeId"::text AS "documentTypeId", q."documentTypeName"::text AS "documentTypeName",
-       q."merchantId"::text AS "merchantId", q."merchantName"::text AS "merchantName", q."countryId"::text AS "countryId", q."countryName"::text AS "countryName",
-       q."outletId"::text AS "outletId", q."outletName"::text AS "outletName", q."documentName", q."status"::text AS "status", q."expiryDate",
+       q."ownerId"::text AS "ownerId", q."documentName", q."status"::text AS "status", q."expiryDate",
        q."uploadedAt"::timestamp(3) AS "uploadedAt", q."version"::int AS "version", q."renewal"::bool AS "renewal"
 FROM (
-  SELECT 'MERCHANT' AS "subject", d."id", d."documentTypeId", t."name" AS "documentTypeName", m."id" AS "merchantId", m."legalBusinessName" AS "merchantName",
-         m."countryId", c."name" AS "countryName", '' AS "outletId", '' AS "outletName", d."documentName", d."status", d."expiryDate", d."uploadedAt", d."version",
+  SELECT 'MERCHANT' AS "subject", d."id", d."documentTypeId", t."name" AS "documentTypeName", m."id" AS "ownerId", m."name" AS "merchantName", '' AS "outletName",
+         d."documentName", d."status", d."expiryDate", d."uploadedAt", d."version",
          EXISTS (SELECT 1 FROM "MerchantDocument" x WHERE x."merchantId" = d."merchantId" AND x."documentTypeId" = d."documentTypeId" AND x."supersededAt" IS NULL AND x."id" <> d."id") AS "renewal"
-  FROM "MerchantDocument" d JOIN "DocumentTypeConfig" t ON t."id" = d."documentTypeId" JOIN "MerchantAccount" m ON m."id" = d."merchantId" JOIN "Country" c ON c."id" = m."countryId"
-  WHERE d."supersededAt" IS NULL AND d."payoutAccountId" IS NULL AND m."deletedAt" IS NULL
+  FROM "MerchantDocument" d JOIN "DocumentTypeConfig" t ON t."id" = d."documentTypeId"
+  JOIN (SELECT unnest(@merchant_ids::text[]) AS "id", unnest(@merchant_names::text[]) AS "name") m ON m."id" = d."merchantId"
+  WHERE d."supersededAt" IS NULL AND d."payoutAccountId" IS NULL
   UNION ALL
-  SELECT 'OUTLET', d."id", d."documentTypeId", t."name", m."id", m."legalBusinessName", m."countryId", c."name", o."id", o."name", d."documentName", d."status", d."expiryDate", d."submittedAt", d."version",
+  SELECT 'OUTLET', d."id", d."documentTypeId", t."name", o."id", o."merchantName", o."name", d."documentName", d."status", d."expiryDate", d."submittedAt", d."version",
          EXISTS (SELECT 1 FROM "OutletDocument" x WHERE x."outletId" = d."outletId" AND x."documentTypeId" = d."documentTypeId" AND x."supersededAt" IS NULL AND x."id" <> d."id")
-  FROM "OutletDocument" d JOIN "DocumentTypeConfig" t ON t."id" = d."documentTypeId" JOIN "Outlet" o ON o."id" = d."outletId" JOIN "MerchantAccount" m ON m."id" = o."merchantId" JOIN "Country" c ON c."id" = m."countryId"
-  WHERE d."supersededAt" IS NULL AND o."deletedAt" IS NULL AND m."deletedAt" IS NULL
+  FROM "OutletDocument" d JOIN "DocumentTypeConfig" t ON t."id" = d."documentTypeId"
+  JOIN (SELECT unnest(@outlet_ids::text[]) AS "id", unnest(@outlet_names::text[]) AS "name", unnest(@outlet_merchant_names::text[]) AS "merchantName") o ON o."id" = d."outletId"
+  WHERE d."supersededAt" IS NULL
 ) q
-WHERE (sqlc.narg(country_ids)::text[] IS NULL OR q."countryId" = ANY(sqlc.narg(country_ids)::text[]))
-  AND (sqlc.narg(country_id)::text IS NULL OR q."countryId" = sqlc.narg(country_id)::text)
-  AND (sqlc.narg(status)::text IS NULL OR q."status"::text = sqlc.narg(status)::text)
+WHERE (sqlc.narg(status)::text IS NULL OR q."status"::text = sqlc.narg(status)::text)
   AND (sqlc.narg(subject)::text IS NULL OR q."subject" = sqlc.narg(subject)::text)
-  AND (sqlc.narg(merchant_id)::text IS NULL OR q."merchantId" = sqlc.narg(merchant_id)::text)
   AND (sqlc.narg(search)::text IS NULL OR q."merchantName" ILIKE '%' || sqlc.narg(search)::text || '%' OR q."outletName" ILIKE '%' || sqlc.narg(search)::text || '%' OR q."documentTypeName" ILIKE '%' || sqlc.narg(search)::text || '%')
 ORDER BY (q."status"::text = 'PENDING') DESC, q."uploadedAt", q."id"
 LIMIT @row_limit OFFSET @row_offset;
 
 -- name: CountDocumentQueue :one
 SELECT count(*)::int FROM (
-  SELECT 'MERCHANT' AS "subject", t."name" AS "documentTypeName", m."id" AS "merchantId", m."legalBusinessName" AS "merchantName", m."countryId", '' AS "outletName", d."status"
-  FROM "MerchantDocument" d JOIN "DocumentTypeConfig" t ON t."id" = d."documentTypeId" JOIN "MerchantAccount" m ON m."id" = d."merchantId"
-  WHERE d."supersededAt" IS NULL AND d."payoutAccountId" IS NULL AND m."deletedAt" IS NULL
+  SELECT 'MERCHANT' AS "subject", t."name" AS "documentTypeName", m."name" AS "merchantName", '' AS "outletName", d."status"
+  FROM "MerchantDocument" d JOIN "DocumentTypeConfig" t ON t."id" = d."documentTypeId"
+  JOIN (SELECT unnest(@merchant_ids::text[]) AS "id", unnest(@merchant_names::text[]) AS "name") m ON m."id" = d."merchantId"
+  WHERE d."supersededAt" IS NULL AND d."payoutAccountId" IS NULL
   UNION ALL
-  SELECT 'OUTLET', t."name", m."id", m."legalBusinessName", m."countryId", o."name", d."status"
-  FROM "OutletDocument" d JOIN "DocumentTypeConfig" t ON t."id" = d."documentTypeId" JOIN "Outlet" o ON o."id" = d."outletId" JOIN "MerchantAccount" m ON m."id" = o."merchantId"
-  WHERE d."supersededAt" IS NULL AND o."deletedAt" IS NULL AND m."deletedAt" IS NULL
+  SELECT 'OUTLET', t."name", o."merchantName", o."name", d."status"
+  FROM "OutletDocument" d JOIN "DocumentTypeConfig" t ON t."id" = d."documentTypeId"
+  JOIN (SELECT unnest(@outlet_ids::text[]) AS "id", unnest(@outlet_names::text[]) AS "name", unnest(@outlet_merchant_names::text[]) AS "merchantName") o ON o."id" = d."outletId"
+  WHERE d."supersededAt" IS NULL
 ) q
-WHERE (sqlc.narg(country_ids)::text[] IS NULL OR q."countryId" = ANY(sqlc.narg(country_ids)::text[]))
-  AND (sqlc.narg(country_id)::text IS NULL OR q."countryId" = sqlc.narg(country_id)::text)
-  AND (sqlc.narg(status)::text IS NULL OR q."status"::text = sqlc.narg(status)::text)
+WHERE (sqlc.narg(status)::text IS NULL OR q."status"::text = sqlc.narg(status)::text)
   AND (sqlc.narg(subject)::text IS NULL OR q."subject" = sqlc.narg(subject)::text)
-  AND (sqlc.narg(merchant_id)::text IS NULL OR q."merchantId" = sqlc.narg(merchant_id)::text)
   AND (sqlc.narg(search)::text IS NULL OR q."merchantName" ILIKE '%' || sqlc.narg(search)::text || '%' OR q."outletName" ILIKE '%' || sqlc.narg(search)::text || '%' OR q."documentTypeName" ILIKE '%' || sqlc.narg(search)::text || '%');
 
 -- name: CountUnhashedFiles :one

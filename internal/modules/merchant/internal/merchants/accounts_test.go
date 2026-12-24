@@ -161,7 +161,7 @@ func TestAccountDetail(t *testing.T) {
 		Application     struct{ ID, Status string }       `json:"application"`
 		User            struct{ IsBanned bool }           `json:"user"`
 		Outlets         []any                             `json:"outlets"`
-		GoLive          struct{ CanGoLive bool }          `json:"goLiveStatus"`
+		Setup           *struct{ Operational bool }       `json:"setupStatus"`
 		OpenSuspensions []struct{ Source, Reason string } `json:"openSuspensions"`
 		LegalEntity     any                               `json:"legalEntity"`
 	}

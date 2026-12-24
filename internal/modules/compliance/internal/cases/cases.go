@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/directory"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/notices"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/ports"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/requirements"
@@ -212,11 +213,11 @@ func capabilities(a ports.Admin, c custody, i *state.Item) map[string]bool {
 	}
 }
 
-func rowCustody(c sqlc.CasesRow) custody {
+func rowCustody(c row) custody {
 	return custody{Status: c.Status, Assignee: c.AssignedReviewerId.String, EscalatedBy: c.EscalatedByAdminId.String, Escalated: c.EscalatedAt.Valid, FromEscalation: c.ClaimedFromEscalation}
 }
 
-func (h *Handlers) present(ctx context.Context, a ports.Admin, cs []sqlc.CasesRow, now time.Time) ([]Issue, error) {
+func (h *Handlers) present(ctx context.Context, a ports.Admin, cs []row, now time.Time) ([]Issue, error) {
 	var admins []string
 	for _, c := range cs {
 		for _, id := range []string{c.AssignedReviewerId.String, c.EscalatedByAdminId.String, c.WaiverGrantedBy} {
@@ -256,7 +257,7 @@ func (h *Handlers) present(ctx context.Context, a ports.Admin, cs []sqlc.CasesRo
 			is.IssueStatus = "WAIVED"
 		}
 		if c.OutletId.Valid {
-			is.Outlet = map[string]any{"id": c.OutletId.String, "name": c.OutletName.String}
+			is.Outlet = map[string]any{"id": c.OutletId.String, "name": c.OutletName}
 		}
 		if c.WaiverId != "" {
 			is.Waiver = &waiverInfo{ID: c.WaiverId, Reason: c.WaiverReason, ExpiresAt: tm(store.Time(c.WaiverExpiresAt)), GrantedBy: c.WaiverGrantedBy, Name: orNil(names[c.WaiverGrantedBy])}
@@ -289,34 +290,83 @@ func (h *Handlers) present(ctx context.Context, a ports.Admin, cs []sqlc.CasesRo
 	return out, nil
 }
 
+// row is a case with whose it is.
+type row struct {
+	sqlc.CasesRow
+	LegalBusinessName, CountryId, CountryName, MerchantStatus, OutletName string //nolint:revive // as the columns beside them
+}
+
+// filter is what a list asks for. The merchants and outlets it covers, and
+// their names, are looked up once (package directory).
 type filter struct {
 	sqlc.CaseCountsParams
+	book       directory.Book
+	countryID  string
 	page, size int
+}
+
+// open looks up the merchants and outlets whose cases these are, among those
+// the admin may see.
+func (h *Handlers) open(ctx context.Context, p sqlc.CaseSubjectsParams, countries []string) (directory.Book, error) {
+	subjects, err := h.Store.Q.CaseSubjects(ctx, p)
+	if err != nil {
+		return directory.Book{}, err
+	}
+	q := ports.Lookup{CountryIDs: countries}
+	for _, s := range subjects {
+		if !slices.Contains(q.MerchantIDs, s.MerchantId) {
+			q.MerchantIDs = append(q.MerchantIDs, s.MerchantId)
+		}
+		if s.OutletId.Valid {
+			q.OutletIDs = append(q.OutletIDs, s.OutletId.String)
+		}
+	}
+	return directory.Open(ctx, h.Store.DB(), h.State.Merchants, h.State.Countries, q)
+}
+
+// cases reads the cases of the book's subjects.
+func (h *Handlers) cases(ctx context.Context, b directory.Book, p sqlc.CasesParams) ([]row, error) {
+	c := b.Columns()
+	p.MerchantIds, p.MerchantNames, p.OutletIds, p.OutletNames = c.MerchantIDs, c.MerchantNames, c.OutletIDs, c.OutletNames
+	rows, err := h.Store.Q.Cases(ctx, p)
+	out := make([]row, len(rows))
+	for i, r := range rows {
+		m := b.Merchants[r.MerchantId]
+		out[i] = row{CasesRow: r, LegalBusinessName: m.Name, CountryId: m.CountryID, CountryName: b.Countries[m.CountryID], MerchantStatus: m.Status,
+			OutletName: b.Outlets[r.OutletId.String].Name}
+	}
+	return out, err
 }
 
 func (h *Handlers) filter(r *http.Request, a ports.Admin) (filter, error) {
 	q := r.URL.Query()
-	f := filter{CaseCountsParams: sqlc.CaseCountsParams{CountryIds: a.Countries(), DocumentTypeID: store.Text(q.Get("documentTypeId")), Issue: store.Text(q.Get("status")),
+	f := filter{CaseCountsParams: sqlc.CaseCountsParams{DocumentTypeID: store.Text(q.Get("documentTypeId")), Issue: store.Text(q.Get("status")),
 		Queue: store.Text(q.Get("queue")), ActorID: a.ID, Search: store.Text(strings.TrimSpace(q.Get("search")))}}
 	if f.Queue.String == "all" {
 		f.Queue = store.Text("")
 	}
 	f.page, f.size = requirements.Paging(r, 20)
 	if slug := q.Get("countrySlug"); slug != "" {
-		id, err := h.Store.Q.CountryIDBySlug(r.Context(), slug)
-		if errors.Is(err, pgx.ErrNoRows) || err == nil && !a.Covers(id) {
+		id, err := h.State.Countries.CountryIDBySlug(r.Context(), h.Store.DB(), slug)
+		if errors.Is(err, ports.ErrCountryNotFound) || err == nil && !a.Covers(id) {
 			return f, refuse(404, "NOT_FOUND", "Country not found")
 		}
 		if err != nil {
 			return f, err
 		}
-		f.CountryID = store.Text(id)
+		f.countryID = id
 	}
+	var err error
+	if f.book, err = h.open(r.Context(), sqlc.CaseSubjectsParams{DocumentTypeID: f.DocumentTypeID}, directory.Within(a.Countries(), f.countryID)); err != nil {
+		return f, err
+	}
+	c := f.book.Columns()
+	f.MerchantIds, f.MerchantNames, f.OutletIds, f.OutletNames = c.MerchantIDs, c.MerchantNames, c.OutletIDs, c.OutletNames
 	return f, nil
 }
 
 func (f filter) rows(limit, offset int, now time.Time) sqlc.CasesParams {
-	return sqlc.CasesParams{Now: store.TS(now), CountryIds: f.CountryIds, CountryID: f.CountryID, DocumentTypeID: f.DocumentTypeID, Issue: f.Issue, Queue: f.Queue,
+	return sqlc.CasesParams{Now: store.TS(now), DocumentTypeID: f.DocumentTypeID, Issue: f.Issue, Queue: f.Queue,
 		ActorID: f.ActorID, Search: f.Search, RowLimit: int32(limit), RowOffset: int32(offset)} //nolint:gosec // bounded by Paging
 }
 
@@ -336,7 +386,7 @@ func (h *Handlers) Overview(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rows, err := h.Store.Q.Cases(r.Context(), f.rows(f.size, (f.page-1)*f.size, now))
+	rows, err := h.cases(r.Context(), f.book, f.rows(f.size, (f.page-1)*f.size, now))
 	if err != nil {
 		return err
 	}
@@ -369,7 +419,8 @@ func (h *Handlers) ByMerchant(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rows, err := h.Store.Q.CaseMerchants(r.Context(), sqlc.CaseMerchantsParams{CountryIds: f.CountryIds, CountryID: f.CountryID, DocumentTypeID: f.DocumentTypeID, Issue: f.Issue,
+	rows, err := h.Store.Q.CaseMerchants(r.Context(), sqlc.CaseMerchantsParams{MerchantIds: f.MerchantIds, MerchantNames: f.MerchantNames,
+		OutletIds: f.OutletIds, OutletNames: f.OutletNames, DocumentTypeID: f.DocumentTypeID, Issue: f.Issue,
 		Queue: f.Queue, ActorID: f.ActorID, Search: f.Search, RowLimit: int32(f.size), RowOffset: int32((f.page - 1) * f.size)}) //nolint:gosec // bounded by Paging
 	if err != nil {
 		return err
@@ -377,15 +428,16 @@ func (h *Handlers) ByMerchant(w http.ResponseWriter, r *http.Request) error {
 	severity := []string{"CRITICAL", "MEDIUM", "LOW"}
 	out := make([]map[string]any, len(rows))
 	for i, m := range rows {
-		out[i] = map[string]any{"merchant": map[string]any{"id": m.ID, "legalBusinessName": m.LegalBusinessName, "countryId": m.CountryId, "countryName": m.CountryName, "status": m.Status},
+		who := f.book.Merchants[m.ID]
+		out[i] = map[string]any{"merchant": map[string]any{"id": m.ID, "legalBusinessName": who.Name, "countryId": who.CountryID, "countryName": f.book.Countries[who.CountryID], "status": who.Status},
 			"issueCount": m.Issues, "worstSeverity": severity[min(max(int(m.Worst), 1), 3)-1], "hasEscalated": m.HasEscalated, "hasUnclaimed": m.HasUnclaimed}
 	}
 	return httpx.Success(w, 200, "Compliance by merchant fetched", f.envelope("groups", out, int(page.Merchants), counts))
 }
 
-func (h *Handlers) merchantIn(ctx context.Context, a ports.Admin, id string) (sqlc.MerchantSubjectRow, error) {
-	m, err := h.Store.Q.MerchantSubject(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && !a.Covers(m.CountryId) {
+func (h *Handlers) merchantIn(ctx context.Context, a ports.Admin, id string) (ports.Merchant, error) {
+	m, err := h.State.Merchants.Merchant(ctx, h.Store.DB(), id)
+	if errors.Is(err, ports.ErrMerchantNotFound) || err == nil && !a.Covers(m.CountryID) {
 		return m, errMerchant
 	}
 	return m, err
@@ -399,11 +451,11 @@ func (h *Handlers) Merchant(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rows, err := h.Store.Q.Cases(ctx, sqlc.CasesParams{Now: store.TS(now), CountryIds: a.Countries(), MerchantID: store.Text(m.ID), ActorID: a.ID, Resolved: true, RowLimit: 200})
+	rows, err := h.ofMerchant(ctx, a, m.ID, true, now)
 	if err != nil {
 		return err
 	}
-	open, resolved := []sqlc.CasesRow{}, []map[string]any{}
+	open, resolved := []row{}, []map[string]any{}
 	for _, c := range rows {
 		if c.Status != "RESOLVED" {
 			open = append(open, c)
@@ -411,7 +463,7 @@ func (h *Handlers) Merchant(w http.ResponseWriter, r *http.Request) error {
 		}
 		var outlet any
 		if c.OutletId.Valid {
-			outlet = map[string]any{"id": c.OutletId.String, "name": c.OutletName.String}
+			outlet = map[string]any{"id": c.OutletId.String, "name": c.OutletName}
 		}
 		resolved = append(resolved, map[string]any{"id": c.ID, "caseKind": c.IssueType, "documentType": map[string]any{"id": c.DocumentTypeId, "name": c.DocumentTypeName},
 			"outlet": outlet, "createdAt": httpx.Time(c.CreatedAt.Time), "resolvedAt": tm(store.Time(c.ResolvedAt)), "resolutionNote": store.Ptr(c.ResolutionNote)})
@@ -425,8 +477,17 @@ func (h *Handlers) Merchant(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return httpx.Success(w, 200, "Merchant compliance fetched", map[string]any{
-		"merchant": map[string]any{"id": m.ID, "legalBusinessName": m.LegalBusinessName, "countryId": m.CountryId, "status": m.Status},
+		"merchant": map[string]any{"id": m.ID, "legalBusinessName": m.Name, "countryId": m.CountryID, "status": m.Status},
 		"issues":   issues, "resolved": resolved, "waivers": ws})
+}
+
+// ofMerchant are a merchant's and its outlets' cases.
+func (h *Handlers) ofMerchant(ctx context.Context, a ports.Admin, merchantID string, resolved bool, now time.Time) ([]row, error) {
+	b, err := h.open(ctx, sqlc.CaseSubjectsParams{MerchantID: store.Text(merchantID), Resolved: resolved}, a.Countries())
+	if err != nil {
+		return nil, err
+	}
+	return h.cases(ctx, b, sqlc.CasesParams{Now: store.TS(now), MerchantID: store.Text(merchantID), ActorID: a.ID, Resolved: resolved, RowLimit: 200})
 }
 
 func (h *Handlers) waivers(ctx context.Context, merchantID string) ([]map[string]any, error) {
@@ -434,8 +495,11 @@ func (h *Handlers) waivers(ctx context.Context, merchantID string) ([]map[string
 	if err != nil {
 		return nil, err
 	}
-	var admins []string
+	var admins, outlets []string
 	for _, w := range rows {
+		if w.OutletId.Valid {
+			outlets = append(outlets, w.OutletId.String)
+		}
 		admins = append(admins, w.GrantedByAdminId)
 		if w.RevokedByAdminId.Valid {
 			admins = append(admins, w.RevokedByAdminId.String)
@@ -445,11 +509,15 @@ func (h *Handlers) waivers(ctx context.Context, merchantID string) ([]map[string
 	if err != nil {
 		return nil, err
 	}
+	book, err := directory.Open(ctx, h.Store.DB(), h.State.Merchants, h.State.Countries, ports.Lookup{OutletIDs: outlets})
+	if err != nil {
+		return nil, err
+	}
 	out := make([]map[string]any, len(rows))
 	for i, w := range rows {
 		var outlet any
 		if w.OutletId.Valid {
-			outlet = map[string]any{"id": w.OutletId.String, "name": w.OutletName.String}
+			outlet = map[string]any{"id": w.OutletId.String, "name": book.Outlets[w.OutletId.String].Name}
 		}
 		out[i] = map[string]any{"id": w.ID, "outlet": outlet, "documentType": map[string]any{"id": w.DocumentTypeId, "name": w.DocumentTypeName}, "reason": w.Reason,
 			"expiresAt": httpx.Time(w.ExpiresAt.Time), "grantedByName": orNil(names[w.GrantedByAdminId]), "createdAt": httpx.Time(w.CreatedAt.Time),
@@ -489,16 +557,20 @@ func (h *Handlers) History(w http.ResponseWriter, r *http.Request) error {
 
 // ─── Acting ──────────────────────────────────────────────────────────────────
 
-func (h *Handlers) find(ctx context.Context, a ports.Admin, id string) (sqlc.CasesRow, error) {
+func (h *Handlers) find(ctx context.Context, a ports.Admin, id string) (row, error) {
 	if id == "" {
-		return sqlc.CasesRow{}, refuse(400, "MISSING_FIELDS", "caseId is required")
+		return row{}, refuse(400, "MISSING_FIELDS", "caseId is required")
 	}
-	rows, err := h.Store.Q.Cases(ctx, sqlc.CasesParams{Now: store.TS(h.now()), CountryIds: a.Countries(), ID: store.Text(id), ActorID: a.ID, Resolved: true, RowLimit: 1})
+	b, err := h.open(ctx, sqlc.CaseSubjectsParams{ID: store.Text(id), Resolved: true}, a.Countries())
 	if err != nil {
-		return sqlc.CasesRow{}, err
+		return row{}, err
+	}
+	rows, err := h.cases(ctx, b, sqlc.CasesParams{Now: store.TS(h.now()), ID: store.Text(id), ActorID: a.ID, Resolved: true, RowLimit: 1})
+	if err != nil {
+		return row{}, err
 	}
 	if len(rows) == 0 {
-		return sqlc.CasesRow{}, errCase
+		return row{}, errCase
 	}
 	return rows[0], nil
 }
@@ -534,7 +606,7 @@ func (h *Handlers) respond(w http.ResponseWriter, r *http.Request, a ports.Admin
 	if err != nil {
 		return err
 	}
-	out, err := h.present(r.Context(), a, []sqlc.CasesRow{c}, h.now())
+	out, err := h.present(r.Context(), a, []row{c}, h.now())
 	if err != nil {
 		return err
 	}
@@ -597,10 +669,10 @@ func (h *Handlers) ClaimAll(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := h.available(ctx, a, m.CountryId); err != nil {
+	if err := h.available(ctx, a, m.CountryID); err != nil {
 		return err
 	}
-	rows, err := h.Store.Q.Cases(ctx, sqlc.CasesParams{Now: store.TS(now), CountryIds: a.Countries(), MerchantID: store.Text(m.ID), ActorID: a.ID, RowLimit: 200})
+	rows, err := h.ofMerchant(ctx, a, m.ID, false, now)
 	if err != nil {
 		return err
 	}
@@ -827,7 +899,7 @@ func (h *Handlers) Notify(w http.ResponseWriter, r *http.Request) error {
 		// The notification refers to the merchant, so it locks it. The case comes
 		// after its subject here as everywhere (state/settle.go), or a settlement
 		// of the merchant and this would each wait for what the other holds.
-		if err := state.Lock(ctx, tx.Q, kind, subject); err != nil {
+		if err := h.State.Lock(ctx, tx.Tx, kind, subject); err != nil {
 			return err
 		}
 		k, cu, err := lockCase(ctx, tx, c.ID)
@@ -848,7 +920,7 @@ func (h *Handlers) Notify(w http.ResponseWriter, r *http.Request) error {
 		}
 		name, path := c.LegalBusinessName, "/settings/documents"
 		if c.OutletId.Valid {
-			name, path = c.OutletName.String, "/outlets/"+c.OutletId.String
+			name, path = c.OutletName, "/outlets/"+c.OutletId.String
 		}
 		typ, msg := "COMPLIANCE_MISSING_DOCUMENT", c.DocumentTypeName+" for "+name+" is missing. Upload it now."
 		switch string(k.IssueType) {
@@ -882,7 +954,7 @@ func (h *Handlers) settle(ctx context.Context, a ports.Admin, merchantID, outlet
 		k, id = store.Outlet, outletID
 	}
 	err := h.Store.Write(ctx, func(tx *store.Tx) error {
-		if err := state.Lock(ctx, tx.Q, k, id); err != nil {
+		if err := h.State.Lock(ctx, tx.Tx, k, id); err != nil {
 			return err
 		}
 		if err := fn(tx); err != nil {
@@ -973,10 +1045,15 @@ func (h *Handlers) Revoke(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, a, now := r.Context(), ports.AdminOf(r), h.now()
 	v, err := h.Store.Q.WaiverByID(ctx, r.PathValue("waiverId"))
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && !a.Covers(v.CountryId) {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return errWaiver
 	}
 	if err != nil {
+		return err
+	}
+	if _, err := h.merchantIn(ctx, a, v.MerchantId); errors.Is(err, errMerchant) {
+		return errWaiver
+	} else if err != nil {
 		return err
 	}
 	err = h.settle(ctx, a, v.MerchantId, v.OutletId.String, now, func(tx *store.Tx) error {
@@ -1013,26 +1090,40 @@ func (h *Handlers) Chase(ctx context.Context, now time.Time) (int, error) {
 		if ok, err := tx.Q.TryJobLock(ctx, staleJob); err != nil || !ok {
 			return err
 		}
-		rows, err := tx.Q.StaleCases(ctx, sqlc.StaleCasesParams{Before: store.TS(now.Add(-staleAfter)), EscalateBefore: store.TS(now.Add(-escalateAfter))})
+		before, escalateBefore := store.TS(now.Add(-staleAfter)), store.TS(now.Add(-escalateAfter))
+		whose, err := tx.Q.StaleCaseMerchants(ctx, sqlc.StaleCaseMerchantsParams{Before: before, EscalateBefore: escalateBefore})
+		if err != nil {
+			return err
+		}
+		live, _, err := h.State.Merchants.Lookup(ctx, tx.Tx, ports.Lookup{MerchantIDs: whose, Live: true})
+		if err != nil {
+			return err
+		}
+		merchants, ids := map[string]ports.Merchant{}, []string{}
+		for _, m := range live {
+			merchants[m.ID], ids = m, append(ids, m.ID)
+		}
+		rows, err := tx.Q.StaleCases(ctx, sqlc.StaleCasesParams{Before: before, EscalateBefore: escalateBefore, MerchantIds: ids})
 		if err != nil {
 			return err
 		}
 		receivers := map[string][]iam.AdminRef{}
 		for _, c := range rows {
+			m := merchants[c.MerchantId]
 			if !c.StaleNotifiedAt.Valid {
-				to, ok := receivers[c.CountryId]
+				to, ok := receivers[m.CountryID]
 				if !ok {
-					if to, err = h.Admins.AdminsHoldingIn(ctx, tx.Tx, iam.PermMerchantsComplianceReceiveStaleAlert, c.CountryId); err != nil {
+					if to, err = h.Admins.AdminsHoldingIn(ctx, tx.Tx, iam.PermMerchantsComplianceReceiveStaleAlert, m.CountryID); err != nil {
 						return err
 					}
-					receivers[c.CountryId] = to
+					receivers[m.CountryID] = to
 				}
 				for _, x := range to {
 					if x.Global {
 						continue
 					}
-					if err := state.AdminNotice(ctx, tx, x.ID, "COMPLIANCE_CASE_STALE", "Unclaimed compliance issue: "+c.LegalBusinessName,
-						c.DocumentTypeName+" for "+c.LegalBusinessName+" has waited for more than a day and nobody has claimed it.",
+					if err := state.AdminNotice(ctx, tx, x.ID, "COMPLIANCE_CASE_STALE", "Unclaimed compliance issue: "+m.Name,
+						c.DocumentTypeName+" for "+m.Name+" has waited for more than a day and nobody has claimed it.",
 						map[string]any{"caseId": c.ID, "merchantId": c.MerchantId, "outletId": store.Ptr(c.OutletId)}, now); err != nil {
 						return err
 					}

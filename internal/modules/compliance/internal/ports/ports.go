@@ -5,6 +5,7 @@ package ports
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -55,8 +56,67 @@ type Applications interface {
 	Open(ctx context.Context, db store.DB, kind store.Kind, afterID string, limit int) ([]Application, error)
 }
 
-// Merchants is Merchant Management's answer about its merchants and outlets.
+var (
+	// ErrMerchantNotFound: no such merchant (or it is deleted).
+	ErrMerchantNotFound = errors.New("compliance: merchant not found")
+	// ErrOutletNotFound: no such outlet (or it is deleted).
+	ErrOutletNotFound = errors.New("compliance: outlet not found")
+	// ErrCountryNotFound: no such country.
+	ErrCountryNotFound = errors.New("compliance: country not found")
+)
+
+// Merchant is what Merchant Management says of one merchant.
+type Merchant struct {
+	ID, ApplicationID, Name, Email, CountryID, TypeID, Status string
+	CreatedAt                                                 time.Time
+}
+
+// Outlet is what it says of one outlet, with its merchant.
+type Outlet struct {
+	ID, Name, Address, CityID, FormatID, Status string
+	CreatedAt                                   time.Time
+	Merchant                                    Merchant
+}
+
+// Lookup asks which of these merchants and outlets are in a scope.
+type Lookup struct {
+	MerchantIDs, OutletIDs []string
+	// CountryIDs are the countries to stay in; nil is every one.
+	CountryIDs []string
+	// MerchantID keeps one merchant's outlets; "" is any.
+	MerchantID string
+	// Live leaves out the deleted ones.
+	Live bool
+}
+
+// BusinessType is a business type's name, and whether it can still be chosen.
+type BusinessType struct {
+	Name string
+	Live bool
+}
+
+// Merchants is Merchant Management's answer about its merchants and outlets,
+// always on the caller's connection. Compliance reads neither table itself
+// (docs/table-ownership.md).
 type Merchants interface {
+	// SettleMerchant and SettleOutlet lock a subject, then read it: what is
+	// decided from the facts is written before anybody changes them. An
+	// outlet's merchant is held first. Lock order, everywhere: application,
+	// merchant, outlets by id, documents, cases.
+	SettleMerchant(ctx context.Context, tx pgx.Tx, id string) (Merchant, error)
+	SettleOutlet(ctx context.Context, tx pgx.Tx, id string) (Outlet, error)
+	// Merchant and Outlet read a subject and lock nothing.
+	Merchant(ctx context.Context, db store.DB, id string) (Merchant, error)
+	Outlet(ctx context.Context, db store.DB, id string) (Outlet, error)
+	// Lookup answers the ids that are in the scope, with their names.
+	Lookup(ctx context.Context, db store.DB, q Lookup) ([]Merchant, []Outlet, error)
+	// OutletIDs are a merchant's live outlets, by id.
+	OutletIDs(ctx context.Context, db store.DB, merchantID string) ([]string, error)
+	// Page pages the live subjects of a kind, by id.
+	Page(ctx context.Context, db store.DB, kind store.Kind, afterID string, limit int) ([]string, error)
+	// BusinessTypes and OperatingFormats name them; an unknown one is absent.
+	BusinessTypes(ctx context.Context, db store.DB, ids []string) (map[string]BusinessType, error)
+	OperatingFormats(ctx context.Context, db store.DB, ids []string) (map[string]string, error)
 	// OutletApproval is the latest approved application of an outlet and when it
 	// was approved; "" when it has none (it is older than applications).
 	OutletApproval(ctx context.Context, db store.DB, outletID string) (applicationID string, at time.Time, err error)
@@ -64,6 +124,37 @@ type Merchants interface {
 	// empty one meaning any: for kind MERCHANT the merchants and all their
 	// outlets, for OUTLET the outlets and their merchants.
 	CountReached(ctx context.Context, db store.DB, kind store.Kind, f rules.Facts) (merchants, outlets int, err error)
+}
+
+// Country is what Geography says of one country.
+type Country struct {
+	ID, Name string
+	// Timezone is where its days end: when a document or a visit is due.
+	Timezone string
+	// InspectionPolicy says which outlets need one (NONE, MEAL_PLAN_ONLY, ALL).
+	InspectionPolicy string
+}
+
+// Countries is Geography's answer about countries and cities, always on the
+// caller's connection. Compliance reads neither table itself.
+type Countries interface {
+	// Country is one country; ErrCountryNotFound when there is none.
+	Country(ctx context.Context, db store.DB, id string) (Country, error)
+	// CountryIDBySlug: ErrCountryNotFound when there is none.
+	CountryIDBySlug(ctx context.Context, db store.DB, slug string) (string, error)
+	// CountryNames and CityNames name them; an unknown one is absent.
+	CountryNames(ctx context.Context, db store.DB, ids []string) (map[string]string, error)
+	CityNames(ctx context.Context, db store.DB, ids []string) (map[string]string, error)
+	CityInCountry(ctx context.Context, db store.DB, cityID, countryID string) (bool, error)
+}
+
+// PayoutProofs is Finance's answer about the documents that prove a payout
+// account, on the caller's connection. Their types are catalogued here; the
+// proofs, and what they decide, are Finance's.
+type PayoutProofs interface {
+	// PayoutProofsOfTypes counts the proofs of each document type, whatever their
+	// state. A type without any is absent.
+	PayoutProofsOfTypes(ctx context.Context, db store.DB, documentTypeIDs []string) (map[string]int, error)
 }
 
 // Suspensions are Merchant Management's suspension records with source

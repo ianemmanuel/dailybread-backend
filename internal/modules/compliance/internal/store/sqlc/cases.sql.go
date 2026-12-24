@@ -88,26 +88,26 @@ SELECT count(*)::int AS "total",
        (count(*) FILTER (WHERE c."status" = 'WAIVED'))::int AS "waived",
        count(DISTINCT c."merchantId")::int AS "merchants"
 FROM "MerchantComplianceCase" c
-JOIN "MerchantAccount" m ON m."id" = c."merchantId"
+JOIN (SELECT unnest($1::text[]) AS "id", unnest($2::text[]) AS "name") m ON m."id" = c."merchantId"
 JOIN "DocumentTypeConfig" d ON d."id" = c."documentTypeId"
-LEFT JOIN "Outlet" o ON o."id" = c."outletId"
-WHERE ($1::text[] IS NULL OR m."countryId" = ANY($1::text[]))
-  AND ($2::text IS NULL OR m."countryId" = $2::text)
-  AND ($3::text IS NULL OR c."documentTypeId" = $3::text)
+LEFT JOIN (SELECT unnest($3::text[]) AS "id", unnest($4::text[]) AS "name") o ON o."id" = c."outletId"
+WHERE ($5::text IS NULL OR c."documentTypeId" = $5::text)
   AND c."status" <> 'RESOLVED'
-  AND ($4::text IS NULL OR (CASE WHEN c."status" = 'WAIVED' THEN 'WAIVED' ELSE c."issueType"::text END) = $4::text)
-  AND ($5::text IS NULL OR CASE $5::text
-        WHEN 'mine' THEN c."assignedReviewerId" = $6::text AND c."status" = 'CLAIMED'
+  AND ($6::text IS NULL OR (CASE WHEN c."status" = 'WAIVED' THEN 'WAIVED' ELSE c."issueType"::text END) = $6::text)
+  AND ($7::text IS NULL OR CASE $7::text
+        WHEN 'mine' THEN c."assignedReviewerId" = $8::text AND c."status" = 'CLAIMED'
         WHEN 'unclaimed' THEN c."status" = 'OPEN'
         WHEN 'escalated' THEN c."escalatedAt" IS NOT NULL
         WHEN 'escalated_unclaimed' THEN c."status" = 'ESCALATED'
         ELSE false END)
-  AND ($7::text IS NULL OR m."legalBusinessName" ILIKE '%' || $7::text || '%' OR o."name" ILIKE '%' || $7::text || '%' OR d."name" ILIKE '%' || $7::text || '%')
+  AND ($9::text IS NULL OR m."name" ILIKE '%' || $9::text || '%' OR o."name" ILIKE '%' || $9::text || '%' OR d."name" ILIKE '%' || $9::text || '%')
 `
 
 type CaseCountsParams struct {
-	CountryIds     []string
-	CountryID      pgtype.Text
+	MerchantIds    []string
+	MerchantNames  []string
+	OutletIds      []string
+	OutletNames    []string
 	DocumentTypeID pgtype.Text
 	Issue          pgtype.Text
 	Queue          pgtype.Text
@@ -128,8 +128,10 @@ type CaseCountsRow struct {
 // The totals of the same filter, by what the merchant's page shows.
 func (q *Queries) CaseCounts(ctx context.Context, arg CaseCountsParams) (CaseCountsRow, error) {
 	row := q.db.QueryRow(ctx, caseCounts,
-		arg.CountryIds,
-		arg.CountryID,
+		arg.MerchantIds,
+		arg.MerchantNames,
+		arg.OutletIds,
+		arg.OutletNames,
 		arg.DocumentTypeID,
 		arg.Issue,
 		arg.Queue,
@@ -183,34 +185,33 @@ func (q *Queries) CaseForUpdate(ctx context.Context, id string) (MerchantComplia
 }
 
 const caseMerchants = `-- name: CaseMerchants :many
-SELECT m."id", m."legalBusinessName", m."countryId", co."name" AS "countryName", m."status"::text AS "status", count(*)::int AS "issues",
+SELECT m."id"::text AS "id", count(*)::int AS "issues",
        (min(array_position(ARRAY['CRITICAL', 'MEDIUM', 'LOW'], c."severity"::text)))::int AS "worst",
        bool_or(c."status" = 'ESCALATED')::bool AS "hasEscalated", bool_or(c."status" = 'OPEN')::bool AS "hasUnclaimed"
 FROM "MerchantComplianceCase" c
-JOIN "MerchantAccount" m ON m."id" = c."merchantId"
-JOIN "Country" co ON co."id" = m."countryId"
+JOIN (SELECT unnest($1::text[]) AS "id", unnest($2::text[]) AS "name") m ON m."id" = c."merchantId"
 JOIN "DocumentTypeConfig" d ON d."id" = c."documentTypeId"
-LEFT JOIN "Outlet" o ON o."id" = c."outletId"
-WHERE ($1::text[] IS NULL OR m."countryId" = ANY($1::text[]))
-  AND ($2::text IS NULL OR m."countryId" = $2::text)
-  AND ($3::text IS NULL OR c."documentTypeId" = $3::text)
+LEFT JOIN (SELECT unnest($3::text[]) AS "id", unnest($4::text[]) AS "name") o ON o."id" = c."outletId"
+WHERE ($5::text IS NULL OR c."documentTypeId" = $5::text)
   AND c."status" <> 'RESOLVED'
-  AND ($4::text IS NULL OR (CASE WHEN c."status" = 'WAIVED' THEN 'WAIVED' ELSE c."issueType"::text END) = $4::text)
-  AND ($5::text IS NULL OR CASE $5::text
-        WHEN 'mine' THEN c."assignedReviewerId" = $6::text AND c."status" = 'CLAIMED'
+  AND ($6::text IS NULL OR (CASE WHEN c."status" = 'WAIVED' THEN 'WAIVED' ELSE c."issueType"::text END) = $6::text)
+  AND ($7::text IS NULL OR CASE $7::text
+        WHEN 'mine' THEN c."assignedReviewerId" = $8::text AND c."status" = 'CLAIMED'
         WHEN 'unclaimed' THEN c."status" = 'OPEN'
         WHEN 'escalated' THEN c."escalatedAt" IS NOT NULL
         WHEN 'escalated_unclaimed' THEN c."status" = 'ESCALATED'
         ELSE false END)
-  AND ($7::text IS NULL OR m."legalBusinessName" ILIKE '%' || $7::text || '%' OR o."name" ILIKE '%' || $7::text || '%' OR d."name" ILIKE '%' || $7::text || '%')
-GROUP BY m."id", co."name"
-ORDER BY "worst", "issues" DESC, m."legalBusinessName", m."id"
-LIMIT $9 OFFSET $8
+  AND ($9::text IS NULL OR m."name" ILIKE '%' || $9::text || '%' OR o."name" ILIKE '%' || $9::text || '%' OR d."name" ILIKE '%' || $9::text || '%')
+GROUP BY m."id", m."name"
+ORDER BY "worst", "issues" DESC, m."name", m."id"
+LIMIT $11 OFFSET $10
 `
 
 type CaseMerchantsParams struct {
-	CountryIds     []string
-	CountryID      pgtype.Text
+	MerchantIds    []string
+	MerchantNames  []string
+	OutletIds      []string
+	OutletNames    []string
 	DocumentTypeID pgtype.Text
 	Issue          pgtype.Text
 	Queue          pgtype.Text
@@ -221,22 +222,20 @@ type CaseMerchantsParams struct {
 }
 
 type CaseMerchantsRow struct {
-	ID                string
-	LegalBusinessName string
-	CountryId         string
-	CountryName       string
-	Status            string
-	Issues            int32
-	Worst             int32
-	HasEscalated      bool
-	HasUnclaimed      bool
+	ID           string
+	Issues       int32
+	Worst        int32
+	HasEscalated bool
+	HasUnclaimed bool
 }
 
 // The same cases by merchant, the worst first.
 func (q *Queries) CaseMerchants(ctx context.Context, arg CaseMerchantsParams) ([]CaseMerchantsRow, error) {
 	rows, err := q.db.Query(ctx, caseMerchants,
-		arg.CountryIds,
-		arg.CountryID,
+		arg.MerchantIds,
+		arg.MerchantNames,
+		arg.OutletIds,
+		arg.OutletNames,
 		arg.DocumentTypeID,
 		arg.Issue,
 		arg.Queue,
@@ -254,10 +253,6 @@ func (q *Queries) CaseMerchants(ctx context.Context, arg CaseMerchantsParams) ([
 		var i CaseMerchantsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.LegalBusinessName,
-			&i.CountryId,
-			&i.CountryName,
-			&i.Status,
 			&i.Issues,
 			&i.Worst,
 			&i.HasEscalated,
@@ -289,44 +284,92 @@ func (q *Queries) CaseSubject(ctx context.Context, id string) (CaseSubjectRow, e
 	return i, err
 }
 
+const caseSubjects = `-- name: CaseSubjects :many
+
+SELECT DISTINCT "merchantId", "outletId" FROM "MerchantComplianceCase"
+WHERE ($1::bool OR "status" <> 'RESOLVED')
+  AND ($2::text IS NULL OR "id" = $2::text)
+  AND ($3::text IS NULL OR "merchantId" = $3::text)
+  AND ($4::text IS NULL OR "documentTypeId" = $4::text)
+`
+
+type CaseSubjectsParams struct {
+	Resolved       bool
+	ID             pgtype.Text
+	MerchantID     pgtype.Text
+	DocumentTypeID pgtype.Text
+}
+
+type CaseSubjectsRow struct {
+	MerchantId string
+	OutletId   pgtype.Text
+}
+
+// The lists: CaseSubjects finds whose cases they are, Merchant Management
+// answers which of those are in scope and their names (package directory), and
+// the list filters, sorts and pages with them.
+func (q *Queries) CaseSubjects(ctx context.Context, arg CaseSubjectsParams) ([]CaseSubjectsRow, error) {
+	rows, err := q.db.Query(ctx, caseSubjects,
+		arg.Resolved,
+		arg.ID,
+		arg.MerchantID,
+		arg.DocumentTypeID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CaseSubjectsRow
+	for rows.Next() {
+		var i CaseSubjectsRow
+		if err := rows.Scan(&i.MerchantId, &i.OutletId); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const cases = `-- name: Cases :many
-SELECT c."id", c."merchantId", c."outletId", o."name" AS "outletName", m."legalBusinessName", m."countryId", co."name" AS "countryName", m."status"::text AS "merchantStatus",
+SELECT c."id", c."merchantId", c."outletId",
        c."documentTypeId", d."name" AS "documentTypeName", c."issueType"::text AS "issueType", c."severity"::text AS "severity", c."status"::text AS "status",
        c."assignedReviewerId", c."assignedAt", c."escalatedByAdminId", c."escalatedAt", c."escalationReason", c."claimedFromEscalation",
        c."resolvedAt", c."resolutionNote", c."notifiedCount", c."lastNotifiedAt", c."createdAt",
        COALESCE(w."id", '')::text AS "waiverId", COALESCE(w."reason", '')::text AS "waiverReason", w."expiresAt" AS "waiverExpiresAt", COALESCE(w."grantedByAdminId", '')::text AS "waiverGrantedBy", w."createdAt" AS "waiverCreatedAt"
 FROM "MerchantComplianceCase" c
-JOIN "MerchantAccount" m ON m."id" = c."merchantId"
-JOIN "Country" co ON co."id" = m."countryId"
+JOIN (SELECT unnest($1::text[]) AS "id", unnest($2::text[]) AS "name") m ON m."id" = c."merchantId"
 JOIN "DocumentTypeConfig" d ON d."id" = c."documentTypeId"
-LEFT JOIN "Outlet" o ON o."id" = c."outletId"
+LEFT JOIN (SELECT unnest($3::text[]) AS "id", unnest($4::text[]) AS "name") o ON o."id" = c."outletId"
 LEFT JOIN LATERAL (
   SELECT x."id", x."reason", x."expiresAt", x."grantedByAdminId", x."createdAt" FROM "MerchantComplianceWaiver" x
   WHERE x."merchantId" = c."merchantId" AND x."outletId" IS NOT DISTINCT FROM c."outletId" AND x."documentTypeId" = c."documentTypeId"
-    AND x."revokedAt" IS NULL AND x."expiresAt" > $1
+    AND x."revokedAt" IS NULL AND x."expiresAt" > $5
   ORDER BY x."createdAt" DESC, x."id" LIMIT 1) w ON true
-WHERE ($2::text[] IS NULL OR m."countryId" = ANY($2::text[]))
-  AND ($3::text IS NULL OR m."countryId" = $3::text)
-  AND ($4::text IS NULL OR c."id" = $4::text)
-  AND ($5::text IS NULL OR c."merchantId" = $5::text)
-  AND ($6::text IS NULL OR c."documentTypeId" = $6::text)
-  AND ($7::bool OR c."status" <> 'RESOLVED')
-  AND ($8::text IS NULL OR (CASE WHEN c."status" = 'WAIVED' THEN 'WAIVED' ELSE c."issueType"::text END) = $8::text)
-  AND ($9::text IS NULL OR CASE $9::text
-        WHEN 'mine' THEN c."assignedReviewerId" = $10::text AND c."status" = 'CLAIMED'
+WHERE ($6::text IS NULL OR c."id" = $6::text)
+  AND ($7::text IS NULL OR c."merchantId" = $7::text)
+  AND ($8::text IS NULL OR c."documentTypeId" = $8::text)
+  AND ($9::bool OR c."status" <> 'RESOLVED')
+  AND ($10::text IS NULL OR (CASE WHEN c."status" = 'WAIVED' THEN 'WAIVED' ELSE c."issueType"::text END) = $10::text)
+  AND ($11::text IS NULL OR CASE $11::text
+        WHEN 'mine' THEN c."assignedReviewerId" = $12::text AND c."status" = 'CLAIMED'
         WHEN 'unclaimed' THEN c."status" = 'OPEN'
         WHEN 'escalated' THEN c."escalatedAt" IS NOT NULL
         WHEN 'escalated_unclaimed' THEN c."status" = 'ESCALATED'
         ELSE false END)
-  AND ($11::text IS NULL OR m."legalBusinessName" ILIKE '%' || $11::text || '%' OR o."name" ILIKE '%' || $11::text || '%' OR d."name" ILIKE '%' || $11::text || '%')
+  AND ($13::text IS NULL OR m."name" ILIKE '%' || $13::text || '%' OR o."name" ILIKE '%' || $13::text || '%' OR d."name" ILIKE '%' || $13::text || '%')
 ORDER BY array_position(ARRAY['CRITICAL', 'MEDIUM', 'LOW'], c."severity"::text), c."createdAt", c."id"
-LIMIT $13 OFFSET $12
+LIMIT $15 OFFSET $14
 `
 
 type CasesParams struct {
+	MerchantIds    []string
+	MerchantNames  []string
+	OutletIds      []string
+	OutletNames    []string
 	Now            pgtype.Timestamp
-	CountryIds     []string
-	CountryID      pgtype.Text
 	ID             pgtype.Text
 	MerchantID     pgtype.Text
 	DocumentTypeID pgtype.Text
@@ -343,11 +386,6 @@ type CasesRow struct {
 	ID                    string
 	MerchantId            string
 	OutletId              pgtype.Text
-	OutletName            pgtype.Text
-	LegalBusinessName     string
-	CountryId             string
-	CountryName           string
-	MerchantStatus        string
 	DocumentTypeId        string
 	DocumentTypeName      string
 	IssueType             string
@@ -373,9 +411,11 @@ type CasesRow struct {
 
 func (q *Queries) Cases(ctx context.Context, arg CasesParams) ([]CasesRow, error) {
 	rows, err := q.db.Query(ctx, cases,
+		arg.MerchantIds,
+		arg.MerchantNames,
+		arg.OutletIds,
+		arg.OutletNames,
 		arg.Now,
-		arg.CountryIds,
-		arg.CountryID,
 		arg.ID,
 		arg.MerchantID,
 		arg.DocumentTypeID,
@@ -398,11 +438,6 @@ func (q *Queries) Cases(ctx context.Context, arg CasesParams) ([]CasesRow, error
 			&i.ID,
 			&i.MerchantId,
 			&i.OutletId,
-			&i.OutletName,
-			&i.LegalBusinessName,
-			&i.CountryId,
-			&i.CountryName,
-			&i.MerchantStatus,
 			&i.DocumentTypeId,
 			&i.DocumentTypeName,
 			&i.IssueType,
@@ -491,33 +526,6 @@ func (q *Queries) EscalateOverdueCase(ctx context.Context, arg EscalateOverdueCa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const hasOpenCase = `-- name: HasOpenCase :one
-SELECT EXISTS (
-  SELECT 1 FROM "MerchantComplianceCase" c JOIN "MerchantAccount" m ON m."id" = c."merchantId"
-  WHERE c."status" IN ('OPEN', 'ESCALATED') AND m."countryId" = ANY($1::text[]))::bool
-`
-
-// An unattended issue in the countries (the ERP's nav dot).
-func (q *Queries) HasOpenCase(ctx context.Context, countryIds []string) (bool, error) {
-	row := q.db.QueryRow(ctx, hasOpenCase, countryIds)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
-const hasOpenCases = `-- name: HasOpenCases :one
-SELECT EXISTS (SELECT 1 FROM "MerchantComplianceCase" c JOIN "MerchantAccount" m ON m."id" = c."merchantId"
-  WHERE c."status" IN ('OPEN', 'ESCALATED') AND m."deletedAt" IS NULL AND m."countryId" = ANY($1::text[]))::bool
-`
-
-// The ERP's compliance dot: a case nobody has taken, or one escalated.
-func (q *Queries) HasOpenCases(ctx context.Context, countryIds []string) (bool, error) {
-	row := q.db.QueryRow(ctx, hasOpenCases, countryIds)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
 }
 
 const insertCase = `-- name: InsertCase :one
@@ -611,16 +619,15 @@ func (q *Queries) MarkCaseStale(ctx context.Context, arg MarkCaseStaleParams) er
 }
 
 const merchantWaivers = `-- name: MerchantWaivers :many
-SELECT w."id", w."outletId", o."name" AS "outletName", w."documentTypeId", d."name" AS "documentTypeName", w."reason", w."expiresAt", w."grantedByAdminId", w."createdAt",
+SELECT w."id", w."outletId", w."documentTypeId", d."name" AS "documentTypeName", w."reason", w."expiresAt", w."grantedByAdminId", w."createdAt",
        w."revokedAt", w."revokedByAdminId", w."revokedReason"
-FROM "MerchantComplianceWaiver" w JOIN "DocumentTypeConfig" d ON d."id" = w."documentTypeId" LEFT JOIN "Outlet" o ON o."id" = w."outletId"
+FROM "MerchantComplianceWaiver" w JOIN "DocumentTypeConfig" d ON d."id" = w."documentTypeId"
 WHERE w."merchantId" = $1 ORDER BY w."createdAt" DESC, w."id" LIMIT 100
 `
 
 type MerchantWaiversRow struct {
 	ID               string
 	OutletId         pgtype.Text
-	OutletName       pgtype.Text
 	DocumentTypeId   string
 	DocumentTypeName string
 	Reason           string
@@ -644,7 +651,6 @@ func (q *Queries) MerchantWaivers(ctx context.Context, merchantID string) ([]Mer
 		if err := rows.Scan(
 			&i.ID,
 			&i.OutletId,
-			&i.OutletName,
 			&i.DocumentTypeId,
 			&i.DocumentTypeName,
 			&i.Reason,
@@ -658,6 +664,31 @@ func (q *Queries) MerchantWaivers(ctx context.Context, merchantID string) ([]Mer
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openCaseMerchants = `-- name: OpenCaseMerchants :many
+SELECT DISTINCT "merchantId" FROM "MerchantComplianceCase" WHERE "status" IN ('OPEN', 'ESCALATED')
+`
+
+// Whose cases nobody has taken, or were escalated (the ERP's compliance dot).
+func (q *Queries) OpenCaseMerchants(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, openCaseMerchants)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var merchantId string
+		if err := rows.Scan(&merchantId); err != nil {
+			return nil, err
+		}
+		items = append(items, merchantId)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -713,37 +744,65 @@ func (q *Queries) RevokeWaiver(ctx context.Context, arg RevokeWaiverParams) (int
 	return result.RowsAffected(), nil
 }
 
+const staleCaseMerchants = `-- name: StaleCaseMerchants :many
+SELECT DISTINCT "merchantId" FROM "MerchantComplianceCase"
+WHERE "status" = 'OPEN' AND (("staleNotifiedAt" IS NULL AND "createdAt" <= $1) OR "createdAt" <= $2)
+`
+
+type StaleCaseMerchantsParams struct {
+	Before         pgtype.Timestamp
+	EscalateBefore pgtype.Timestamp
+}
+
+func (q *Queries) StaleCaseMerchants(ctx context.Context, arg StaleCaseMerchantsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, staleCaseMerchants, arg.Before, arg.EscalateBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var merchantId string
+		if err := rows.Scan(&merchantId); err != nil {
+			return nil, err
+		}
+		items = append(items, merchantId)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const staleCases = `-- name: StaleCases :many
-SELECT c."id", c."merchantId", c."outletId", c."createdAt", c."staleNotifiedAt", m."countryId", m."legalBusinessName", d."name" AS "documentTypeName"
+SELECT c."id", c."merchantId", c."outletId", c."createdAt", c."staleNotifiedAt", d."name" AS "documentTypeName"
 FROM "MerchantComplianceCase" c
-JOIN "MerchantAccount" m ON m."id" = c."merchantId"
 JOIN "DocumentTypeConfig" d ON d."id" = c."documentTypeId"
-WHERE c."status" = 'OPEN' AND m."deletedAt" IS NULL
-  AND ((c."staleNotifiedAt" IS NULL AND c."createdAt" <= $1) OR c."createdAt" <= $2)
+WHERE c."status" = 'OPEN' AND c."merchantId" = ANY($1::text[])
+  AND ((c."staleNotifiedAt" IS NULL AND c."createdAt" <= $2) OR c."createdAt" <= $3)
 ORDER BY c."createdAt", c."id" LIMIT 200
 FOR UPDATE OF c SKIP LOCKED
 `
 
 type StaleCasesParams struct {
+	MerchantIds    []string
 	Before         pgtype.Timestamp
 	EscalateBefore pgtype.Timestamp
 }
 
 type StaleCasesRow struct {
-	ID                string
-	MerchantId        string
-	OutletId          pgtype.Text
-	CreatedAt         pgtype.Timestamp
-	StaleNotifiedAt   pgtype.Timestamp
-	CountryId         string
-	LegalBusinessName string
-	DocumentTypeName  string
+	ID               string
+	MerchantId       string
+	OutletId         pgtype.Text
+	CreatedAt        pgtype.Timestamp
+	StaleNotifiedAt  pgtype.Timestamp
+	DocumentTypeName string
 }
 
 // Unclaimed since before @before and not alerted yet, or since before
-// @escalate_before.
+// @escalate_before, of these merchants.
 func (q *Queries) StaleCases(ctx context.Context, arg StaleCasesParams) ([]StaleCasesRow, error) {
-	rows, err := q.db.Query(ctx, staleCases, arg.Before, arg.EscalateBefore)
+	rows, err := q.db.Query(ctx, staleCases, arg.MerchantIds, arg.Before, arg.EscalateBefore)
 	if err != nil {
 		return nil, err
 	}
@@ -757,8 +816,6 @@ func (q *Queries) StaleCases(ctx context.Context, arg StaleCasesParams) ([]Stale
 			&i.OutletId,
 			&i.CreatedAt,
 			&i.StaleNotifiedAt,
-			&i.CountryId,
-			&i.LegalBusinessName,
 			&i.DocumentTypeName,
 		); err != nil {
 			return nil, err
@@ -853,28 +910,12 @@ func (q *Queries) UpdateCaseIssue(ctx context.Context, arg UpdateCaseIssueParams
 }
 
 const waiverByID = `-- name: WaiverByID :one
-SELECT w.id, w."merchantId", w."documentTypeId", w.reason, w."expiresAt", w."grantedByAdminId", w."revokedAt", w."revokedByAdminId", w."revokedReason", w."createdAt", w."updatedAt", w."outletId", m."countryId" FROM "MerchantComplianceWaiver" w JOIN "MerchantAccount" m ON m."id" = w."merchantId" WHERE w."id" = $1
+SELECT id, "merchantId", "documentTypeId", reason, "expiresAt", "grantedByAdminId", "revokedAt", "revokedByAdminId", "revokedReason", "createdAt", "updatedAt", "outletId" FROM "MerchantComplianceWaiver" WHERE "id" = $1
 `
 
-type WaiverByIDRow struct {
-	ID               string
-	MerchantId       string
-	DocumentTypeId   string
-	Reason           string
-	ExpiresAt        pgtype.Timestamp
-	GrantedByAdminId string
-	RevokedAt        pgtype.Timestamp
-	RevokedByAdminId pgtype.Text
-	RevokedReason    pgtype.Text
-	CreatedAt        pgtype.Timestamp
-	UpdatedAt        pgtype.Timestamp
-	OutletId         pgtype.Text
-	CountryId        string
-}
-
-func (q *Queries) WaiverByID(ctx context.Context, id string) (WaiverByIDRow, error) {
+func (q *Queries) WaiverByID(ctx context.Context, id string) (MerchantComplianceWaiver, error) {
 	row := q.db.QueryRow(ctx, waiverByID, id)
-	var i WaiverByIDRow
+	var i MerchantComplianceWaiver
 	err := row.Scan(
 		&i.ID,
 		&i.MerchantId,
@@ -888,7 +929,6 @@ func (q *Queries) WaiverByID(ctx context.Context, id string) (WaiverByIDRow, err
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.OutletId,
-		&i.CountryId,
 	)
 	return i, err
 }

@@ -1,5 +1,5 @@
 -- The outlet lifecycle (merchant PLAN 1.8; architecture §2.3):
--- PENDING_ACTIVATION → ACTIVE (manual activation, gated by readiness);
+-- PENDING_ACTIVATION → ACTIVE (by itself or by an admin, gated by readiness);
 -- ACTIVE ⇄ SUSPENDED (OutletSuspension records); any → DECOMMISSIONED
 -- (terminal, never deleted). merchantId is never written after create.
 -- adminStatus is legacy and written by nobody (Compliance suspends through an
@@ -62,6 +62,7 @@ FROM (
 WHERE o."id" = @id AND o."status" <> 'DECOMMISSIONED';
 
 -- name: ActivateOutlet :execrows
+-- No admin: the outlet activated by itself.
 UPDATE "Outlet"
 SET "status" = (CASE WHEN EXISTS (
                   SELECT 1 FROM "OutletSuspension" s WHERE s."outletId" = @id AND s."liftedAt" IS NULL

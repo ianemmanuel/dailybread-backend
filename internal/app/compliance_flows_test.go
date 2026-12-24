@@ -224,20 +224,23 @@ func TestInspections(t *testing.T) {
 	waiver := f.admin(f.country, append(keys, iam.PermMerchantsInspectionsWaive)...)
 	of, all := erp+"/outlets/"+o+"/inspections", erp+"/outlet-inspections"
 	valid := func() bool {
-		v, err := f.m.compliance.OutletInspectionValid(context.Background(), f.db, o, time.Now().UTC())
+		v, err := f.m.compliance.OutletClearance(context.Background(), f.db, o, time.Now().UTC())
 		if err != nil {
 			t.Fatal(err)
 		}
-		return v
+		return v.Inspection.Valid
 	}
 
-	// Express's readiness reads the same verdict, never its own.
+	// Merchant's readiness is told the same, and why.
 	blocker := func(want string) {
 		t.Helper()
-		got := f.want(f.call(who{}, "GET", "/internal/v1/compliance/outlets/"+o+"/clearance", nil), 200, "").data["inspection"].(map[string]any)
-		why, _ := got["blocker"].(string)
-		if why != want || got["required"] != true || got["valid"] != (want == "") {
-			t.Fatalf("Express is told %v, want %q", got, want)
+		got, err := outletCompliance{f.m.compliance}.Clearance(context.Background(), f.db, o, time.Now().UTC())
+		why := ""
+		if got.Inspection.Blocker != nil {
+			why = *got.Inspection.Blocker
+		}
+		if err != nil || why != want || got.Inspection.Valid != (want == "") {
+			t.Fatalf("Merchant is told %+v (%v), want %q", got.Inspection, err, want)
 		}
 	}
 	blocker("INSPECTION_REQUIRED")
@@ -363,7 +366,29 @@ func TestRequirementConfiguration(t *testing.T) {
 	}
 	// A payout proof is catalogued here; when it is asked for is Finance's.
 	f.want(create(admin, "PAYOUT_ACCOUNT", terms(nil)), 400, "INVALID_SCOPE")
-	f.want(create(admin, "PAYOUT_ACCOUNT", nil), 201, "")
+	proof := f.want(create(admin, "PAYOUT_ACCOUNT", nil), 201, "").data["id"].(string)
+	usedBy := func(id string, want float64) {
+		t.Helper()
+		if n := f.want(f.call(admin, "GET", dt+"/"+id, nil), 200, "").data["documentCount"]; n != want {
+			t.Fatalf("%v documents, want %v", n, want)
+		}
+	}
+	usedBy(proof, 0)
+	// Finance keeps the proofs and says there is one: the type is in use. Its old
+	// row among the merchants' documents is the same proof, and is not counted.
+	account := f.payout(f.merchant().merchant, "PENDING", "")
+	kept := f.one(`INSERT INTO "PayoutAccountProof" ("payoutAccountId","documentTypeId","storageKey") VALUES ($1,$2,'zz/proof') RETURNING "id"`, account, proof)
+	f.exec(`INSERT INTO "MerchantDocument" ("id","payoutAccountId","documentTypeId","storageKey") VALUES ($1,$2,$3,'zz/proof')`, kept, account, proof)
+	usedBy(proof, 1)
+	// The list counts the same documents.
+	listed := map[string]any{}
+	for _, d := range f.want(f.call(admin, "GET", dt+"?countryId="+f.country, nil), 200, "").data["documentTypes"].([]any) {
+		listed[d.(map[string]any)["id"].(string)] = d.(map[string]any)["documentCount"]
+	}
+	if listed[proof] != 1.0 {
+		t.Fatalf("the list says %v documents, want 1", listed[proof])
+	}
+	f.want(f.call(admin, "PATCH", dt+"/"+proof+"/scope", map[string]any{"scope": "MERCHANT", "reason": "It is asked of merchants"}), 409, "SCOPE_CHANGE_BLOCKED")
 	r := f.want(create(admin, "OUTLET", terms(map[string]any{"legallyMandatory": true})), 201, "")
 	id := r.data["id"].(string)
 	rule := r.data["requirements"].([]any)[0].(map[string]any)
@@ -395,6 +420,63 @@ func TestRequirementConfiguration(t *testing.T) {
 	}
 	if n := f.count(`SELECT count(*)::int FROM "AuditLog" WHERE "adminUserId"=$1`, admin.id); n < 3 {
 		t.Fatalf("%d audit rows for three changes", n)
+	}
+}
+
+// Finance cannot count its proofs. A save that does not depend on them is made
+// and answered as made, once, with the count unknown rather than 0; a change of
+// scope, which does, is refused and leaves nothing behind.
+func TestDocumentTypeSavesWhenFinanceCannotAnswer(t *testing.T) {
+	f := newCfx(t)
+	admin := f.admin(f.country, iam.PermSettingsDocumentsRead, iam.PermSettingsDocumentsWrite)
+	dt := "/api/admin/v1/document-types"
+	id := f.want(f.call(admin, "POST", dt, map[string]any{"name": "ZZ Permit", "countryId": f.country, "scope": "OUTLET"}), 201, "").data["id"].(string)
+	unknown := func(what string, d map[string]any) {
+		t.Helper()
+		if n, told := d["documentCount"]; !told || n != nil {
+			t.Fatalf("%s: documentCount is %v (told: %v), want null", what, n, told)
+		}
+	}
+	f.exec(`ALTER TABLE "PayoutAccountProof" RENAME TO zz_away`)
+
+	r := f.want(f.call(admin, "POST", dt, map[string]any{"name": "ZZ Licence", "countryId": f.country, "scope": "OUTLET"}), 201, "")
+	unknown("created", r.data)
+	if n := f.count(`SELECT count(*)::int FROM "DocumentTypeConfig" WHERE "name" = 'ZZ Licence' AND "id" = $1`, r.data["id"]); n != 1 {
+		t.Fatalf("%d types created", n)
+	}
+	r = f.want(f.call(admin, "PATCH", dt+"/"+id, map[string]any{"name": "ZZ Permit 2"}), 200, "")
+	unknown("renamed", r.data)
+	if r.data["name"] != "ZZ Permit 2" || f.one(`SELECT "name" FROM "DocumentTypeConfig" WHERE "id" = $1`, id) != "ZZ Permit 2" {
+		t.Fatalf("not renamed: %s", r.raw)
+	}
+	r = f.want(f.call(admin, "POST", dt+"/"+id+"/requirements", map[string]any{"isRequired": true, "severity": "LOW", "enforcementAction": "WARN"}), 200, "")
+	unknown("requirement added", r.data)
+	unknown("read", f.want(f.call(admin, "GET", dt+"/"+id, nil), 200, "").data)
+	for _, d := range f.want(f.call(admin, "GET", dt+"?countryId="+f.country, nil), 200, "").data["documentTypes"].([]any) {
+		unknown("listed", d.(map[string]any))
+	}
+
+	state := func() string {
+		return f.one(`SELECT (SELECT "scope"::text||"updatedAt" FROM "DocumentTypeConfig" WHERE "id" = $1)||(SELECT count(*) FROM "AuditLog")||
+			(SELECT count(*) FROM "DocumentRequirement" WHERE "documentTypeId" = $1 AND "effectiveTo" IS NULL)`, id)
+	}
+	before := state()
+	if r := f.call(admin, "PATCH", dt+"/"+id+"/scope", map[string]any{"scope": "MERCHANT"}); r.status != 500 || state() != before {
+		t.Fatalf("scope change without a count: %d %s; %s, was %s", r.status, r.raw, state(), before)
+	}
+	f.exec(`ALTER TABLE zz_away RENAME TO "PayoutAccountProof"`)
+	if r := f.want(f.call(admin, "PATCH", dt+"/"+id+"/scope", map[string]any{"scope": "MERCHANT"}), 200, ""); r.data["scope"] != "MERCHANT" || r.data["documentCount"] != 0.0 {
+		t.Fatalf("then: %s", r.raw)
+	}
+
+	// Even a type that cannot be read back at all was saved.
+	f.exec(`ALTER TABLE "OutletDocument" RENAME TO zz_away`)
+	r = f.want(f.call(admin, "PATCH", dt+"/"+id, map[string]any{"name": "ZZ Permit 3"}), 200, "")
+	if r.data != nil || f.one(`SELECT "name" FROM "DocumentTypeConfig" WHERE "id" = $1`, id) != "ZZ Permit 3" {
+		t.Fatalf("not read back: %s", r.raw)
+	}
+	if r := f.call(admin, "GET", dt+"/"+id, nil); r.status != 500 {
+		t.Fatalf("a read that failed: %d", r.status)
 	}
 }
 

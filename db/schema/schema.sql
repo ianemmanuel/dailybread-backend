@@ -1270,6 +1270,9 @@ CREATE TABLE "Outlet" (
   -- The outlet's operating format (architecture §3, §6); NULL until the
   -- outlet application asks for it (Part 2).
   "operatingFormatId" text NULL,
+  -- true: the outlet trades its merchant's default week
+  -- ("MerchantOperatingHours") and not its own, which is kept (Part 4).
+  "inheritsOperatingHours" boolean NOT NULL DEFAULT false,
   PRIMARY KEY ("id"),
   CONSTRAINT "Outlet_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   -- An outlet is never deleted with its merchant: lifecycle ends it.
@@ -3155,3 +3158,100 @@ CREATE TABLE "PayoutAccountProof" (
 );
 -- Create index "PayoutAccountProof_payoutAccountId_idx" to table: "PayoutAccountProof"
 CREATE INDEX "PayoutAccountProof_payoutAccountId_idx" ON "PayoutAccountProof" ("payoutAccountId");
+-- Merchant Management Part 4: readiness, activation and availability. Go only.
+-- Create "MerchantOperatingHours" table
+-- A merchant's default week, used by the outlets that say they follow it.
+-- A replaced week stays as history: "isActive" false, "validUntil" its end.
+CREATE TABLE "MerchantOperatingHours" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "merchantId" text NOT NULL,
+  "dayOfWeek" "DayOfWeek" NOT NULL,
+  "openTime" text NOT NULL,
+  "closeTime" text NOT NULL,
+  "isClosed" boolean NOT NULL DEFAULT false,
+  "isActive" boolean NOT NULL DEFAULT true,
+  "validUntil" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "MerchantOperatingHours_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "MerchantOperatingHours_history_check" CHECK ("isActive" = ("validUntil" IS NULL))
+);
+-- Create index "MerchantOperatingHours_merchantId_idx" to table: "MerchantOperatingHours"
+CREATE INDEX "MerchantOperatingHours_merchantId_idx" ON "MerchantOperatingHours" ("merchantId");
+-- Hand-written (ADR-0006 §6): one entry per day of the week in force.
+-- Create index "MerchantOperatingHours_merchantId_dayOfWeek_active_key" to table: "MerchantOperatingHours"
+CREATE UNIQUE INDEX "MerchantOperatingHours_merchantId_dayOfWeek_active_key" ON "MerchantOperatingHours" ("merchantId", "dayOfWeek") WHERE "isActive";
+-- Create enum type "OutletOverrideMode"
+CREATE TYPE "OutletOverrideMode" AS ENUM ('FORCE_OPEN', 'FORCE_CLOSED');
+-- Create "OutletAvailabilityOverride" table
+-- A merchant's say over an outlet's schedule (architecture §7). No row in force
+-- is AUTO. It always ends: at the schedule's next boundary, or at an explicit
+-- time within the platform's maximum. It is availability, never lifecycle.
+CREATE TABLE "OutletAvailabilityOverride" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "outletId" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "mode" "OutletOverrideMode" NOT NULL,
+  "startsAt" timestamp(3) NOT NULL,
+  "endsAt" timestamp(3) NOT NULL,
+  -- true: "endsAt" was the schedule's next boundary, not a time the merchant chose.
+  "untilBoundary" boolean NOT NULL,
+  "createdByMerchantUserId" text NULL,
+  -- Ended before "endsAt": back to AUTO, or replaced by another override.
+  "endedAt" timestamp(3) NULL,
+  "endedByMerchantUserId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "OutletAvailabilityOverride_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OutletAvailabilityOverride_createdByMerchantUserId_fkey" FOREIGN KEY ("createdByMerchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "OutletAvailabilityOverride_endedByMerchantUserId_fkey" FOREIGN KEY ("endedByMerchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "OutletAvailabilityOverride_period_check" CHECK ("endsAt" > "startsAt")
+);
+-- Create index "OutletAvailabilityOverride_outletId_idx" to table: "OutletAvailabilityOverride"
+CREATE INDEX "OutletAvailabilityOverride_outletId_idx" ON "OutletAvailabilityOverride" ("outletId");
+-- Hand-written (ADR-0006 §6): an outlet has one override at most; the next one
+-- ends the last, expired or not.
+-- Create index "OutletAvailabilityOverride_outletId_open_key" to table: "OutletAvailabilityOverride"
+CREATE UNIQUE INDEX "OutletAvailabilityOverride_outletId_open_key" ON "OutletAvailabilityOverride" ("outletId") WHERE ("endedAt" IS NULL);
+-- Create "OutletReadinessPolicy" table
+-- What an outlet needs before it is activated, where a country, city, business
+-- type or operating format says otherwise than the platform's default
+-- (architecture §6). A NULL level says nothing. Of the policies that reach an
+-- outlet the strictest one that speaks decides. Ended, never deleted.
+CREATE TABLE "OutletReadinessPolicy" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "countryId" text NOT NULL,
+  "cityId" text NULL,
+  "merchantTypeId" text NULL,
+  "operatingFormatId" text NULL,
+  "activation" text NULL,
+  "finance" text NULL,
+  "catalogue" text NULL,
+  "inspection" text NULL,
+  "reason" text NOT NULL,
+  "financeLegalBasis" text NULL,
+  "createdByAdminId" text NULL,
+  "updatedByAdminId" text NULL,
+  "endedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "OutletReadinessPolicy_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OutletReadinessPolicy_cityId_fkey" FOREIGN KEY ("cityId") REFERENCES "City" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OutletReadinessPolicy_merchantTypeId_fkey" FOREIGN KEY ("merchantTypeId") REFERENCES "MerchantType" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OutletReadinessPolicy_operatingFormatId_fkey" FOREIGN KEY ("operatingFormatId") REFERENCES "OperatingFormat" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OutletReadinessPolicy_createdByAdminId_fkey" FOREIGN KEY ("createdByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "OutletReadinessPolicy_updatedByAdminId_fkey" FOREIGN KEY ("updatedByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  -- Hand-written (ADR-0006 §6). A policy that ended before the legal basis was
+  -- asked for keeps what it said (finance_basis_check).
+  CONSTRAINT "OutletReadinessPolicy_levels_check" CHECK ("activation" IN ('AUTOMATIC', 'MANUAL') AND "finance" IN ('ADVISORY', 'REVIEW', 'REQUIRED') AND "catalogue" IN ('ADVISORY', 'REVIEW', 'REQUIRED') AND "inspection" = 'REQUIRED'),
+  CONSTRAINT "OutletReadinessPolicy_finance_basis_check" CHECK (CASE WHEN "finance" IS NOT DISTINCT FROM 'REQUIRED' THEN "endedAt" IS NOT NULL OR ("financeLegalBasis" IS NOT NULL AND char_length(btrim("financeLegalBasis")) >= 10) ELSE "financeLegalBasis" IS NULL END),
+  CONSTRAINT "OutletReadinessPolicy_speaks_check" CHECK (num_nonnulls("activation", "finance", "catalogue", "inspection") > 0)
+);
+-- Hand-written (ADR-0006 §6): one policy in force per scope.
+-- Create index "OutletReadinessPolicy_scope_open_key" to table: "OutletReadinessPolicy"
+CREATE UNIQUE INDEX "OutletReadinessPolicy_scope_open_key" ON "OutletReadinessPolicy" ("countryId", (COALESCE("cityId", ''::text)), (COALESCE("merchantTypeId", ''::text)), (COALESCE("operatingFormatId", ''::text))) WHERE ("endedAt" IS NULL);

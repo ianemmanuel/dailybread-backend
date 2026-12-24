@@ -19,7 +19,7 @@ RETURNING "id";
 
 -- name: NotificationToEmail :one
 -- What the email says is what the in-app notice says.
-SELECT n."title", n."message", n."metadata", m."businessEmail" FROM "MerchantNotification" n JOIN "MerchantAccount" m ON m."id" = n."merchantId" WHERE n."id" = @id;
+SELECT "merchantId", "title", "message", "metadata" FROM "MerchantNotification" WHERE "id" = @id;
 
 -- name: AnnouncedChanges :many
 -- What a merchant (or one outlet) has been told of coming requirements, oldest
@@ -35,9 +35,3 @@ VALUES (@admin_user_id, @type, @title, @message, sqlc.narg(metadata), @created_a
 
 -- name: TryJobLock :one
 SELECT pg_try_advisory_xact_lock(hashtext(@name::text));
-
--- name: CountryName :one
-SELECT "id", "name", "slug", COALESCE("timezones"[1], 'UTC')::text AS "zone" FROM "Country" WHERE "id" = @id;
-
--- name: CountryIDBySlug :one
-SELECT "id" FROM "Country" WHERE "slug" = @slug;

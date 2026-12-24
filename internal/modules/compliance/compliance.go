@@ -31,7 +31,6 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/state"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
-	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/mail"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
@@ -74,12 +73,19 @@ type (
 	ApplicationDocument    = store.Document
 
 	// What other modules answer (UseX).
-	Applications = ports.Applications
-	Merchants    = ports.Merchants
-	Suspensions  = ports.Suspensions
-	Policies     = ports.Policies
-	Admins       = ports.Admins
-	Objects      = ports.Objects
+	Applications  = ports.Applications
+	Merchants     = ports.Merchants
+	Countries     = ports.Countries
+	PayoutProofs  = ports.PayoutProofs
+	MerchantFacts = ports.Merchant
+	OutletFacts   = ports.Outlet
+	Lookup        = ports.Lookup
+	BusinessType  = ports.BusinessType
+	Country       = ports.Country
+	Suspensions   = ports.Suspensions
+	Policies      = ports.Policies
+	Admins        = ports.Admins
+	Objects       = ports.Objects
 
 	// BackfillReport is what Backfill did.
 	BackfillReport = backfill.Report
@@ -102,6 +108,8 @@ var (
 	ErrOutletNotFound = state.ErrOutletNotFound
 	// ErrMerchantNotFound: no such merchant.
 	ErrMerchantNotFound = state.ErrMerchantNotFound
+	// ErrCountryNotFound: no such country.
+	ErrCountryNotFound = ports.ErrCountryNotFound
 )
 
 // DocumentTypeCounts are one country's document types: all of them, and the
@@ -124,6 +132,7 @@ type Module struct {
 	store        *store.Store
 	state        *state.Service
 	files        *evidence.Files
+	mailer       *notices.Mailer
 	documents    *documents.Handlers
 	requirements *requirements.Handlers
 	cases        *cases.Handlers
@@ -133,21 +142,22 @@ type Module struct {
 
 // New returns the module over db (a pool, or a transaction in tests).
 func New(db store.TxDB, d Deps) *Module {
+	mailer := &notices.Mailer{Merchants: ports.Unset{}, Mail: d.Mail, AppURL: d.MerchantAppURL}
 	var out store.Dispatcher
 	if d.Outbox != nil {
 		events.Register(d.Outbox)
-		d.Outbox.Handle(events.TopicMerchantNotice, (&notices.Mailer{Mail: d.Mail, AppURL: d.MerchantAppURL}).Handle)
+		d.Outbox.Handle(events.TopicMerchantNotice, mailer.Handle)
 		out = d.Outbox
 	}
 	st := store.New(db, out)
-	sv := &state.Service{Store: st}
+	sv := &state.Service{Store: st, Merchants: ports.Unset{}, Countries: ports.Unset{}}
 	files := &evidence.Files{Log: slog.Default()}
 	return &Module{
-		store: st, state: sv, files: files,
+		store: st, state: sv, files: files, mailer: mailer,
 		documents:    &documents.Handlers{Store: st, State: sv, Files: files},
-		requirements: &requirements.Handlers{Store: st},
+		requirements: &requirements.Handlers{Store: st, Merchants: ports.Unset{}, Countries: ports.Unset{}, Proofs: ports.Unset{}},
 		cases:        &cases.Handlers{Store: st, State: sv},
-		inspections:  &inspections.Handlers{Store: st, Files: files},
+		inspections:  &inspections.Handlers{Store: st, State: sv, Files: files},
 	}
 }
 
@@ -156,7 +166,15 @@ func (m *Module) UseApplications(a Applications) { m.documents.Applications = a 
 
 // UseMerchants sets who answers about merchants and outlets (Merchant
 // Management).
-func (m *Module) UseMerchants(a Merchants) { m.state.Merchants, m.requirements.Merchants = a, a }
+func (m *Module) UseMerchants(a Merchants) {
+	m.state.Merchants, m.requirements.Merchants, m.mailer.Merchants = a, a, a
+}
+
+// UseCountries sets who answers about countries and cities (Geography).
+func (m *Module) UseCountries(c Countries) { m.state.Countries, m.requirements.Countries = c, c }
+
+// UsePayoutProofs sets who answers about payout proofs (Finance).
+func (m *Module) UsePayoutProofs(p PayoutProofs) { m.requirements.Proofs = p }
 
 // UseSuspensions sets who keeps the suspension records (Merchant Management).
 func (m *Module) UseSuspensions(s Suspensions) { m.state.Suspensions = s }
@@ -187,14 +205,10 @@ func (m *Module) OutletState(ctx context.Context, db DB, outletID string, now ti
 }
 
 // OutletClearance is the live verdict for an outlet now, from its documents
-// (never the stored value), read on db: a caller in a transaction passes that.
-// An error is never approval.
+// (never the stored value) and its inspections, read on db: a caller in a
+// transaction passes that. An error is never approval.
 func (m *Module) OutletClearance(ctx context.Context, db DB, outletID string, now time.Time) (ClearanceVerdict, error) {
-	s, err := m.state.Outlet(ctx, db, outletID, now)
-	if err != nil {
-		return ClearanceVerdict{}, err
-	}
-	return s.Verdict(), nil
+	return m.state.Clearance(ctx, db, outletID, now)
 }
 
 // RecomputeOutletClearance settles the outlet: its stored clearance, cases,
@@ -207,22 +221,16 @@ func (m *Module) RecomputeOutletClearance(ctx context.Context, outletID string, 
 	return s.Verdict(), nil
 }
 
-// OutletInspectionValid reports whether the outlet's latest completed
-// inspection passed or was waived, and has not lapsed; read on db.
-func (*Module) OutletInspectionValid(ctx context.Context, db DB, outletID string, now time.Time) (bool, error) {
-	return state.InspectionValid(ctx, db, outletID, now)
-}
-
 // ApplicationRequirements is what an application needs and where each document
 // stands: once submitted, by the set frozen then.
-func (*Module) ApplicationRequirements(ctx context.Context, db DB, a Application, now time.Time) ([]ApplicationRequirement, error) {
-	return applications.For(ctx, db, a, now)
+func (m *Module) ApplicationRequirements(ctx context.Context, db DB, a Application, now time.Time) ([]ApplicationRequirement, error) {
+	return applications.For(ctx, db, m.state, a, now)
 }
 
 // FreezeRequirements fixes what a submission is judged by, in the submission's
 // transaction, and names the set.
-func (*Module) FreezeRequirements(ctx context.Context, tx Tx, a Application, merchantUserID string, now time.Time) (string, []ApplicationRequirement, error) {
-	return applications.Freeze(ctx, tx, a, merchantUserID, now)
+func (m *Module) FreezeRequirements(ctx context.Context, tx Tx, a Application, merchantUserID string, now time.Time) (string, []ApplicationRequirement, error) {
+	return applications.Freeze(ctx, tx, m.state, a, merchantUserID, now)
 }
 
 // ApplicationApproved hands an approved application's documents to the
@@ -280,7 +288,12 @@ func (m *Module) HasOpenComplianceIssues(ctx context.Context, countryIDs []strin
 	if len(countryIDs) == 0 {
 		return false, nil
 	}
-	return m.store.Q.HasOpenCases(ctx, countryIDs)
+	ids, err := m.store.Q.OpenCaseMerchants(ctx)
+	if err != nil || len(ids) == 0 {
+		return false, err
+	}
+	live, _, err := m.state.Merchants.Lookup(ctx, m.store.DB(), ports.Lookup{MerchantIDs: ids, CountryIDs: countryIDs, Live: true})
+	return len(live) > 0, err
 }
 
 // Backfill freezes the requirements of the applications already under way and
@@ -305,9 +318,6 @@ func (*Module) Name() string { return "compliance" }
 
 // RegisterRoutes implements app.Module.
 func (m *Module) RegisterRoutes(r httpx.Routes) {
-	// The one internal route left: the Express reads that still show an
-	// outlet's clearance, until Part 4 (never routed by the gateway).
-	r.Internal.Handle("GET /internal/v1/compliance/outlets/{outletId}/clearance", auth.Required, m.state.ClearanceOf)
 	m.merchantRoutes(r)
 	m.adminRoutes(r)
 }

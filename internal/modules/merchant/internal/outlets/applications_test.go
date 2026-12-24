@@ -329,16 +329,14 @@ func TestConcurrentOutletApprovalsMakeOneOutlet(t *testing.T) {
 
 func TestInspectionRequiredWhereTheCountrySaysAll(t *testing.T) {
 	f := newFixture(t)
-	insp := &fakeInspections{}
-	f.h.Inspections = insp
+	f.facts.Country.InspectionPolicy = "ALL"
+	missing := "INSPECTION_REQUIRED"
+	f.facts.Verdict.Inspection.Blocker = &missing
 	o := f.outlet("PENDING_ACTIVATION")
-	f.one(`UPDATE "Country" SET "outletInspectionPolicy" = 'ALL' WHERE "id" = $1 RETURNING "id"`, f.country)
 	r := f.call(iam.GlobalScope, f.h.Activate, o, "")
-	if r.Status != 409 || len(r.Errors) != 1 || r.Errors[0].Message != "INSPECTION_REQUIRED" {
+	if r.Status != 409 || len(r.Errors) != 1 || r.Errors[0].Message != missing {
 		t.Fatalf("%+v", r)
 	}
-	insp.err = context.DeadlineExceeded
-	want(t, f.call(iam.GlobalScope, f.h.Activate, o, ""), 503, "CLEARANCE_UNAVAILABLE")
-	insp.err, insp.ok = nil, true
+	f.facts.Verdict.Inspection.Valid, f.facts.Verdict.Inspection.Blocker = true, nil
 	want(t, f.call(iam.GlobalScope, f.h.Activate, o, ""), 200, "")
 }

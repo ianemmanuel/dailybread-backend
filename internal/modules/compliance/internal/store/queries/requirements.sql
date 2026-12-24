@@ -49,12 +49,15 @@ WHERE "id" = @id RETURNING *;
 UPDATE "DocumentTypeConfig" SET "scope" = CAST(@scope::text AS "DocumentScope"), "cityId" = NULL, "updatedAt" = @now WHERE "id" = @id RETURNING *;
 
 -- name: DocumentTypeUsage :one
-SELECT ((SELECT count(*) FROM "MerchantDocument" m WHERE m."documentTypeId" = @id)
-      + (SELECT count(*) FROM "OutletDocument" o WHERE o."documentTypeId" = @id)
-      + (SELECT count(*) FROM "PayoutAccountProof" p WHERE p."documentTypeId" = @id AND NOT EXISTS (SELECT 1 FROM "MerchantDocument" m WHERE m."id" = p."id")))::int AS "documents";
+-- Compliance's own documents of a type. The old payout rows of MerchantDocument
+-- are left out: Finance has them, with their ids, and counts them
+-- (ports.PayoutProofs).
+SELECT ((SELECT count(*) FROM "MerchantDocument" m WHERE m."documentTypeId" = @id AND m."payoutAccountId" IS NULL)
+      + (SELECT count(*) FROM "OutletDocument" o WHERE o."documentTypeId" = @id))::int AS "documents";
 
 -- name: DocumentTypes :many
-SELECT d.*, ((SELECT count(*) FROM "MerchantDocument" m WHERE m."documentTypeId" = d."id")
+-- "documents" is DocumentTypeUsage's count, for a page of types.
+SELECT d.*, ((SELECT count(*) FROM "MerchantDocument" m WHERE m."documentTypeId" = d."id" AND m."payoutAccountId" IS NULL)
            + (SELECT count(*) FROM "OutletDocument" o WHERE o."documentTypeId" = d."id"))::int AS "documents"
 FROM "DocumentTypeConfig" d
 WHERE d."countryId" = @country_id
@@ -78,14 +81,11 @@ WHERE d."countryId" = @country_id
 -- name: RulesOfTypes :many
 -- Every version of the types' rules, the open one last in each rule.
 SELECT r."id", r."ruleId", r."version", r."documentTypeId", r."scope"::text AS "scope", r."countryId",
-       r."cityId", ci."name" AS "cityName", r."merchantTypeId", mt."name" AS "merchantTypeName", r."operatingFormatId", f."name" AS "operatingFormatName",
+       r."cityId", r."merchantTypeId", r."operatingFormatId",
        r."isRequired", r."legallyMandatory", r."verificationMethod"::text AS "verificationMethod", r."severity"::text AS "severity",
        r."requiresExpiry", r."expiryWarningDays", r."gracePeriodDays", r."enforcementAction"::text AS "enforcementAction",
        r."effectiveFrom", r."effectiveTo", r."createdByAdminId", r."changeReason", r."createdAt"
 FROM "DocumentRequirement" r
-LEFT JOIN "City" ci ON ci."id" = r."cityId"
-LEFT JOIN "MerchantType" mt ON mt."id" = r."merchantTypeId"
-LEFT JOIN "OperatingFormat" f ON f."id" = r."operatingFormatId"
 WHERE r."documentTypeId" = ANY(@type_ids::text[])
 ORDER BY r."documentTypeId", r."ruleId", r."version";
 
@@ -118,12 +118,6 @@ UPDATE "DocumentRequirement" SET "effectiveTo" = @effective_to, "updatedAt" = @n
 -- the new start.
 UPDATE "DocumentRequirement" SET "effectiveTo" = @effective_to, "updatedAt" = @now
 WHERE "ruleId" = @rule_id AND "version" < @version AND "effectiveTo" = @was AND "effectiveFrom" < @was;
-
--- name: ApplicabilityOK :one
--- Whether the city, business type and format exist where the rule is for.
-SELECT ((sqlc.narg(city_id)::text IS NULL OR EXISTS (SELECT 1 FROM "City" c WHERE c."id" = sqlc.narg(city_id)::text AND c."countryId" = @country_id::text)))::bool AS "city",
-       ((sqlc.narg(merchant_type_id)::text IS NULL OR EXISTS (SELECT 1 FROM "MerchantType" t WHERE t."id" = sqlc.narg(merchant_type_id)::text AND t."deletedAt" IS NULL)))::bool AS "merchantType",
-       ((sqlc.narg(operating_format_id)::text IS NULL OR EXISTS (SELECT 1 FROM "OperatingFormat" f WHERE f."id" = sqlc.narg(operating_format_id)::text)))::bool AS "format";
 
 -- name: DocumentTypeConfigCounts :many
 -- Per country: every DocumentTypeConfig row (Prisma's Country._count of

@@ -356,17 +356,6 @@ func (q *Queries) InsertOutletApplication(ctx context.Context, arg InsertOutletA
 	return i, err
 }
 
-const inspectionPolicyOf = `-- name: InspectionPolicyOf :one
-SELECT "outletInspectionPolicy"::text FROM "Country" WHERE "id" = $1
-`
-
-func (q *Queries) InspectionPolicyOf(ctx context.Context, countryID string) (string, error) {
-	row := q.db.QueryRow(ctx, inspectionPolicyOf, countryID)
-	var outletInspectionPolicy string
-	err := row.Scan(&outletInspectionPolicy)
-	return outletInspectionPolicy, err
-}
-
 const listFormatCountries = `-- name: ListFormatCountries :many
 SELECT l."operatingFormatId", l."countryId", l."status"::text AS "status", c."name" AS "countryName", c."code" AS "countryCode"
 FROM "OperatingFormatCountry" l JOIN "Country" c ON c."id" = l."countryId"
@@ -983,7 +972,7 @@ SET "status" = 'PENDING_ACTIVATION', "decommissionedAt" = NULL, "decommissionRea
     "minimumOrderMinor" = $14, "deliveryFeeMinor" = $15, "isMainOutlet" = $16,
     "reviewStatus" = $17::"OutletReviewStatus", "flagReasons" = $18::text[], "flaggedAt" = $19, "rejectionReason" = NULL, "updatedAt" = $20
 WHERE "id" = $21 AND "merchantId" = $22 AND "status" = 'DECOMMISSIONED'
-RETURNING id, "merchantId", name, slug, avatar, bio, "coverBanner", images, "cityId", "addressLine1", "addressLine2", "postalCode", neighborhood, latitude, longitude, "deliveryRadius", "deliveryZones", phone, email, ratings, "totalReviews", "isFeatured", "adminStatus", "adminSuspendedAt", "adminSuspendUntil", "adminBannedAt", "merchantDisabledAt", "deletedAt", "merchantUpdatedAt", "createdAt", "reviewStatus", "adminReviewedBy", "flagReasons", "flaggedAt", "reviewedAt", "isMainOutlet", "temporarilyClosedUntil", "rejectionReason", "adminSuspensionReason", "adminBanReason", "clearanceStatus", "clearanceUpdatedAt", "deliveryFeeMinor", "minimumOrderMinor", status, "updatedAt", "activatedAt", "activatedByAdminId", "decommissionedAt", "decommissionReason", "decommissionedByAdminId", "operatingFormatId"
+RETURNING id, "merchantId", name, slug, avatar, bio, "coverBanner", images, "cityId", "addressLine1", "addressLine2", "postalCode", neighborhood, latitude, longitude, "deliveryRadius", "deliveryZones", phone, email, ratings, "totalReviews", "isFeatured", "adminStatus", "adminSuspendedAt", "adminSuspendUntil", "adminBannedAt", "merchantDisabledAt", "deletedAt", "merchantUpdatedAt", "createdAt", "reviewStatus", "adminReviewedBy", "flagReasons", "flaggedAt", "reviewedAt", "isMainOutlet", "temporarilyClosedUntil", "rejectionReason", "adminSuspensionReason", "adminBanReason", "clearanceStatus", "clearanceUpdatedAt", "deliveryFeeMinor", "minimumOrderMinor", status, "updatedAt", "activatedAt", "activatedByAdminId", "decommissionedAt", "decommissionReason", "decommissionedByAdminId", "operatingFormatId", "inheritsOperatingHours"
 `
 
 type ReopenOutletParams struct {
@@ -1092,6 +1081,7 @@ func (q *Queries) ReopenOutlet(ctx context.Context, arg ReopenOutletParams) (Out
 		&i.DecommissionReason,
 		&i.DecommissionedByAdminId,
 		&i.OperatingFormatId,
+		&i.InheritsOperatingHours,
 	)
 	return i, err
 }

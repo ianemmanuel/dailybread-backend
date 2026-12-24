@@ -606,6 +606,48 @@ func (ns NullOutletClearanceStatus) Value() (driver.Value, error) {
 	return string(ns.OutletClearanceStatus), nil
 }
 
+type OutletOverrideMode string
+
+const (
+	OutletOverrideModeFORCEOPEN   OutletOverrideMode = "FORCE_OPEN"
+	OutletOverrideModeFORCECLOSED OutletOverrideMode = "FORCE_CLOSED"
+)
+
+func (e *OutletOverrideMode) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = OutletOverrideMode(s)
+	case string:
+		*e = OutletOverrideMode(s)
+	default:
+		return fmt.Errorf("unsupported scan type for OutletOverrideMode: %T", src)
+	}
+	return nil
+}
+
+type NullOutletOverrideMode struct {
+	OutletOverrideMode OutletOverrideMode
+	Valid              bool // Valid is true if OutletOverrideMode is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullOutletOverrideMode) Scan(value interface{}) error {
+	if value == nil {
+		ns.OutletOverrideMode, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.OutletOverrideMode.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullOutletOverrideMode) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.OutletOverrideMode), nil
+}
+
 type OutletReviewStatus string
 
 const (
@@ -1246,6 +1288,7 @@ type Outlet struct {
 	DecommissionReason      pgtype.Text
 	DecommissionedByAdminId pgtype.Text
 	OperatingFormatId       pgtype.Text
+	InheritsOperatingHours  bool
 }
 
 type OutletApplication struct {
@@ -1277,6 +1320,25 @@ type OutletApplication struct {
 	CreatedByMerchantUserId pgtype.Text
 	CreatedAt               pgtype.Timestamp
 	UpdatedAt               pgtype.Timestamp
+}
+
+type OutletReadinessPolicy struct {
+	ID                string
+	CountryId         string
+	CityId            pgtype.Text
+	MerchantTypeId    pgtype.Text
+	OperatingFormatId pgtype.Text
+	Activation        pgtype.Text
+	Finance           pgtype.Text
+	Catalogue         pgtype.Text
+	Inspection        pgtype.Text
+	Reason            string
+	CreatedByAdminId  pgtype.Text
+	UpdatedByAdminId  pgtype.Text
+	EndedAt           pgtype.Timestamp
+	CreatedAt         pgtype.Timestamp
+	UpdatedAt         pgtype.Timestamp
+	FinanceLegalBasis pgtype.Text
 }
 
 type ReviewAssignment struct {

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -15,8 +16,8 @@ import (
 // permission catalog since the 8F-2 cutover, Country since geography slice 4,
 // MarketplaceArea and GeographyRevision since slice 5, OperationalZone since slice 6, GeographicRestriction since slice 7, City since slice 11;
 // Merchant Management's Part 1 tables (merchant PLAN 1.10) and Part 2's:
-// applications, the review record, appeals and operating formats; Compliance's
-// (Part 3): requirements and their sets, documents and decisions, cases,
+// applications, the review record, appeals and operating formats, and Part 4's:
+// schedules, overrides and readiness policies; Compliance's (Part 3): requirements and their sets, documents and decisions, cases,
 // waivers and inspections.
 var soleWriters = []struct {
 	tables []string
@@ -29,38 +30,45 @@ var soleWriters = []struct {
 		"MerchantSuspension", "OutletSuspension", "LegalEntity",
 		"OutletProfile", "OutletProfileBusinessCategory", "OutletProfileCuisine",
 		"MerchantApplication", "OutletApplication", "ReviewCase", "ReviewSubmission", "ReviewDecision", "ReviewRevisionItem", "ReviewAssignment",
-		"MerchantAppeal", "OperatingFormat", "OperatingFormatCountry"}, "modules/merchant/internal/store/"},
+		"MerchantAppeal", "OperatingFormat", "OperatingFormatCountry",
+		"OutletOperatingHours", "MerchantOperatingHours", "OutletAvailabilityOverride", "OutletReadinessPolicy"}, "modules/merchant/internal/store/"},
 	{[]string{"DocumentTypeConfig", "DocumentRequirement", "ApplicationRequirementSet", "MerchantDocument", "OutletDocument", "DocumentDecision",
 		"MerchantComplianceCase", "MerchantComplianceWaiver", "OutletInspection", "InspectionEvidence"}, "modules/compliance/internal/store/"},
 }
 
-// testFixture is the one shared fixture package that is not a _test.go file;
-// TestFixturesAreOnlyForTests keeps it out of the program.
-const testFixture = "/merchant/internal/reviewtest/"
+// testFixtures are the shared fixture packages that are not _test.go files;
+// TestFixturesAreOnlyForTests keeps them out of the program.
+var testFixtures = []string{"/merchant/internal/reviewtest/", "/merchant/internal/tradetest/"}
 
-// TestFixturesAreOnlyForTests: only test files import the fixture package.
+func inFixture(path string) bool {
+	return slices.ContainsFunc(testFixtures, func(f string) bool { return strings.Contains(filepath.ToSlash(path), f) })
+}
+
+// TestFixturesAreOnlyForTests: only test files import a fixture package.
 func TestFixturesAreOnlyForTests(t *testing.T) {
 	root := filepath.Dir(filepath.Dir(filepath.Dir(internalDir(t))))
-	tests := 0
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
-			return err
+	for _, fixture := range testFixtures {
+		tests := 0
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
+				return err
+			}
+			b, err := os.ReadFile(path)
+			if err != nil || !strings.Contains(string(b), strings.TrimSuffix(fixture, "/")+`"`) {
+				return err
+			}
+			if !strings.HasSuffix(path, "_test.go") {
+				t.Errorf("%s imports the test fixtures", path)
+			}
+			tests++
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		b, err := os.ReadFile(path)
-		if err != nil || !strings.Contains(string(b), strings.TrimSuffix(testFixture, "/")+`"`) {
-			return err
+		if tests < 2 {
+			t.Errorf("only %d files import %s: the check would pass vacuously", tests, fixture)
 		}
-		if !strings.HasSuffix(path, "_test.go") {
-			t.Errorf("%s imports the test fixtures", path)
-		}
-		tests++
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tests < 2 {
-		t.Errorf("only %d files import the fixtures: the check would pass vacuously", tests)
 	}
 }
 
@@ -85,7 +93,7 @@ func TestGoIsTheSoleWriterOf(t *testing.T) {
 			if err != nil || d.IsDir() {
 				return err
 			}
-			if strings.HasSuffix(path, "_test.go") || strings.Contains(filepath.ToSlash(path), testFixture) || (!strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, ".sql")) {
+			if strings.HasSuffix(path, "_test.go") || inFixture(path) || (!strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, ".sql")) {
 				return nil
 			}
 			b, err := os.ReadFile(path)

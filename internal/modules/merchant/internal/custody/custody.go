@@ -1,12 +1,12 @@
 // Package custody is what Merchant Management answers Compliance, in process
 // (merchant PLAN Part 3): which application a document belongs to and who may
-// decide on it. The suspension records it asks for are package suspensions'.
+// decide on it. The suspension records it asks for are package suspensions', the
+// merchants and outlets package subjects'.
 package custody
 
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -129,24 +129,6 @@ func (c *Contract) Visible(ctx context.Context, db store.DB, admin *iam.Actor, k
 	s, err := read(ctx, sqlc.New(db), kind, id, lock)
 	err = c.engine(kind).Visible(actor(admin), review.App{ID: s.ID, CountryID: s.CountryID, Status: s.Status}, err)
 	return s, err
-}
-
-// OutletApproval is an outlet's latest approved application and when it was
-// approved; "" for an outlet older than applications.
-func (*Contract) OutletApproval(ctx context.Context, db store.DB, outletID string) (string, time.Time, error) {
-	r, err := sqlc.New(db).OutletApproval(ctx, store.Text(outletID))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", time.Time{}, nil
-	}
-	return r.ID, r.ReviewedAt.Time, err
-}
-
-// CountReached counts the live merchants and outlets a requirement with these
-// facts reaches; an empty one is any. A merchant's reaches all its outlets.
-func (*Contract) CountReached(ctx context.Context, db store.DB, s review.Subject) (merchants, outlets int, err error) {
-	r, err := sqlc.New(db).CountReached(ctx, sqlc.CountReachedParams{CountryID: s.CountryID, MerchantTypeID: store.Text(s.MerchantTypeID), Outlets: s.Kind == review.KindOutlet,
-		CityID: store.Text(s.CityID), OperatingFormatID: store.Text(s.FormatID)})
-	return int(r.Merchants), int(r.Outlets), err
 }
 
 // Open pages the applications under way, by id.

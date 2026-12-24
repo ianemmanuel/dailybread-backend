@@ -26,6 +26,7 @@ type ActivateOutletParams struct {
 	AdminID pgtype.Text
 }
 
+// No admin: the outlet activated by itself.
 func (q *Queries) ActivateOutlet(ctx context.Context, arg ActivateOutletParams) (int64, error) {
 	result, err := q.db.Exec(ctx, activateOutlet, arg.ID, arg.Now, arg.AdminID)
 	if err != nil {
@@ -249,7 +250,7 @@ type OutletForAdminUpdateRow struct {
 }
 
 // The outlet lifecycle (merchant PLAN 1.8; architecture §2.3):
-// PENDING_ACTIVATION → ACTIVE (manual activation, gated by readiness);
+// PENDING_ACTIVATION → ACTIVE (by itself or by an admin, gated by readiness);
 // ACTIVE ⇄ SUSPENDED (OutletSuspension records); any → DECOMMISSIONED
 // (terminal, never deleted). merchantId is never written after create.
 // adminStatus is legacy and written by nobody (Compliance suspends through an

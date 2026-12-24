@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/mail"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -16,6 +17,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/access"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/events"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/screening"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
@@ -31,8 +33,9 @@ var (
 
 // Handlers serves the outlet profile routes.
 type Handlers struct {
-	Store *store.Store
-	Now   func() time.Time
+	Store   *store.Store
+	Objects ObjectStore
+	Now     func() time.Time
 }
 
 func (h *Handlers) now() time.Time {
@@ -57,6 +60,17 @@ type response struct {
 		CuisineIDs          []string `json:"cuisineIds"`
 	} `json:"effective"`
 	Source map[string]string `json:"source"`
+	// Inherited is what the merchant's profile says, so what the outlet shows
+	// where it says nothing.
+	Inherited struct {
+		Fields
+		BusinessCategoryIDs []string `json:"businessCategoryIds"`
+		CuisineIDs          []string `json:"cuisineIds"`
+	} `json:"inherited"`
+	// Names are the categories' and cuisines' by id, Images the signed URLs by
+	// storage key, for everything above (an image that cannot be signed is absent).
+	Names  map[string]string `json:"names"`
+	Images map[string]string `json:"images"`
 	// UpdatedAt is the version to send back with a change; null before the
 	// outlet has any overrides.
 	UpdatedAt *httpx.Time `json:"updatedAt"`
@@ -70,53 +84,14 @@ func text(t pgtype.Text) *string {
 	return &s
 }
 
-// load reads what the outlet inherits and what it overrides.
+// load reads what one outlet inherits and what it overrides.
 func load(ctx context.Context, q *sqlc.Queries, outletID, merchantID string) (Merchant, Override, *time.Time, error) {
-	var m Merchant
-	mp, err := q.MerchantProfileFacts(ctx, merchantID)
-	switch {
-	case err == nil:
-		m.Fields = Fields{DisplayName: &mp.DisplayName, Tagline: text(mp.Tagline), Description: text(mp.Description),
-			PublicEmail: text(mp.PublicEmail), PublicPhone: text(mp.PublicPhone), LogoKey: text(mp.LogoStorageKey), CoverKey: text(mp.CoverStorageKey)}
-		if mp.PrimaryCuisineId.Valid {
-			m.CuisineIDs = []string{mp.PrimaryCuisineId.String}
-		}
-	case !errors.Is(err, pgx.ErrNoRows):
-		return m, Override{}, nil, err
-	}
-	if m.CategoryIDs, err = q.MerchantBusinessCategoryIDs(ctx, merchantID); err != nil {
-		return m, Override{}, nil, err
-	}
-	var o Override
-	var version *time.Time
-	op, err := q.OutletProfileByOutlet(ctx, outletID)
-	switch {
-	case err == nil:
-		o.Fields = Fields{DisplayName: text(op.DisplayName), Tagline: text(op.Tagline), Description: text(op.Description),
-			PublicEmail: text(op.PublicEmail), PublicPhone: text(op.PublicPhone), LogoKey: text(op.LogoStorageKey), CoverKey: text(op.CoverStorageKey)}
-		t := op.UpdatedAt.Time
-		version = &t
-	case !errors.Is(err, pgx.ErrNoRows):
-		return m, o, nil, err
-	}
-	cats, err := q.OutletCategoryOverrides(ctx, outletID)
-	if err != nil {
-		return m, o, nil, err
-	}
-	for _, c := range cats {
-		o.Categories = append(o.Categories, Choice{ID: c.BusinessCategoryId, Mode: c.Mode})
-	}
-	cus, err := q.OutletCuisineOverrides(ctx, outletID)
-	if err != nil {
-		return m, o, nil, err
-	}
-	for _, c := range cus {
-		o.Cuisines = append(o.Cuisines, Choice{ID: c.CuisineId, Mode: c.Mode})
-	}
-	return m, o, version, nil
+	all, err := loadAll(ctx, q, map[string]string{outletID: merchantID})
+	p := all[outletID]
+	return p.merchant, p.override, p.version, err
 }
 
-func render(outletID string, m Merchant, o Override, version *time.Time) response {
+func (h *Handlers) render(ctx context.Context, q *sqlc.Queries, outletID string, m Merchant, o Override, version *time.Time) (response, error) {
 	e := Resolve(m, o)
 	var r response
 	r.OutletID = outletID
@@ -126,11 +101,25 @@ func render(outletID string, m Merchant, o Override, version *time.Time) respons
 	r.Effective.Fields = e.Fields
 	r.Effective.BusinessCategoryIDs, r.Effective.CuisineIDs = e.CategoryIDs, e.CuisineIDs
 	r.Source = Source(m, o)
+	r.Inherited.Fields, r.Inherited.BusinessCategoryIDs, r.Inherited.CuisineIDs = m.Fields, nz(m.CategoryIDs), nz(m.CuisineIDs)
 	if version != nil {
 		t := httpx.Time(*version)
 		r.UpdatedAt = &t
 	}
-	return r
+	r.Names, r.Images = map[string]string{}, map[string]string{}
+	names, err := q.TaxonomyNames(ctx, slices.Concat(m.CategoryIDs, m.CuisineIDs, allIDs(o.Categories), allIDs(o.Cuisines)))
+	if err != nil {
+		return r, err
+	}
+	for _, n := range names {
+		r.Names[n.ID] = n.Name
+	}
+	for _, key := range []*string{m.LogoKey, m.CoverKey, o.LogoKey, o.CoverKey} {
+		if u := sign(ctx, h.Objects, key); u != nil {
+			r.Images[*key] = *u
+		}
+	}
+	return r, nil
 }
 
 // Get serves GET /api/merchant/v1/outlets/{outletId}/profile.
@@ -148,7 +137,11 @@ func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return httpx.Success(w, http.StatusOK, "Outlet profile fetched", render(id, m, ov, version))
+	out, err := h.render(ctx, h.Store.Q, id, m, ov, version)
+	if err != nil {
+		return err
+	}
+	return httpx.Success(w, http.StatusOK, "Outlet profile fetched", out)
 }
 
 // AdminGet serves GET /api/admin/v1/merchants/outlets/{outletId}/profile.
@@ -169,7 +162,11 @@ func (h *Handlers) AdminGet(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return httpx.Success(w, http.StatusOK, "Outlet profile fetched", render(id, m, ov, version))
+	out, err := h.render(ctx, h.Store.Q, id, m, ov, version)
+	if err != nil {
+		return err
+	}
+	return httpx.Success(w, http.StatusOK, "Outlet profile fetched", out)
 }
 
 // putRequest replaces the outlet's overrides: a field left out or null
@@ -301,6 +298,7 @@ func (h *Handlers) Put(w http.ResponseWriter, r *http.Request) error {
 	ctx, c := r.Context(), access.From(r)
 	id, now := r.PathValue("outletId"), h.now()
 	var out response
+	var dropped []string
 	err := h.Store.Write(ctx, func(tx *store.Tx) error {
 		o, err := tx.Q.OutletForProfile(ctx, sqlc.OutletForProfileParams{OutletID: id, MerchantID: c.MerchantID})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -327,7 +325,7 @@ func (h *Handlers) Put(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		cuis, err := tx.Q.UsableCuisines(ctx, allIDs(in.Cuisines))
+		cuis, err := tx.Q.UsableCuisines(ctx, sqlc.UsableCuisinesParams{Ids: allIDs(in.Cuisines), CountryID: o.CountryId})
 		if err != nil {
 			return err
 		}
@@ -383,6 +381,16 @@ func (h *Handlers) Put(w http.ResponseWriter, r *http.Request) error {
 			map[string]any{"before": before, "after": after}, map[string]any{"merchantId": c.MerchantID}, now); err != nil {
 			return err
 		}
+		// Its words are screened with the outlet's own: a flag stops it from
+		// being shown until an admin has looked.
+		if !same(before.DisplayName, in.DisplayName) || !same(before.Tagline, in.Tagline) || !same(before.Description, in.Description) {
+			if err := screening.Again(ctx, tx, id, c.MerchantID, now); err != nil {
+				return err
+			}
+		}
+		if dropped, err = unshown(ctx, tx.Q, c.MerchantID, orphans(before.LogoKey, before.CoverKey, in.LogoKey, in.CoverKey)); err != nil {
+			return err
+		}
 		if err := tx.Enqueue(ctx, events.TopicOutletChanged, id,
 			events.OutletChanged{OutletID: id, MerchantID: c.MerchantID, Action: "profile_changed"}); err != nil {
 			return err
@@ -391,14 +399,17 @@ func (h *Handlers) Put(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		out = render(id, m, after, v2)
-		return nil
+		out, err = h.render(ctx, tx.Q, id, m, after, v2)
+		return err
 	})
 	if err != nil {
 		return err
 	}
+	discard(ctx, h.Objects, dropped)
 	return httpx.Success(w, http.StatusOK, "Outlet profile saved", out)
 }
+
+func same(a, b *string) bool { return deref(a) == deref(b) }
 
 // check validates one list: every id is usable; an addition is something the
 // merchant lacks; an exclusion is something it has.

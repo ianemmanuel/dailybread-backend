@@ -109,7 +109,8 @@ func asked(ctx context.Context, q *sqlc.Queries, a ports.Application, now time.T
 
 // answer pairs requirements with the documents given for them. A
 // reassessment's outlet answers with what it already has.
-func answer(ctx context.Context, q *sqlc.Queries, a ports.Application, rs []rules.Requirement, now time.Time) ([]Requirement, error) {
+func answer(ctx context.Context, db store.DB, v *state.Service, a ports.Application, rs []rules.Requirement, now time.Time) ([]Requirement, error) {
+	q := sqlc.New(db)
 	docs, err := a.Kind.ApplicationDocuments(ctx, q, a.ID)
 	if err != nil {
 		return nil, err
@@ -131,12 +132,10 @@ func answer(ctx context.Context, q *sqlc.Queries, a ports.Application, rs []rule
 	for i := range docs {
 		have[docs[i].TypeID] = &docs[i]
 	}
-	zone := time.UTC
-	if c, err := q.CountryName(ctx, a.Facts.CountryID); err == nil {
-		if l, err := time.LoadLocation(c.Zone); err == nil {
-			zone = l
-		}
-	} else if !errors.Is(err, pgx.ErrNoRows) {
+	zone, err := v.Zone(ctx, db, a.Facts.CountryID)
+	if errors.Is(err, ports.ErrCountryNotFound) { // a draft that names none yet
+		zone = time.UTC
+	} else if err != nil {
 		return nil, err
 	}
 	out := make([]Requirement, len(rs))
@@ -165,13 +164,12 @@ func AskedOf(ctx context.Context, q *sqlc.Queries, a ports.Application, document
 }
 
 // For is what an application needs and where each document stands.
-func For(ctx context.Context, db store.DB, a ports.Application, now time.Time) ([]Requirement, error) {
-	q := sqlc.New(db)
-	rs, _, err := asked(ctx, q, a, now)
+func For(ctx context.Context, db store.DB, v *state.Service, a ports.Application, now time.Time) ([]Requirement, error) {
+	rs, _, err := asked(ctx, sqlc.New(db), a, now)
 	if err != nil {
 		return nil, err
 	}
-	return answer(ctx, q, a, rs, now)
+	return answer(ctx, db, v, a, rs, now)
 }
 
 func insert(ctx context.Context, tx *store.Tx, a ports.Application, rs []rules.Requirement, reason, justification string, actor store.Actor, now time.Time) (string, error) {
@@ -208,7 +206,7 @@ func insert(ctx context.Context, tx *store.Tx, a ports.Application, rs []rules.R
 // Freeze fixes what a submission is judged by, in the submission's own
 // transaction. A resubmission keeps the set it had, unless what it depends on
 // (the city, the format) changed.
-func Freeze(ctx context.Context, tx pgx.Tx, a ports.Application, merchantUserID string, now time.Time) (string, []Requirement, error) {
+func Freeze(ctx context.Context, tx pgx.Tx, v *state.Service, a ports.Application, merchantUserID string, now time.Time) (string, []Requirement, error) {
 	t := store.Join(tx)
 	rs, set, err := asked(ctx, t.Q, a, now)
 	if err != nil {
@@ -230,7 +228,7 @@ func Freeze(ctx context.Context, tx pgx.Tx, a ports.Application, merchantUserID 
 			return "", nil, err
 		}
 	}
-	out, err := answer(ctx, t.Q, a, rs, now)
+	out, err := answer(ctx, tx, v, a, rs, now)
 	return id, out, err
 }
 

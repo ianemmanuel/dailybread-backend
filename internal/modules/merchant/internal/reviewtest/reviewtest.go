@@ -22,6 +22,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/iamtest/merchanttest"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/review"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/subjects"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/suspensions"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
@@ -147,6 +148,164 @@ func (Suspensions) Lift(ctx context.Context, tx compliance.Tx, kind compliance.K
 	return suspensions.Lift(ctx, tx, string(kind), id, reason, store.Actor(by), now)
 }
 
+// Merchants answers Compliance from package subjects, as internal/app's adapter
+// does from the module.
+type Merchants struct{}
+
+func outletFacts(o subjects.Outlet) compliance.OutletFacts {
+	return compliance.OutletFacts{ID: o.ID, Name: o.Name, Address: o.Address, CityID: o.CityID, FormatID: o.FormatID, Status: o.Status, CreatedAt: o.CreatedAt,
+		Merchant: compliance.MerchantFacts(o.Merchant)}
+}
+
+func gone(err error) error {
+	switch {
+	case errors.Is(err, subjects.ErrMerchantNotFound):
+		return compliance.ErrMerchantNotFound
+	case errors.Is(err, subjects.ErrOutletNotFound):
+		return compliance.ErrOutletNotFound
+	}
+	return err
+}
+
+// SettleMerchant implements compliance.Merchants.
+func (Merchants) SettleMerchant(ctx context.Context, tx compliance.Tx, id string) (compliance.MerchantFacts, error) {
+	m, err := subjects.MerchantForSettlement(ctx, tx, id)
+	return compliance.MerchantFacts(m), gone(err)
+}
+
+// SettleOutlet implements compliance.Merchants.
+func (Merchants) SettleOutlet(ctx context.Context, tx compliance.Tx, id string) (compliance.OutletFacts, error) {
+	o, err := subjects.OutletForSettlement(ctx, tx, id)
+	return outletFacts(o), gone(err)
+}
+
+// Merchant implements compliance.Merchants.
+func (Merchants) Merchant(ctx context.Context, db compliance.DB, id string) (compliance.MerchantFacts, error) {
+	m, err := subjects.MerchantByID(ctx, db, id)
+	return compliance.MerchantFacts(m), gone(err)
+}
+
+// Outlet implements compliance.Merchants.
+func (Merchants) Outlet(ctx context.Context, db compliance.DB, id string) (compliance.OutletFacts, error) {
+	o, err := subjects.OutletByID(ctx, db, id)
+	return outletFacts(o), gone(err)
+}
+
+// Lookup implements compliance.Merchants.
+func (Merchants) Lookup(ctx context.Context, db compliance.DB, q compliance.Lookup) (ms []compliance.MerchantFacts, os []compliance.OutletFacts, err error) {
+	merchants, outlets, err := subjects.Lookup(ctx, db, subjects.Query(q))
+	for _, m := range merchants {
+		ms = append(ms, compliance.MerchantFacts(m))
+	}
+	for _, o := range outlets {
+		os = append(os, outletFacts(o))
+	}
+	return ms, os, err
+}
+
+// OutletIDs implements compliance.Merchants.
+func (Merchants) OutletIDs(ctx context.Context, db compliance.DB, merchantID string) ([]string, error) {
+	return subjects.OutletIDs(ctx, db, merchantID)
+}
+
+// Page implements compliance.Merchants.
+func (Merchants) Page(ctx context.Context, db compliance.DB, kind compliance.Kind, afterID string, limit int) ([]string, error) {
+	if kind == compliance.KindOutlet {
+		return subjects.OutletPage(ctx, db, afterID, limit)
+	}
+	return subjects.MerchantPage(ctx, db, afterID, limit)
+}
+
+// BusinessTypes implements compliance.Merchants.
+func (Merchants) BusinessTypes(ctx context.Context, db compliance.DB, ids []string) (map[string]compliance.BusinessType, error) {
+	ts, err := subjects.BusinessTypes(ctx, db, ids)
+	out := map[string]compliance.BusinessType{}
+	for id, t := range ts {
+		out[id] = compliance.BusinessType(t)
+	}
+	return out, err
+}
+
+// OperatingFormats implements compliance.Merchants.
+func (Merchants) OperatingFormats(ctx context.Context, db compliance.DB, ids []string) (map[string]string, error) {
+	return subjects.OperatingFormats(ctx, db, ids)
+}
+
+// OutletApproval implements compliance.Merchants.
+func (Merchants) OutletApproval(ctx context.Context, db compliance.DB, outletID string) (string, time.Time, error) {
+	return subjects.OutletApproval(ctx, db, outletID)
+}
+
+// CountReached implements compliance.Merchants.
+func (Merchants) CountReached(ctx context.Context, db compliance.DB, kind compliance.Kind, f compliance.Facts) (merchants, outlets int, err error) {
+	return subjects.CountReached(ctx, db, kind == compliance.KindOutlet, subjects.Facts{CountryID: f.CountryID, CityID: f.CityID, MerchantTypeID: f.MerchantTypeID, FormatID: f.OperatingFormatID})
+}
+
+// Countries answers Compliance as Geography does. Geography itself imports
+// this module, so its contract is exercised in internal/app.
+type Countries struct{}
+
+// Country implements compliance.Countries.
+func (Countries) Country(ctx context.Context, db compliance.DB, id string) (compliance.Country, error) {
+	c := compliance.Country{ID: id}
+	err := db.QueryRow(ctx, `SELECT "name", COALESCE("timezones"[1], 'UTC'), "outletInspectionPolicy"::text FROM "Country" WHERE "id" = $1`, id).Scan(&c.Name, &c.Timezone, &c.InspectionPolicy)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = compliance.ErrCountryNotFound
+	}
+	return c, err
+}
+
+// CountryIDBySlug implements compliance.Countries.
+func (Countries) CountryIDBySlug(ctx context.Context, db compliance.DB, slug string) (id string, err error) {
+	err = db.QueryRow(ctx, `SELECT "id" FROM "Country" WHERE "slug" = $1`, slug).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = compliance.ErrCountryNotFound
+	}
+	return id, err
+}
+
+func names(ctx context.Context, db compliance.DB, sql string, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	rows, err := db.Query(ctx, sql, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		out[id] = name
+	}
+	return out, rows.Err()
+}
+
+// CountryNames implements compliance.Countries.
+func (Countries) CountryNames(ctx context.Context, db compliance.DB, ids []string) (map[string]string, error) {
+	return names(ctx, db, `SELECT "id", "name" FROM "Country" WHERE "id" = ANY($1)`, ids)
+}
+
+// CityNames implements compliance.Countries.
+func (Countries) CityNames(ctx context.Context, db compliance.DB, ids []string) (map[string]string, error) {
+	return names(ctx, db, `SELECT "id", "name" FROM "City" WHERE "id" = ANY($1)`, ids)
+}
+
+// CityInCountry implements compliance.Countries.
+func (Countries) CityInCountry(ctx context.Context, db compliance.DB, cityID, countryID string) (ok bool, err error) {
+	err = db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM "City" WHERE "id" = $1 AND "countryId" = $2)`, cityID, countryID).Scan(&ok)
+	return ok, err
+}
+
+// Compliance is the real module, wired to the two above.
+func Compliance(db store.TxDB) *compliance.Module {
+	c := compliance.New(db, compliance.Deps{})
+	c.UseMerchants(Merchants{})
+	c.UseCountries(Countries{})
+	c.UseSuspensions(Suspensions{})
+	return c
+}
+
 // Gate is Geography's onboarding answer.
 type Gate struct {
 	Closed bool
@@ -182,9 +341,8 @@ type Fx struct {
 // New builds the fixture on db.
 func New(t *testing.T, db store.TxDB) *Fx {
 	t.Helper()
-	f := &Fx{T: t, DB: db, Store: store.New(db, nil), Docs: Documents{compliance.New(db, compliance.Deps{})}, Admins: &Admins{}, Gate: &Gate{},
+	f := &Fx{T: t, DB: db, Store: store.New(db, nil), Docs: Documents{Compliance(db)}, Admins: &Admins{}, Gate: &Gate{},
 		Clock: time.Date(2027, 1, 4, 8, 0, 0, 0, time.UTC)}
-	f.Docs.C.UseSuspensions(Suspensions{})
 	f.Country = f.One(`INSERT INTO "Country" ("name","code","currency","phoneCode","slug","status") VALUES ('ZZ Review','ZZRV','KES','+99971','zz-review','ACTIVE') RETURNING "id"`)
 	f.Elsewhere = f.One(`INSERT INTO "Country" ("name","code","currency","phoneCode","slug","status") VALUES ('ZZ Elsewhere','ZZEW','KES','+99972','zz-elsewhere','ACTIVE') RETURNING "id"`)
 	f.City = f.One(`INSERT INTO "City" ("name","countryId","status") VALUES ('ZZ Review City',$1,'ACTIVE') RETURNING "id"`, f.Country)

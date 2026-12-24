@@ -48,6 +48,12 @@ type Config struct {
 	// (one writer per column); the 8F-2 cutover turns it on as it removes
 	// Express's write.
 	AdminLastSeen bool
+	// LongestOutletOverride (MERCHANT_OVERRIDE_MAX, such as 72h) is the longest
+	// a merchant may hold an outlet open or closed by hand (merchant PLAN I-8).
+	// Unset, the default, means none has been decided: an override then lasts
+	// until the schedule's next opening or closing and no longer period can be
+	// chosen.
+	LongestOutletOverride time.Duration
 	// RateLimit is the rate-limiting policy (ratelimit.go).
 	RateLimit RateLimit
 	// FinanceProviderSecretNames are the names (never the values) of the set
@@ -172,6 +178,14 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 			errs = append(errs, fmt.Errorf("IAM_ADMIN_LAST_SEEN: %q is not true or false", v))
 		}
 		cfg.AdminLastSeen = b
+	}
+
+	if v := get("MERCHANT_OVERRIDE_MAX", ""); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Minute {
+			errs = append(errs, fmt.Errorf("MERCHANT_OVERRIDE_MAX: %q is not a duration of a minute or more, such as 72h", v))
+		}
+		cfg.LongestOutletOverride = d
 	}
 
 	rl, rlErrs := loadRateLimit(get)

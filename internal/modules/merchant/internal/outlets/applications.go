@@ -14,6 +14,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/access"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/events"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/review"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/screening"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
@@ -529,7 +530,7 @@ func (h *Applications) Submit(w http.ResponseWriter, r *http.Request) error {
 		if err := checkRefs(ctx, q, a); err != nil {
 			return err
 		}
-		if err := k.Reg.checkRegistration(ctx, a.CountryId, a.Latitude.Float64, a.Longitude.Float64, now); err != nil {
+		if err := k.Reg.checkRegistration(ctx, tx.Tx, a.CountryId, a.Latitude.Float64, a.Longitude.Float64, now); err != nil {
 			return err
 		}
 		if k.Documents == nil {
@@ -698,7 +699,7 @@ func (k *Kind) assess(ctx context.Context, q *sqlc.Queries, db store.DB, a sqlc.
 		for _, check := range []func() error{
 			func() error { return checkRefs(ctx, q, a) },
 			func() error {
-				return k.Reg.checkRegistration(ctx, a.CountryId, a.Latitude.Float64, a.Longitude.Float64, now)
+				return k.Reg.checkRegistration(ctx, db, a.CountryId, a.Latitude.Float64, a.Longitude.Float64, now)
 			},
 		} {
 			if err := check(); err != nil {
@@ -748,7 +749,8 @@ func (k *Kind) Approve(ctx context.Context, tx *store.Tx, id, adminID string, no
 		return nil, nil, err
 	}
 	reopen := a.Kind == sqlc.OutletApplicationKindREASSESSMENT
-	flags, err := flagChecks(ctx, q, a.MerchantId, a.CityId.String, a.Name.String, a.Latitude.Float64, a.Longitude.Float64, a.OutletId.String, str(a.Bio))
+	flags, err := screening.Flags(ctx, q, screening.Subject{ID: a.OutletId.String, MerchantID: a.MerchantId, CityID: a.CityId.String,
+		Name: a.Name.String, Bio: a.Bio, Latitude: a.Latitude.Float64, Longitude: a.Longitude.Float64})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -769,7 +771,7 @@ func (k *Kind) Approve(ctx context.Context, tx *store.Tx, id, adminID string, no
 		o, err = q.ReopenOutlet(ctx, sqlc.ReopenOutletParams{ID: a.OutletId.String, MerchantID: a.MerchantId, OperatingFormatID: a.OperatingFormatId.String, CityID: a.CityId.String,
 			Name: a.Name.String, AddressLine1: a.AddressLine1.String, AddressLine2: a.AddressLine2, Neighborhood: a.Neighborhood, PostalCode: a.PostalCode,
 			Latitude: a.Latitude.Float64, Longitude: a.Longitude.Float64, Phone: a.Phone, Email: a.Email, Bio: a.Bio, DeliveryRadius: a.DeliveryRadius,
-			MinimumOrderMinor: a.MinimumOrderMinor, DeliveryFeeMinor: a.DeliveryFeeMinor, IsMainOutlet: !main, ReviewStatus: statusFor(flags), FlagReasons: flags,
+			MinimumOrderMinor: a.MinimumOrderMinor, DeliveryFeeMinor: a.DeliveryFeeMinor, IsMainOutlet: !main, ReviewStatus: screening.Status(flags), FlagReasons: flags,
 			FlaggedAt: flaggedAt, Now: store.TS(now)})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil, errReopenState
@@ -778,7 +780,7 @@ func (k *Kind) Approve(ctx context.Context, tx *store.Tx, id, adminID string, no
 		o, err = q.InsertOutlet(ctx, sqlc.InsertOutletParams{MerchantID: a.MerchantId, CityID: a.CityId.String, OperatingFormatID: a.OperatingFormatId, Name: a.Name.String,
 			AddressLine1: a.AddressLine1.String, AddressLine2: a.AddressLine2, Neighborhood: a.Neighborhood, PostalCode: a.PostalCode, Latitude: a.Latitude.Float64,
 			Longitude: a.Longitude.Float64, Phone: a.Phone, Email: a.Email, Bio: a.Bio, DeliveryRadius: a.DeliveryRadius, MinimumOrderMinor: a.MinimumOrderMinor,
-			DeliveryFeeMinor: a.DeliveryFeeMinor, IsMainOutlet: !main, ReviewStatus: statusFor(flags), FlagReasons: flags, FlaggedAt: flaggedAt, Now: store.TS(now)})
+			DeliveryFeeMinor: a.DeliveryFeeMinor, IsMainOutlet: !main, ReviewStatus: screening.Status(flags), FlagReasons: flags, FlaggedAt: flaggedAt, Now: store.TS(now)})
 	}
 	if err != nil {
 		return nil, nil, err

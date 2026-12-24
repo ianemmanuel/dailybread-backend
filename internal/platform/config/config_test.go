@@ -116,3 +116,22 @@ func TestMerchantAppURL(t *testing.T) {
 		}
 	}
 }
+
+// Nobody has set how long an outlet may be held open or closed by hand, so
+// unset means exactly that; a value that would allow nothing is a mistake.
+func TestLongestOutletOverride(t *testing.T) {
+	for value, want := range map[string]time.Duration{"": 0, "72h": 72 * time.Hour, "1m": time.Minute, "30s": -1, "-2h": -1, "7": -1} {
+		cfg, err := load(lookupFrom(map[string]string{
+			"DATABASE_URL": "postgres://u:p@localhost:5432/db", "MERCHANT_OVERRIDE_MAX": value,
+		}))
+		if want < 0 {
+			if err == nil || !strings.Contains(err.Error(), "MERCHANT_OVERRIDE_MAX") {
+				t.Errorf("%q: want an error naming the setting, got %v", value, err)
+			}
+			continue
+		}
+		if err != nil || cfg.LongestOutletOverride != want {
+			t.Errorf("%q: %v, %v; want %v", value, cfg.LongestOutletOverride, err, want)
+		}
+	}
+}

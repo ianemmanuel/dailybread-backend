@@ -12,8 +12,10 @@ import (
 )
 
 // ready is a country that requires inspections everywhere, a zone that takes
-// orders around the test outlets, a requirement they meet, and n outlets waiting
-// to be activated: activation asks Compliance twice and Geography once.
+// orders around the test outlets, a requirement they meet, and n outlets that
+// wait only for an admin (they have no payout account, and the country's policy
+// asks for a look at that): activation asks Geography, Compliance, Finance and
+// Meals.
 func ready(f *cfx, n int) (admin who, outlets []string) {
 	f.t.Helper()
 	f.exec(`UPDATE "Country" SET "outletInspectionPolicy"='ALL', "readyForCustomerOperations"=true WHERE "id"=$1`, f.country)
@@ -22,13 +24,24 @@ func ready(f *cfx, n int) (admin who, outlets []string) {
 		VALUES ($1,'ZZ Area','ZZ Area','zz-area','Africa/Nairobi',$2,now()) RETURNING "id"`, f.country, around)
 	f.exec(`INSERT INTO "OperationalZone" ("marketplaceAreaId","name","publicName","boundaries","orderingEnabled","activatedAt") VALUES ($1,'ZZ Zone','ZZ Zone',$2,true,now())`, area, around)
 	permit := f.rule("OUTLET", "SUSPEND_OUTLET", nil)
+	f.exec(`INSERT INTO "OutletReadinessPolicy" ("countryId","finance","reason") VALUES ($1,'REVIEW','ZZ')`, f.country)
 	for range n {
-		o := f.outlet(f.merchant().merchant, "PENDING_ACTIVATION")
+		m := f.merchant().merchant
+		o := f.outlet(m, "PENDING_ACTIVATION")
+		f.exec(`INSERT INTO "MerchantProfile" ("merchantAccountId","displayName") VALUES ($1,'ZZ Brand')`, m)
+		f.exec(`INSERT INTO "OutletOperatingHours" ("outletId","dayOfWeek","openTime","closeTime") SELECT $1, unnest(enum_range(NULL::"DayOfWeek")), '00:00', '23:59'`, o)
+		f.listing(m, o)
 		f.exec(`INSERT INTO "OutletDocument" ("outletId","documentTypeId","storageKey","status","approvedAt") VALUES ($1,$2,$1,'APPROVED',now())`, o, permit)
 		f.exec(`INSERT INTO "OutletInspection" ("outletId","status","completedAt") VALUES ($1,'PASSED',now() - interval '1 hour')`, o)
 		outlets = append(outlets, o)
 	}
 	return f.admin(f.country, iam.PermMerchantsOutletsRead, iam.PermMerchantsOutletsModerate), outlets
+}
+
+// listing is a dish the outlet sells.
+func (f *cfx) listing(merchant, outlet string) string {
+	dish := f.one(`INSERT INTO "MenuItem" ("merchantId","name","basePriceMinor") VALUES ($1,'ZZ Dish '||($2::int)::text,500) RETURNING "id"`, merchant, f.seq())
+	return f.one(`INSERT INTO "Meal" ("outletId","menuItemId") VALUES ($1,$2) RETURNING "id"`, outlet, dish)
 }
 
 // activate gives up with ctx: requests that starve each other never answer.
@@ -120,7 +133,8 @@ func TestAFailedActivationLeavesNothing(t *testing.T) {
 			t.Fatalf("%s: %d %.200s; the outlet is %s, %d rows written", what, code, body, s, written()-before)
 		}
 	}
-	for table, what := range map[string]string{"GeographicRestriction": "geography cannot answer", "MerchantComplianceWaiver": "compliance cannot answer"} {
+	for table, what := range map[string]string{"GeographicRestriction": "geography cannot answer", "MerchantComplianceWaiver": "compliance cannot answer",
+		"MerchantPayoutAccount": "finance cannot answer", "Meal": "meals cannot answer"} {
 		f.exec(`ALTER TABLE "` + table + `" RENAME TO zz_away`)
 		refused(what, 503)
 		f.exec(`ALTER TABLE zz_away RENAME TO "` + table + `"`)

@@ -11,38 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const applicabilityOK = `-- name: ApplicabilityOK :one
-SELECT (($1::text IS NULL OR EXISTS (SELECT 1 FROM "City" c WHERE c."id" = $1::text AND c."countryId" = $2::text)))::bool AS "city",
-       (($3::text IS NULL OR EXISTS (SELECT 1 FROM "MerchantType" t WHERE t."id" = $3::text AND t."deletedAt" IS NULL)))::bool AS "merchantType",
-       (($4::text IS NULL OR EXISTS (SELECT 1 FROM "OperatingFormat" f WHERE f."id" = $4::text)))::bool AS "format"
-`
-
-type ApplicabilityOKParams struct {
-	CityID            pgtype.Text
-	CountryID         string
-	MerchantTypeID    pgtype.Text
-	OperatingFormatID pgtype.Text
-}
-
-type ApplicabilityOKRow struct {
-	City         bool
-	MerchantType bool
-	Format       bool
-}
-
-// Whether the city, business type and format exist where the rule is for.
-func (q *Queries) ApplicabilityOK(ctx context.Context, arg ApplicabilityOKParams) (ApplicabilityOKRow, error) {
-	row := q.db.QueryRow(ctx, applicabilityOK,
-		arg.CityID,
-		arg.CountryID,
-		arg.MerchantTypeID,
-		arg.OperatingFormatID,
-	)
-	var i ApplicabilityOKRow
-	err := row.Scan(&i.City, &i.MerchantType, &i.Format)
-	return i, err
-}
-
 const closeRequirement = `-- name: CloseRequirement :execrows
 UPDATE "DocumentRequirement" SET "effectiveTo" = $1, "updatedAt" = $2 WHERE "id" = $3 AND "effectiveTo" IS NULL
 `
@@ -234,11 +202,13 @@ func (q *Queries) DocumentTypeRow(ctx context.Context, id string) (DocumentTypeC
 }
 
 const documentTypeUsage = `-- name: DocumentTypeUsage :one
-SELECT ((SELECT count(*) FROM "MerchantDocument" m WHERE m."documentTypeId" = $1)
-      + (SELECT count(*) FROM "OutletDocument" o WHERE o."documentTypeId" = $1)
-      + (SELECT count(*) FROM "PayoutAccountProof" p WHERE p."documentTypeId" = $1 AND NOT EXISTS (SELECT 1 FROM "MerchantDocument" m WHERE m."id" = p."id")))::int AS "documents"
+SELECT ((SELECT count(*) FROM "MerchantDocument" m WHERE m."documentTypeId" = $1 AND m."payoutAccountId" IS NULL)
+      + (SELECT count(*) FROM "OutletDocument" o WHERE o."documentTypeId" = $1))::int AS "documents"
 `
 
+// Compliance's own documents of a type. The old payout rows of MerchantDocument
+// are left out: Finance has them, with their ids, and counts them
+// (ports.PayoutProofs).
 func (q *Queries) DocumentTypeUsage(ctx context.Context, id string) (int32, error) {
 	row := q.db.QueryRow(ctx, documentTypeUsage, id)
 	var documents int32
@@ -247,7 +217,7 @@ func (q *Queries) DocumentTypeUsage(ctx context.Context, id string) (int32, erro
 }
 
 const documentTypes = `-- name: DocumentTypes :many
-SELECT d.id, d.name, d.code, d.description, d.scope, d."isInheritable", d."countryId", d."cityId", d."isRequired", d."requiresExpiry", d."expiryWarningDays", d.instructions, d."sampleUrl", d.status, d."createdByAdminId", d."createdAt", d."updatedAt", d."deactivatedAt", d."deactivatedByAdminId", d."deactivationReason", d."complianceSeverity", d."gracePeriodDays", d."enforcedFrom", d."activatedAt", ((SELECT count(*) FROM "MerchantDocument" m WHERE m."documentTypeId" = d."id")
+SELECT d.id, d.name, d.code, d.description, d.scope, d."isInheritable", d."countryId", d."cityId", d."isRequired", d."requiresExpiry", d."expiryWarningDays", d.instructions, d."sampleUrl", d.status, d."createdByAdminId", d."createdAt", d."updatedAt", d."deactivatedAt", d."deactivatedByAdminId", d."deactivationReason", d."complianceSeverity", d."gracePeriodDays", d."enforcedFrom", d."activatedAt", ((SELECT count(*) FROM "MerchantDocument" m WHERE m."documentTypeId" = d."id" AND m."payoutAccountId" IS NULL)
            + (SELECT count(*) FROM "OutletDocument" o WHERE o."documentTypeId" = d."id"))::int AS "documents"
 FROM "DocumentTypeConfig" d
 WHERE d."countryId" = $1
@@ -298,6 +268,7 @@ type DocumentTypesRow struct {
 	Documents            int32
 }
 
+// "documents" is DocumentTypeUsage's count, for a page of types.
 func (q *Queries) DocumentTypes(ctx context.Context, arg DocumentTypesParams) ([]DocumentTypesRow, error) {
 	rows, err := q.db.Query(ctx, documentTypes,
 		arg.CountryID,
@@ -888,44 +859,38 @@ func (q *Queries) RuleEndFor(ctx context.Context, arg RuleEndForParams) (pgtype.
 
 const rulesOfTypes = `-- name: RulesOfTypes :many
 SELECT r."id", r."ruleId", r."version", r."documentTypeId", r."scope"::text AS "scope", r."countryId",
-       r."cityId", ci."name" AS "cityName", r."merchantTypeId", mt."name" AS "merchantTypeName", r."operatingFormatId", f."name" AS "operatingFormatName",
+       r."cityId", r."merchantTypeId", r."operatingFormatId",
        r."isRequired", r."legallyMandatory", r."verificationMethod"::text AS "verificationMethod", r."severity"::text AS "severity",
        r."requiresExpiry", r."expiryWarningDays", r."gracePeriodDays", r."enforcementAction"::text AS "enforcementAction",
        r."effectiveFrom", r."effectiveTo", r."createdByAdminId", r."changeReason", r."createdAt"
 FROM "DocumentRequirement" r
-LEFT JOIN "City" ci ON ci."id" = r."cityId"
-LEFT JOIN "MerchantType" mt ON mt."id" = r."merchantTypeId"
-LEFT JOIN "OperatingFormat" f ON f."id" = r."operatingFormatId"
 WHERE r."documentTypeId" = ANY($1::text[])
 ORDER BY r."documentTypeId", r."ruleId", r."version"
 `
 
 type RulesOfTypesRow struct {
-	ID                  string
-	RuleId              string
-	Version             int32
-	DocumentTypeId      string
-	Scope               string
-	CountryId           string
-	CityId              pgtype.Text
-	CityName            pgtype.Text
-	MerchantTypeId      pgtype.Text
-	MerchantTypeName    pgtype.Text
-	OperatingFormatId   pgtype.Text
-	OperatingFormatName pgtype.Text
-	IsRequired          bool
-	LegallyMandatory    bool
-	VerificationMethod  string
-	Severity            string
-	RequiresExpiry      bool
-	ExpiryWarningDays   int32
-	GracePeriodDays     int32
-	EnforcementAction   string
-	EffectiveFrom       pgtype.Timestamp
-	EffectiveTo         pgtype.Timestamp
-	CreatedByAdminId    pgtype.Text
-	ChangeReason        pgtype.Text
-	CreatedAt           pgtype.Timestamp
+	ID                 string
+	RuleId             string
+	Version            int32
+	DocumentTypeId     string
+	Scope              string
+	CountryId          string
+	CityId             pgtype.Text
+	MerchantTypeId     pgtype.Text
+	OperatingFormatId  pgtype.Text
+	IsRequired         bool
+	LegallyMandatory   bool
+	VerificationMethod string
+	Severity           string
+	RequiresExpiry     bool
+	ExpiryWarningDays  int32
+	GracePeriodDays    int32
+	EnforcementAction  string
+	EffectiveFrom      pgtype.Timestamp
+	EffectiveTo        pgtype.Timestamp
+	CreatedByAdminId   pgtype.Text
+	ChangeReason       pgtype.Text
+	CreatedAt          pgtype.Timestamp
 }
 
 // Every version of the types' rules, the open one last in each rule.
@@ -946,11 +911,8 @@ func (q *Queries) RulesOfTypes(ctx context.Context, typeIds []string) ([]RulesOf
 			&i.Scope,
 			&i.CountryId,
 			&i.CityId,
-			&i.CityName,
 			&i.MerchantTypeId,
-			&i.MerchantTypeName,
 			&i.OperatingFormatId,
-			&i.OperatingFormatName,
 			&i.IsRequired,
 			&i.LegallyMandatory,
 			&i.VerificationMethod,

@@ -17,6 +17,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/access"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/appeals"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/applications"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/controls"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/custody"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/events"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/formats"
@@ -25,10 +26,14 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/notify"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/outlets"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/profiles"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/readiness"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/review"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/session"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/subjects"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/suspensions"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/trading"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/views"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/mail"
@@ -40,22 +45,21 @@ const (
 	TopicMerchantChanged = events.TopicMerchantChanged
 	TopicOutletChanged   = events.TopicOutletChanged
 	TopicMemberChanged   = events.TopicMemberChanged
+	// When an outlet trades was changed.
+	TopicAvailabilityChanged = events.TopicAvailabilityChanged
 )
 
 // Event payloads.
 type (
-	MerchantChanged = events.MerchantChanged
-	OutletChanged   = events.OutletChanged
-	MemberChanged   = events.MemberChanged
+	MerchantChanged     = events.MerchantChanged
+	OutletChanged       = events.OutletChanged
+	MemberChanged       = events.MemberChanged
+	AvailabilityChanged = events.AvailabilityChanged
 )
 
 // EmailVerifier answers a merchant user's verified email (IAM's
 // VerifiedMerchantEmail), for invitation acceptance.
 type EmailVerifier = members.EmailVerifier
-
-// OutletGeography answers whether ordering is permitted at an outlet's
-// point (Geography's point policy), for manual activation.
-type OutletGeography = outlets.Geography
 
 // Deps are what the module is built from besides its database.
 type Deps struct {
@@ -65,6 +69,9 @@ type Deps struct {
 	Mail mail.Sender
 	// MerchantAppURL is the merchant app's origin, for invitation links.
 	MerchantAppURL string
+	// LongestOverride bounds an availability override; 0 while no maximum has
+	// been decided (package controls).
+	LongestOverride time.Duration
 }
 
 // Module is Merchant Management as the app sees it.
@@ -89,6 +96,11 @@ type Module struct {
 	formats   *formats.Handlers
 	appeals   *appeals.Handlers
 	custody   *custody.Contract
+	trading   *trading.Service
+	readiness *readiness.Assessor
+	policies  *readiness.Policies
+	controls  *controls.Handlers
+	views     *views.Handlers
 }
 
 // New returns the module over db (a pool, or a transaction in tests).
@@ -100,7 +112,17 @@ func New(db store.TxDB, d Deps) *Module {
 		out = d.Outbox
 	}
 	st := store.New(db, out)
+	trade := &trading.Service{}
+	ready := &readiness.Assessor{Trading: trade}
+	control := &controls.Handlers{Store: st, Trading: trade, Longest: d.LongestOverride}
+	life := &outlets.Lifecycle{Store: st, Readiness: ready}
+	if d.Outbox != nil {
+		d.Outbox.Handle(events.TopicOutletChanged, life.OnOutlet)
+		d.Outbox.Handle(events.TopicAvailabilityChanged, life.OnOutlet)
+		d.Outbox.Handle(events.TopicMerchantChanged, life.OnMerchant)
+	}
 	sessions := session.New(db)
+	sessions.Trading = trade
 	appKind := &applications.Kind{Store: st}
 	register := &outlets.Registration{Store: st}
 	outKind := &outlets.Kind{Reg: register}
@@ -115,9 +137,9 @@ func New(db store.TxDB, d Deps) *Module {
 		outlets:   store.NewOutlets(db),
 		members:   &members.Handlers{Store: st, Mail: d.Mail, AppURL: d.MerchantAppURL},
 		merchants: &merchants.Handlers{Store: st, Sessions: sessions},
-		lifecycle: &outlets.Lifecycle{Store: st},
+		lifecycle: life,
 		profiles:  &profiles.Handlers{Store: st},
-		profile:   &profiles.MerchantHandlers{Store: st, Live: sessions},
+		profile:   &profiles.MerchantHandlers{Store: st},
 		register:  register,
 		apps:      &applications.Handlers{Store: st},
 		appKind:   appKind,
@@ -127,6 +149,11 @@ func New(db store.TxDB, d Deps) *Module {
 		formats:   &formats.Handlers{Store: st},
 		appeals:   &appeals.Handlers{Store: st},
 		custody:   &custody.Contract{Merchants: appReview, Outlets: outReview},
+		trading:   trade,
+		readiness: ready,
+		policies:  &readiness.Policies{Store: st},
+		controls:  control,
+		views:     &views.Handlers{Store: st, Trading: trade, Readiness: ready, Controls: control},
 	}
 }
 
@@ -134,29 +161,12 @@ func New(db store.TxDB, d Deps) *Module {
 // after this module because it needs the TenantResolver).
 func (m *Module) UseEmailVerifier(v EmailVerifier) { m.members.Verifier = v }
 
-// UseGeography sets the point-policy source (Geography, built after this
-// module because it reads Merchant's outlets).
-func (m *Module) UseGeography(g OutletGeography) { m.lifecycle.Geography = g }
-
 // RegistrationGeography answers Geography's registration eligibility (§5.1)
 // for an outlet's point.
 type RegistrationGeography = outlets.RegistrationGeography
 
-// OutletClearance is Compliance's live verdict on an outlet's documents and
-// inspections.
-type OutletClearance interface {
-	outlets.Clearance
-	outlets.Inspections
-}
-
 // UseRegistrationGeography sets the source of registration eligibility.
 func (m *Module) UseRegistrationGeography(g RegistrationGeography) { m.register.Geography = g }
-
-// UseClearance sets Compliance's clearance (activation reads it live).
-func (m *Module) UseClearance(c OutletClearance) {
-	m.lifecycle.Clearance = c
-	m.lifecycle.Inspections = c
-}
 
 // ObjectStore is the platform object storage the profile's images use.
 type ObjectStore = profiles.ObjectStore
@@ -164,7 +174,7 @@ type ObjectStore = profiles.ObjectStore
 // UseObjectStore sets the image storage (nil or disabled: uploads answer 503
 // STORAGE_NOT_CONFIGURED; everything else keeps working).
 func (m *Module) UseObjectStore(o ObjectStore) {
-	m.profile.Objects = o
+	m.profile.Objects, m.profiles.Objects = o, o
 	m.apps.Objects = o
 }
 
@@ -240,16 +250,88 @@ func (m *Module) OpenApplications(ctx context.Context, db DB, kind, afterID stri
 	return m.custody.Open(ctx, db, kind, afterID, limit)
 }
 
-// OutletApproval is an outlet's latest approved application and when it was
-// approved; "" for an outlet older than applications.
-func (m *Module) OutletApproval(ctx context.Context, db DB, outletID string) (applicationID string, at time.Time, err error) {
-	return m.custody.OutletApproval(ctx, db, outletID)
+// The facts of merchants and outlets, for Compliance (package subjects).
+type (
+	MerchantFacts = subjects.Merchant
+	OutletFacts   = subjects.Outlet
+	SubjectQuery  = subjects.Query
+	SubjectKind   = subjects.Facts
+	BusinessType  = subjects.BusinessType
+)
+
+// Not found, or deleted.
+var (
+	ErrMerchantNotFound = subjects.ErrMerchantNotFound
+	ErrOutletNotFound   = subjects.ErrOutletNotFound
+)
+
+// MerchantForSettlement and OutletForSettlement lock a subject in the caller's
+// transaction, then read its facts. An outlet's merchant is held first: the
+// lock order is application, merchant, outlets by id, documents, cases.
+func (*Module) MerchantForSettlement(ctx context.Context, tx Tx, id string) (MerchantFacts, error) {
+	return subjects.MerchantForSettlement(ctx, tx, id)
 }
 
-// CountReached counts the live merchants and outlets with the facts of a (its
-// kind, country, city, business type and format; an empty one is any).
-func (m *Module) CountReached(ctx context.Context, db DB, a Application) (merchants, outlets int, err error) {
-	return m.custody.CountReached(ctx, db, a)
+// OutletForSettlement: see MerchantForSettlement.
+func (*Module) OutletForSettlement(ctx context.Context, tx Tx, id string) (OutletFacts, error) {
+	return subjects.OutletForSettlement(ctx, tx, id)
+}
+
+// MerchantFactsOf reads a merchant's facts, OutletFactsOf an outlet's; neither
+// locks.
+func (*Module) MerchantFactsOf(ctx context.Context, db DB, id string) (MerchantFacts, error) {
+	return subjects.MerchantByID(ctx, db, id)
+}
+
+// OutletFactsOf: see MerchantFactsOf.
+func (*Module) OutletFactsOf(ctx context.Context, db DB, id string) (OutletFacts, error) {
+	return subjects.OutletByID(ctx, db, id)
+}
+
+// LookupSubjects answers which of the merchants and outlets asked about are in
+// the query's scope, with their names and facts.
+func (*Module) LookupSubjects(ctx context.Context, db DB, q SubjectQuery) ([]MerchantFacts, []OutletFacts, error) {
+	return subjects.Lookup(ctx, db, q)
+}
+
+// OutletIDsOf are a merchant's outlets, by id.
+func (*Module) OutletIDsOf(ctx context.Context, db DB, merchantID string) ([]string, error) {
+	return subjects.OutletIDs(ctx, db, merchantID)
+}
+
+// MerchantIDPage pages every live merchant by id, OutletIDPage every live
+// outlet.
+func (*Module) MerchantIDPage(ctx context.Context, db DB, afterID string, limit int) ([]string, error) {
+	return subjects.MerchantPage(ctx, db, afterID, limit)
+}
+
+// OutletIDPage: see MerchantIDPage.
+func (*Module) OutletIDPage(ctx context.Context, db DB, afterID string, limit int) ([]string, error) {
+	return subjects.OutletPage(ctx, db, afterID, limit)
+}
+
+// BusinessTypes and OperatingFormats name what a merchant is and how an outlet
+// trades; one that does not exist is absent.
+func (*Module) BusinessTypes(ctx context.Context, db DB, ids []string) (map[string]BusinessType, error) {
+	return subjects.BusinessTypes(ctx, db, ids)
+}
+
+// OperatingFormats: see BusinessTypes.
+func (*Module) OperatingFormats(ctx context.Context, db DB, ids []string) (map[string]string, error) {
+	return subjects.OperatingFormats(ctx, db, ids)
+}
+
+// OutletApproval is an outlet's latest approved application and when it was
+// approved; "" for an outlet older than applications.
+func (*Module) OutletApproval(ctx context.Context, db DB, outletID string) (applicationID string, at time.Time, err error) {
+	return subjects.OutletApproval(ctx, db, outletID)
+}
+
+// CountReached counts the live merchants and outlets of a kind (an empty fact
+// is any): merchants and all their outlets, or with ofOutlets the outlets and
+// their merchants.
+func (*Module) CountReached(ctx context.Context, db DB, ofOutlets bool, k SubjectKind) (merchants, outlets int, err error) {
+	return subjects.CountReached(ctx, db, ofOutlets, k)
 }
 
 // ApplyComplianceSuspension opens the COMPLIANCE suspension of a merchant or
@@ -323,13 +405,10 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	pr, pm := g.Permission(access.MerchantProfileRead), g.Permission(access.MerchantProfileManage)
 	r.Merchant.Handle("GET /api/merchant/v1/profile", pr, m.profile.Get)
 	r.Merchant.Handle("PUT /api/merchant/v1/profile", pm, m.profile.Put)
-	r.Merchant.Handle("GET /api/merchant/v1/profile/go-live-status", pr, m.profile.GoLiveStatus)
 	r.Merchant.Handle("GET /api/merchant/v1/profile/food-tags", pr, m.profile.FoodTags)
 	r.Merchant.Handle("GET /api/merchant/v1/profile/business-categories", pr, m.profile.BusinessCategories)
 	r.Merchant.Handle("POST /api/merchant/v1/profile/media/presign", pm, m.profile.PresignMedia)
 	r.Merchant.Handle("DELETE /api/merchant/v1/profile/media", pm, m.profile.DiscardMedia)
-	r.Merchant.Handle("POST /api/merchant/v1/profile/publish", pm, m.profile.Publish)
-	r.Merchant.Handle("POST /api/merchant/v1/profile/unpublish", pm, m.profile.Unpublish)
 	// The ERP's profile moderation: the decision is Merchant's (single writer
 	// of reviewStatus); the list, detail and export reads stay Express's.
 	pmod := iam.Permission(iam.PermMerchantsProfilesModerate)
@@ -343,8 +422,22 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	r.Merchant.Handle("PUT /api/merchant/v1/outlets/{outletId}/profile", g.OutletPermission(access.OutletProfileManage, "outletId"), m.profiles.Put)
 	r.Admin.Handle("GET /api/admin/v1/merchants/outlets/{outletId}/profile", iam.Permission(iam.PermMerchantsOutletsRead), m.profiles.AdminGet)
 
-	// Outlet registration and editing (PLAN 1.8), on Express's paths. The
-	// outlet reads, availability, hours and documents stay Express's.
+	// The outlets themselves (PLAN 4.9), on Express's paths. The list and its
+	// cities hold a restricted member's outlets only.
+	read := g.Permission(access.OutletsRead)
+	r.Merchant.Handle("GET /api/merchant/v1/outlets", read, m.views.List)
+	r.Merchant.Handle("GET /api/merchant/v1/outlets/cities", read, m.views.Cities)
+	r.Merchant.Handle("GET /api/merchant/v1/outlets/{id}", g.OutletPermission(access.OutletsRead, "id"), m.views.Get)
+	// When they trade (PLAN 4.6, 4.7). The default week is the whole
+	// merchant's: no restricted member's to change.
+	r.Merchant.Handle("GET /api/merchant/v1/operating-hours", read, m.controls.GetDefault)
+	r.Merchant.Handle("PUT /api/merchant/v1/operating-hours", pm, m.controls.PutDefault)
+	r.Merchant.Handle("GET /api/merchant/v1/outlets/{id}/operating-hours", g.OutletPermission(access.OutletsRead, "id"), m.controls.GetHours)
+	r.Merchant.Handle("PUT /api/merchant/v1/outlets/{id}/operating-hours", g.OutletPermission(access.OutletHoursManage, "id"), m.controls.PutHours)
+	r.Merchant.Handle("GET /api/merchant/v1/outlets/{id}/availability", g.OutletPermission(access.OutletsRead, "id"), m.controls.GetAvailability)
+	r.Merchant.Handle("PUT /api/merchant/v1/outlets/{id}/availability", g.OutletPermission(access.OutletAvailabilityManage, "id"), m.controls.PutAvailability)
+
+	// Outlet editing (PLAN 1.8), on Express's paths.
 	r.Merchant.Handle("PATCH /api/merchant/v1/outlets/{id}", g.OutletPermission(access.OutletsManage, "id"), m.register.Update)
 	r.Merchant.Handle("POST /api/merchant/v1/outlets/{id}/set-primary", g.OutletPermission(access.OutletsManage, "id"), m.register.SetPrimary)
 
@@ -380,6 +473,14 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	r.Admin.Handle("PATCH /api/admin/v1/merchants/operating-formats/{id}", formatsManage, m.formats.Update)
 	r.Admin.Handle("PUT /api/admin/v1/merchants/operating-formats/{id}/countries/{countryId}", formatsManage, m.formats.SetCountry)
 
+	// What an outlet needs before it is activated (PLAN 4.1).
+	policies := "/api/admin/v1/merchants/readiness-policies"
+	managePolicies := iam.Permission(iam.PermSettingsOutletReadinessManage)
+	r.Admin.Handle("GET "+policies, iam.Permission(iam.PermSettingsOutletReadinessRead), m.policies.List)
+	r.Admin.Handle("POST "+policies, managePolicies, m.policies.Create)
+	r.Admin.Handle("PUT "+policies+"/{id}", managePolicies, m.policies.Replace)
+	r.Admin.Handle("POST "+policies+"/{id}/end", managePolicies, m.policies.End)
+
 	// The merchant lifecycle in the ERP (PLAN 1.6), on Express's paths.
 	acc := "/api/admin/v1/merchants/accounts/{id}"
 	// The directory (reads): list, export and one account. The export route is
@@ -397,6 +498,10 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	r.Admin.Handle("DELETE "+acc+"/legal-entity", legal, m.merchants.UnlinkLegalEntity)
 	r.Admin.Handle("GET /api/admin/v1/merchants/legal-entities/{id}", iam.Permission(iam.PermMerchantsAccountsRead), m.merchants.GetLegalEntity)
 
+	// The ERP's outlets (PLAN 4.9), on Express's paths.
+	r.Admin.Handle("GET /api/admin/v1/merchants/outlets", iam.Permission(iam.PermMerchantsOutletsRead), m.views.AdminList)
+	r.Admin.Handle("GET /api/admin/v1/merchants/outlets/export", iam.Permission(iam.PermMerchantsOutletsRead), m.views.AdminExport)
+	r.Admin.Handle("GET /api/admin/v1/merchants/outlets/{outletId}", iam.Permission(iam.PermMerchantsOutletsRead), m.views.AdminGet)
 	// The outlet lifecycle in the ERP (PLAN 1.8). A ban is now a
 	// decommission; unban is refused (terminal).
 	out := "/api/admin/v1/merchants/outlets/{outletId}"
@@ -429,10 +534,11 @@ func reviewRoutes(r httpx.Routes, p string, e *review.Engine) {
 }
 
 // RunJobs runs the module's scheduled work until ctx ends: the expiry of
-// timed suspensions, every minute, and the sweep of unclaimed appeals, every
-// fifteen.
+// timed suspensions and the activation of outlets that became ready, every
+// minute, and the sweep of unclaimed appeals, every fifteen.
 func (m *Module) RunJobs(ctx context.Context, log *slog.Logger) {
 	go appeals.RunStale(ctx, m.store, time.Now, 15*time.Minute, log)
+	go m.lifecycle.RunActivation(ctx, time.Minute, log)
 	merchants.RunExpiry(ctx, m.store, time.Now, time.Minute, log, outlets.ExpireDue)
 }
 

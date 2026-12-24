@@ -96,9 +96,10 @@ func (o owner) meta() map[string]any {
 	return map[string]any{"merchantId": o.id}
 }
 
-// Target finds a request's owner. With lock it runs in tx and holds the
-// owner's row, so everything it checked stays true until the commit.
-type Target func(ctx context.Context, h *Handlers, r *http.Request, db store.DB, lock bool) (owner, error)
+// Target finds a request's owner, reading on db. With tx (the same connection)
+// it holds the owner's row, so everything it checked stays true until the
+// commit.
+type Target func(ctx context.Context, h *Handlers, r *http.Request, db store.DB, tx pgx.Tx) (owner, error)
 
 func userOf(r *http.Request) string {
 	a, _ := iam.ActorFrom(r.Context())
@@ -106,13 +107,13 @@ func userOf(r *http.Request) string {
 }
 
 // OwnMerchant is the acting merchant's own documents.
-func OwnMerchant(ctx context.Context, _ *Handlers, r *http.Request, db store.DB, lock bool) (owner, error) {
+func OwnMerchant(ctx context.Context, h *Handlers, r *http.Request, _ store.DB, tx pgx.Tx) (owner, error) {
 	m, err := iam.ActingMerchant(r)
 	if err != nil {
 		return owner{}, err
 	}
-	if lock {
-		if err := state.LockMerchant(ctx, sqlc.New(db), m.MerchantID); err != nil {
+	if tx != nil {
+		if err := h.State.Lock(ctx, tx, store.Merchant, m.MerchantID); err != nil {
 			return owner{}, stateErr(err)
 		}
 	}
@@ -121,7 +122,7 @@ func OwnMerchant(ctx context.Context, _ *Handlers, r *http.Request, db store.DB,
 
 // OwnOutlet is the outlet in the path, one of the acting merchant's that the
 // member's scope covers (404 otherwise).
-func OwnOutlet(ctx context.Context, _ *Handlers, r *http.Request, db store.DB, lock bool) (owner, error) {
+func OwnOutlet(ctx context.Context, h *Handlers, r *http.Request, db store.DB, tx pgx.Tx) (owner, error) {
 	m, err := iam.ActingMerchant(r)
 	if err != nil {
 		return owner{}, err
@@ -130,32 +131,31 @@ func OwnOutlet(ctx context.Context, _ *Handlers, r *http.Request, db store.DB, l
 	if !m.Outlets.Covers(id) {
 		return owner{}, errOutlet
 	}
-	q := sqlc.New(db)
-	if lock {
-		if err := state.LockOutlet(ctx, q, id); err != nil {
-			return owner{}, stateErr(err)
-		}
+	var o ports.Outlet
+	if tx != nil {
+		o, err = h.State.Merchants.SettleOutlet(ctx, tx, id)
+	} else {
+		o, err = h.State.Merchants.Outlet(ctx, db, id)
 	}
-	o, err := q.OutletSubject(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && o.MerchantId != m.MerchantID {
+	if errors.Is(err, ports.ErrOutletNotFound) || err == nil && o.Merchant.ID != m.MerchantID {
 		return owner{}, errOutlet
 	}
 	return owner{kind: store.Outlet, id: id, who: store.MerchantUser(userOf(r))}, err
 }
 
 // OwnApplication is the login's merchant application.
-func OwnApplication(ctx context.Context, h *Handlers, r *http.Request, db store.DB, lock bool) (owner, error) {
-	a, err := h.Applications.Applicant(ctx, db, userOf(r), lock)
+func OwnApplication(ctx context.Context, h *Handlers, r *http.Request, db store.DB, tx pgx.Tx) (owner, error) {
+	a, err := h.Applications.Applicant(ctx, db, userOf(r), tx != nil)
 	return owner{kind: store.Merchant, app: &a, who: store.MerchantUser(userOf(r))}, err
 }
 
 // OwnOutletApplication is an outlet application of the acting merchant.
-func OwnOutletApplication(ctx context.Context, h *Handlers, r *http.Request, db store.DB, lock bool) (owner, error) {
+func OwnOutletApplication(ctx context.Context, h *Handlers, r *http.Request, db store.DB, tx pgx.Tx) (owner, error) {
 	m, err := iam.ActingMerchant(r)
 	if err != nil {
 		return owner{}, err
 	}
-	a, err := h.Applications.OutletApplication(ctx, db, m.MerchantID, r.PathValue("applicationId"), lock)
+	a, err := h.Applications.OutletApplication(ctx, db, m.MerchantID, r.PathValue("applicationId"), tx != nil)
 	if err == nil && a.OutletID != "" && !m.Outlets.Covers(a.OutletID) {
 		err = errApplication // a reassessment of an outlet that is not in their scope
 	}
@@ -174,19 +174,15 @@ func (h *Handlers) asks(ctx context.Context, db store.DB, o owner, typeID string
 		if o.kind == store.Outlet && o.app.Facts.CityID == "" {
 			return rules.Requirement{}, zone, errCity
 		}
-		as, err := applications.For(ctx, db, *o.app, now)
+		as, err := applications.For(ctx, db, h.State, *o.app, now)
 		if err != nil {
 			return rules.Requirement{}, zone, err
 		}
 		for _, a := range as {
 			rs = append(rs, a.Requirement)
 		}
-		c, err := sqlc.New(db).CountryName(ctx, o.app.Facts.CountryID)
-		if err != nil {
-			return rules.Requirement{}, zone, err
-		}
-		if l, err := time.LoadLocation(c.Zone); err == nil {
-			zone = l
+		if zone, err = h.State.Zone(ctx, db, o.app.Facts.CountryID); err != nil {
+			return rules.Requirement{}, time.UTC, err
 		}
 	} else {
 		s, err := h.read(ctx, db, o.kind, o.id, now)
@@ -240,7 +236,7 @@ func (h *Handlers) Presign(t Target) httpx.HandlerFunc {
 		if b.FileType == "" {
 			b.FileType = b.MimeType
 		}
-		o, err := t(r.Context(), h, r, h.Store.DB(), false)
+		o, err := t(r.Context(), h, r, h.Store.DB(), nil)
 		if err != nil {
 			return err
 		}
@@ -344,7 +340,7 @@ func (h *Handlers) Register(t Target) httpx.HandlerFunc {
 			return err
 		}
 		ctx, now := r.Context(), h.now()
-		o, err := t(ctx, h, r, h.Store.DB(), false)
+		o, err := t(ctx, h, r, h.Store.DB(), nil)
 		if err != nil {
 			return err
 		}
@@ -365,7 +361,7 @@ func (h *Handlers) Register(t Target) httpx.HandlerFunc {
 		var id, dropped string
 		replaced := false
 		err = h.Store.Write(ctx, func(tx *store.Tx) error {
-			o, err := t(ctx, h, r, tx.Tx, true)
+			o, err := t(ctx, h, r, tx.Tx, tx.Tx)
 			if err != nil {
 				return err
 			}
@@ -393,7 +389,7 @@ func (h *Handlers) Register(t Target) httpx.HandlerFunc {
 			out[k] = v
 		}
 		if o.app != nil {
-			as, err := applications.For(ctx, h.Store.DB(), *o.app, now)
+			as, err := applications.For(ctx, h.Store.DB(), h.State, *o.app, now)
 			if err != nil {
 				return err
 			}
@@ -517,7 +513,7 @@ func subject(d store.Document, meta map[string]any) evidence.Subject {
 // Preview: GET …/{documentId}/preview: a short-lived link to one's own file.
 func (h *Handlers) Preview(t Target, pathKey string) httpx.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		o, err := t(r.Context(), h, r, h.Store.DB(), false)
+		o, err := t(r.Context(), h, r, h.Store.DB(), nil)
 		if err != nil {
 			return err
 		}
@@ -541,7 +537,7 @@ func (h *Handlers) Remove(t Target, pathKey string) httpx.HandlerFunc {
 		ctx, now, id, dropped := r.Context(), h.now(), r.PathValue(pathKey), ""
 		var app ports.Application
 		err := h.Store.Write(ctx, func(tx *store.Tx) error {
-			o, err := t(ctx, h, r, tx.Tx, true)
+			o, err := t(ctx, h, r, tx.Tx, tx.Tx)
 			if err != nil {
 				return err
 			}
@@ -582,7 +578,7 @@ func (h *Handlers) Remove(t Target, pathKey string) httpx.HandlerFunc {
 		if dropped != "" {
 			h.Files.Discard(ctx, dropped)
 		}
-		as, err := applications.For(ctx, h.Store.DB(), app, now)
+		as, err := applications.For(ctx, h.Store.DB(), h.State, app, now)
 		if err != nil {
 			return err
 		}
@@ -592,11 +588,11 @@ func (h *Handlers) Remove(t Target, pathKey string) httpx.HandlerFunc {
 
 // Requirements: GET /api/merchant/v1/documents/requirements.
 func (h *Handlers) Requirements(w http.ResponseWriter, r *http.Request) error {
-	o, err := OwnApplication(r.Context(), h, r, h.Store.DB(), false)
+	o, err := OwnApplication(r.Context(), h, r, h.Store.DB(), nil)
 	if err != nil {
 		return err
 	}
-	as, err := applications.For(r.Context(), h.Store.DB(), *o.app, h.now())
+	as, err := applications.For(r.Context(), h.Store.DB(), h.State, *o.app, h.now())
 	if err != nil {
 		return err
 	}
@@ -608,7 +604,7 @@ func (h *Handlers) Requirements(w http.ResponseWriter, r *http.Request) error {
 // where it stands.
 func (h *Handlers) Status(t Target) httpx.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		o, err := t(r.Context(), h, r, h.Store.DB(), false)
+		o, err := t(r.Context(), h, r, h.Store.DB(), nil)
 		if err != nil {
 			return err
 		}
@@ -624,7 +620,7 @@ func (h *Handlers) Status(t Target) httpx.HandlerFunc {
 // document over time, newest first.
 func (h *Handlers) Versions(t Target) httpx.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		o, err := t(r.Context(), h, r, h.Store.DB(), false)
+		o, err := t(r.Context(), h, r, h.Store.DB(), nil)
 		if err != nil {
 			return err
 		}

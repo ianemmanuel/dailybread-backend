@@ -1,7 +1,6 @@
 package profiles
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,13 +9,8 @@ import (
 	"time"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/iamtest/merchanttest"
-	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/session"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
-
-type liveStub struct{ st session.GoLiveStatus }
-
-func (l liveStub) GoLive(context.Context, string) (session.GoLiveStatus, error) { return l.st, nil }
 
 type resp struct {
 	Status int
@@ -26,7 +20,6 @@ type resp struct {
 		DisplayName  string   `json:"displayName"`
 		ReviewStatus string   `json:"reviewStatus"`
 		FlagReasons  []string `json:"flagReasons"`
-		IsPublished  bool     `json:"isPublished"`
 		UpdatedAt    string   `json:"updatedAt"`
 		Cuisines     []Tag    `json:"cuisines"`
 	} `json:"data"`
@@ -47,13 +40,13 @@ func (f *fx) call(h *MerchantHandlers, fn func(http.ResponseWriter, *http.Reques
 	return o
 }
 
-func (f *fx) merchantHandlers(live session.GoLiveStatus) *MerchantHandlers {
-	return &MerchantHandlers{Store: f.h.Store, Live: liveStub{live}, Now: func() time.Time { return time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC) }}
+func (f *fx) merchantHandlers() *MerchantHandlers {
+	return &MerchantHandlers{Store: f.h.Store, Now: func() time.Time { return time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC) }}
 }
 
-func TestProfileSaveModerationAndPublish(t *testing.T) {
+func TestProfileSaveModeration(t *testing.T) {
 	f := newFx(t)
-	h := f.merchantHandlers(session.GoLiveStatus{CanGoLive: true, HasVerifiedPayoutAccount: true, HasActiveOutlet: true})
+	h := f.merchantHandlers()
 
 	// A clean save is auto-approved; it is an edit of the fixture's profile.
 	got := f.call(h, h.Put, `{"displayName":"Mama Pot Kitchen","tagline":"Home cooking"}`)
@@ -66,42 +59,22 @@ func TestProfileSaveModerationAndPublish(t *testing.T) {
 		t.Fatalf("stale: %+v", got)
 	}
 
-	// Profanity sends it to review; the response says why, and publishing is refused.
+	// Profanity sends it to review; the response says why.
 	got = f.call(h, h.Put, `{"displayName":"Mama Pot Kitchen","tagline":"fuck this"}`)
 	if got.Data.ReviewStatus != "FLAGGED" || len(got.Data.FlagReasons) == 0 || got.Data.FlagReasons[0] != "INAPPROPRIATE_CONTENT" {
 		t.Fatalf("flag: %+v", got)
 	}
-	if got := f.call(h, h.Publish, `{}`); got.Status != 400 || got.Code != "PROFILE_UNDER_REVIEW" {
-		t.Fatalf("publish while flagged: %+v", got)
-	}
 
-	// A fresh clean edit supersedes the flag; the merchant can go live.
+	// A fresh clean edit supersedes the flag.
 	got = f.call(h, h.Put, `{"displayName":"Mama Pot Kitchen","tagline":"Home cooking"}`)
 	if got.Data.ReviewStatus != "AUTO_APPROVED" || len(got.Data.FlagReasons) != 0 {
 		t.Fatalf("cleared: %+v", got)
-	}
-	if got := f.call(h, h.Publish, `{}`); got.Status != 200 || !got.Data.IsPublished {
-		t.Fatalf("publish: %+v", got)
-	}
-	if got := f.call(h, h.Unpublish, `{}`); got.Status != 200 || got.Data.IsPublished {
-		t.Fatalf("unpublish: %+v", got)
-	}
-	if got := f.call(h, h.Unpublish, `{}`); got.Status != 400 || got.Code != "ALREADY_UNPUBLISHED" {
-		t.Fatalf("again: %+v", got)
-	}
-}
-
-func TestProfilePublishNeedsGoLive(t *testing.T) {
-	f := newFx(t)
-	h := f.merchantHandlers(session.GoLiveStatus{HasActiveOutlet: true, Blockers: []string{"VERIFIED_PAYOUT_ACCOUNT"}})
-	if got := f.call(h, h.Publish, `{}`); got.Status != 400 || got.Code != "PAYOUT_ACCOUNT_REQUIRED" {
-		t.Fatalf("%+v", got)
 	}
 }
 
 func TestProfileMediaAndTags(t *testing.T) {
 	f := newFx(t)
-	h := f.merchantHandlers(session.GoLiveStatus{})
+	h := f.merchantHandlers()
 
 	// Another merchant's key, and a malformed one, never reach the row.
 	if got := f.call(h, h.Put, `{"displayName":"X Brand","logoStorageKey":"profile-media/logo/someone-else/f.png"}`); got.Status != 403 {

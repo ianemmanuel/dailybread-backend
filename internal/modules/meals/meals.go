@@ -1,6 +1,7 @@
-// Package meals is Meals (dishes and listings, and their moderation). In 8D it
-// is a skeleton holding the one read the admin session needs (Go ADR-0002
-// §3.1). Read-only: Express writes these tables.
+// Package meals is Meals (dishes and listings, and their moderation). So far it
+// holds reads only: the admin session's flagged-dish dot (Go ADR-0002
+// §3.1), and what Merchant Management asks about an outlet: its sellable
+// listings (merchant PLAN 4.3) and their cuisines. Read-only: Express writes these tables.
 //
 // This root package is the module's contract and wiring only (Go ADR-0001
 // rule 1); the implementation is in internal/store.
@@ -29,6 +30,22 @@ func (*Module) RegisterRoutes(httpx.Routes) {}
 // HasFlaggedMeals implements iam.MealNavFlags.
 func (m *Module) HasFlaggedMeals(ctx context.Context, countryIDs []string) (bool, error) {
 	return m.flags.HasFlaggedMeals(ctx, countryIDs)
+}
+
+// DB is a caller's connection.
+type DB = store.DB
+
+// SellableListings counts the listings a customer could be shown at each
+// outlet, by outlet id (merchant PLAN 4.3); one with none is absent. A dish
+// sold out for today still counts, and every listing has a price. Read on db.
+func (*Module) SellableListings(ctx context.Context, db DB, outletIDs []string) (map[string]int, error) {
+	return store.SellableListings(ctx, db, outletIDs)
+}
+
+// OutletCuisines are the ids of the cuisines of the dishes each outlet lists,
+// by outlet id. Read on db.
+func (*Module) OutletCuisines(ctx context.Context, db DB, outletIDs []string) (map[string][]string, error) {
+	return store.OutletCuisines(ctx, db, outletIDs)
 }
 
 var _ iam.MealNavFlags = (*Module)(nil)

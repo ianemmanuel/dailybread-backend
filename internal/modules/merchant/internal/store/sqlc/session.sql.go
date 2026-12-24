@@ -96,23 +96,6 @@ func (q *Queries) ApplicationForUser(ctx context.Context, userid pgtype.Text) (A
 	return i, err
 }
 
-const currentPayoutAccountState = `-- name: CurrentPayoutAccountState :one
-SELECT "verificationStatus"::text
-FROM "MerchantPayoutAccount"
-WHERE "merchantId" = $1 AND "isActive" AND "deletedAt" IS NULL
-ORDER BY "isDefault" DESC, "createdAt" DESC
-LIMIT 1
-`
-
-// The default account, else the most recently added active one. Prisma's
-// ORDER BY, with its tie left to Postgres as Express leaves it.
-func (q *Queries) CurrentPayoutAccountState(ctx context.Context, merchantid string) (string, error) {
-	row := q.db.QueryRow(ctx, currentPayoutAccountState, merchantid)
-	var verificationStatus string
-	err := row.Scan(&verificationStatus)
-	return verificationStatus, err
-}
-
 const hasFlaggedProfile = `-- name: HasFlaggedProfile :one
 SELECT EXISTS (
   SELECT 1 FROM "MerchantProfile" p
@@ -187,51 +170,13 @@ func (q *Queries) OpenApplicationCounts(ctx context.Context, reviewerIds []strin
 	return items, nil
 }
 
-const profileForAccount = `-- name: ProfileForAccount :one
-SELECT "isPublished", "reviewStatus"::text FROM "MerchantProfile" WHERE "merchantAccountId" = $1
+const profileReviewOf = `-- name: ProfileReviewOf :one
+SELECT "reviewStatus"::text FROM "MerchantProfile" WHERE "merchantAccountId" = $1
 `
 
-type ProfileForAccountRow struct {
-	IsPublished  bool
-	ReviewStatus string
-}
-
-func (q *Queries) ProfileForAccount(ctx context.Context, merchantaccountid string) (ProfileForAccountRow, error) {
-	row := q.db.QueryRow(ctx, profileForAccount, merchantaccountid)
-	var i ProfileForAccountRow
-	err := row.Scan(&i.IsPublished, &i.ReviewStatus)
-	return i, err
-}
-
-const sellingOutletCount = `-- name: SellingOutletCount :one
-SELECT count(*) FROM "Outlet"
-WHERE "merchantId" = $1 AND "deletedAt" IS NULL AND "merchantDisabledAt" IS NULL
-  AND "status" = 'ACTIVE' AND "adminStatus" = 'ACTIVE' AND "clearanceStatus" = 'CLEARED' AND "reviewStatus" <> 'MANUALLY_REJECTED'
-  AND ("temporarilyClosedUntil" IS NULL OR "temporarilyClosedUntil" <= $2)
-`
-
-type SellingOutletCountParams struct {
-	MerchantID string
-	Now        pgtype.Timestamp
-}
-
-// An outlet that counts towards going live; notTemporarilyClosedWhere at @now.
-func (q *Queries) SellingOutletCount(ctx context.Context, arg SellingOutletCountParams) (int64, error) {
-	row := q.db.QueryRow(ctx, sellingOutletCount, arg.MerchantID, arg.Now)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const verifiedPayoutAccountCount = `-- name: VerifiedPayoutAccountCount :one
-SELECT count(*) FROM "MerchantPayoutAccount"
-WHERE "merchantId" = $1 AND "isActive" AND "deletedAt" IS NULL AND "verificationStatus" = 'VERIFIED'
-`
-
-// getMerchantGoLiveStatus (merchant.profile.service.ts) from here down.
-func (q *Queries) VerifiedPayoutAccountCount(ctx context.Context, merchantid string) (int64, error) {
-	row := q.db.QueryRow(ctx, verifiedPayoutAccountCount, merchantid)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
+func (q *Queries) ProfileReviewOf(ctx context.Context, merchantID string) (string, error) {
+	row := q.db.QueryRow(ctx, profileReviewOf, merchantID)
+	var reviewStatus string
+	err := row.Scan(&reviewStatus)
+	return reviewStatus, err
 }

@@ -51,7 +51,7 @@ var (
 // Handlers serves the ERP's merchant lifecycle routes.
 type Handlers struct {
 	Store *store.Store
-	// Sessions answers the go-live status the account page shows.
+	// Sessions answers the setup status the account page shows.
 	Sessions *session.Contributor
 	Now      func() time.Time
 }

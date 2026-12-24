@@ -1,6 +1,6 @@
 # Merchant & Outlet Management — plan and progress record
 
-Status: **rev 2, approved. Part 1 closed 2026-12-22** (see *Part 1 closure*). **Part 2 built 2026-12-22 on `part-2`, not merged or deployed** (see *Part 2 record*). **Part 3 built 2026-12-23 on `part-3` in both repositories, not merged or deployed** (see *Part 3 record*); Part 4 is not started.
+Status: **rev 2, approved. Part 1 closed 2026-12-22** (see *Part 1 closure*). **Parts 2 and 3 merged 2026-12-22 and 2026-12-23** (Go #59 and #60, DailyBread #92 and #93), not deployed (see their records). **Part 4 built 2026-12-24 on `part-4` in both repositories, not merged or deployed** (see *Part 4 record*).
 - After approval, Part 1 is implemented in one autonomous run.
 - Parts 2–4 each start from their own go-ahead.
 
@@ -231,7 +231,7 @@ This file is the permanent progress record: tick an item, and add its PR numbers
 
 | Module | Owns | Go | Today |
 |---|---|---|---|
-| Merchant Management | Merchant and outlet identity, profiles, applications, review orchestration, lifecycle, readiness coordination (and availability, as part of the outlet) | `merchant` | Express (Go: session and read contracts) |
+| Merchant Management | Merchant and outlet identity, profiles, applications, review orchestration, lifecycle, readiness coordination (and availability, as part of the outlet) | `merchant` | Go (Parts 1–4) |
 | Compliance & Risk | Requirement policies, verification, inspection outcomes, compliance state, enforcement decisions | `compliance` | Go (Part 3) |
 | Financial Management | Financial onboarding, financial accounts, balances, settlement, payout eligibility | `finance` (TEMPORARY read copy) | Express, inside the merchant and admin modules |
 | Geography | Countries, cities, regions, service areas, zones and their operational status. Here: Country → MarketplaceArea → OperationalZone, plus City and GeographicRestriction (Go ADR-0003). **Reused; no parallel hierarchy** | `geography` | Go |
@@ -655,7 +655,7 @@ Every item is **pending**. Each lists the packages it touches (**Packages**), wh
 | Signed-in walkthrough (steps above) | **Required, outstanding** | Needs a person and real dev-Clerk sign-ins; the only unproven path is the browser-to-gateway-to-Go chain with real tokens |
 | CI on both repositories (paired PRs, Go first) | **Required, outstanding** | Nothing is pushed |
 | Business-category and operating-format rows in the dev database | **Done** (seed) | Replaces CRUD for Part 1 |
-| 1.9 override screens (dashboard, ERP) | Deferred to 4.9 | Architecture requires the model, which is built |
+| 1.9 override screens (dashboard, ERP) | Done in 4.9 (the ERP's is read only) | Architecture requires the model, which is built |
 | Category / format CRUD and per-country enablement screens | Deferred | See item 2; until then enablement is a SQL insert |
 | Dashboard business-category selector on the profile page | Deferred with the above | Useless until categories are enabled for a country |
 | Session-diff country matrix | Pre-existing; separate change | Item 4 |
@@ -701,7 +701,7 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
 **Deployment (nothing has been deployed; there is no deploy workflow).**
 1. Release Go, Express, the apps and the gateway routes together: each depends on the others' new shapes.
 2. `atlas migrate apply`, which runs in order `20261220182650_merchant_foundation` (hand-written backfill; drops the per-country registration and tax number uniques; adds an enum value), `20261220230401_outlet_clearance_fails_closed`, `20261220234206_profile_flag_delivery_bridge`. There is no down migration: fix forward.
-3. `task admincatalog -- sync -apply` (dry run first).
+3. `task admincatalog -- sync`, read it, then `-apply` (it refuses removals until they are confirmed: Part 4, step 4).
 4. `pnpm db:seed:merchant` (business categories and operating formats).
 5. Set `MERCHANT_APP_URL` (the default is for development only), `SMTP_*` and `R2_*` on Go.
 6. Verify: `atlas migrate status` has 0 pending, `pnpm db:check` is clean, `/ready` answers on Go, Express is healthy, and the gateway reaches both.
@@ -914,7 +914,7 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
   - Depends: 2.2–2.7.
   - Verify: full suites; a gateway pass (apply → revise → approve → owner; outlet apply → approve → activate).
 
-#### Part 2 record (2026-12-22, `part-2` in both repositories; not merged, not deployed)
+#### Part 2 record (2026-12-22, `part-2` in both repositories; merged as Go #59 and DailyBread #92, not deployed)
 
 **Built as planned, with these choices:**
 - One engine (`merchant/internal/review`) serves both kinds of application. Claiming starts the review. Deciding needs the case and the current submission: `submissionId` is required on every decision (400 `MISSING_FIELDS`; 409 `APPLICATION_CHANGED` when it is not the latest).
@@ -943,7 +943,7 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
 **Deployment, one maintenance window** (Go PR first, then DailyBread):
 1. `atlas migrate apply` (`20261222103217_merchant_applications_review`).
 2. Release Go, Express, the ERP, the Portal and the gateway together: an older Express writes tables Go now owns.
-3. `task admincatalog -- sync -apply`, then `pnpm db:seed:admin` (action reasons) and `pnpm --filter @repo/db db:seed:merchant` (operating formats).
+3. `task admincatalog -- sync`, read it, then `-apply` (it refuses removals until they are confirmed: Part 4, step 4), then `pnpm db:seed:admin` (action reasons) and `pnpm --filter @repo/db db:seed:merchant` (operating formats).
 4. Go needs `MERCHANT_APP_URL`, `SMTP_*` and `R2_*`.
 5. In each country: enable operating formats, and grant the new review permissions to at least two reviewers (high-risk cases need two people).
 
@@ -1008,7 +1008,7 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
   - Depends: 3.5.
   - Verify: full suites; gateway pass.
 
-#### Part 3 record (2026-12-23, `part-3` in both repositories; not merged or deployed)
+#### Part 3 record (2026-12-23, `part-3` in both repositories; merged as Go #60 and DailyBread #93, not deployed)
 
 Go's Compliance now owns documents, requirements, decisions, cases, waivers and inspections. Express has no writer, route or job left for them (DailyBread `compliance-writes.guard.test.ts`).
 
@@ -1062,10 +1062,10 @@ So a specific rule can add to the law or replace a commercial rule, and can neve
 
 | Kept | Why | Goes when |
 |---|---|---|
-| `GET /internal/v1/compliance/outlets/{outletId}/clearance` and Express's `lib/compliance` | Express still serves the outlet readiness pages | Readiness is Go's |
-| Express reads `OutletInspection` (outlet pages) and `MerchantComplianceCase` (the ERP session's Compliance dot) | Same | Those reads move |
+| ~~`GET /internal/v1/compliance/outlets/{outletId}/clearance` and Express's `lib/compliance`; Express's read of `OutletInspection`~~ | | **Gone** (Part 4) |
+| Express reads `MerchantComplianceCase` | The Compliance dot of Express's admin session | That session read moves |
 | Express's Finance reads the `PAYOUT_ACCOUNT` rows of `DocumentTypeConfig`; its seed creates them | Finance has not moved | Finance moves |
-| `Outlet.adminStatus`: ACTIVE on every row since the migration; still filtered on, and never written | Express reads it in many places | Contract migration, after the readers go |
+| `Outlet.adminStatus`: ACTIVE on every row since the migration; never written, and since Part 4 never read by Express | Kept by decision | A separately approved contract migration |
 | The old payout rows in `MerchantDocument`, `DocumentTypeMerchantType`, `OutletDocumentInheritance`, the `CITY` scope and `SUSPENDED_COMPLIANCE` enum values, `OutletInspection`'s old photo column | Expand first, contract later | A separately approved contract migration |
 
 **Limits:**
@@ -1089,7 +1089,7 @@ Then the whole system ran together: the development R2 bucket, the gateway's own
 **Deployment, one maintenance window** (Part 2 first; Go PR first, then DailyBread):
 1. Stop the Express backend: the old one writes tables Go now owns.
 2. `atlas migrate apply` (`20261222230957_merchant_documents_compliance`).
-3. `task admincatalog -- sync -apply` (four new permissions), and grant them.
+3. `task admincatalog -- sync`, read it, then `-apply` (four new permissions; it refuses removals until they are confirmed: Part 4, step 4), and grant them.
 4. Release Go, then `task compliancebackfill` (needs `R2_*`; run it again until it exits 0; it exits 1 while files wait for a hash).
 5. Release Express, the ERP, the Portal and the gateway together. The clearance contract and the document routes changed on both sides.
 6. In R2, expire objects under `staging/` after one day, and let the Portal and the ERP upload from the browser (CORS: `PUT` from both origins, with `Content-Type`).
@@ -1099,34 +1099,34 @@ To go back after step 2, restore the database: Express's old code does not know 
 
 ### Part 4 — Readiness, activation and availability
 
-- [ ] **4.1 Readiness.**
+- [x] **4.1 Readiness.**
   - Packages: `merchant/internal/readiness`.
   - Pure checks: merchant eligibility, outlet information, compliance, zone, order readiness, finance.
   - Policy configured by country, jurisdiction, business type and operating format.
   - A merchant is operational when at least one outlet is.
   - Depends: Part 3.
   - Verify: table tests per check and policy.
-- [ ] **4.2 Finance prerequisites.** `FinancialPrerequisites` (TEMPORARY read); payout ineligibility never deactivates.
+- [x] **4.2 Finance prerequisites.** `FinancialPrerequisites` (TEMPORARY read); payout ineligibility never deactivates.
   - Depends: 4.1.
   - Verify: a fixture shared with Express Finance.
-- [ ] **4.3 Catalogue and order readiness.** Meals contract.
+- [x] **4.3 Catalogue and order readiness.** Meals contract.
   - Depends: 4.1.
   - Verify: contract tests.
-- [ ] **4.4 Operational zone.** `PointPolicy`: zone ACTIVE and ordering effective; future-zone registration allowed.
+- [x] **4.4 Operational zone.** `PointPolicy`: zone ACTIVE and ordering effective; future-zone registration allowed.
   - Depends: 4.1.
   - Verify: zone-state tests.
-- [ ] **4.5 Activation.**
+- [x] **4.5 Activation.**
   - Automatic for straightforward cases; manual where policy requires.
   - After the triggering write, plus a reconciler with an advisory lock.
   - Replaces the P1 interim check.
   - Depends: 4.1–4.4.
   - Verify: idempotent reconciler; manual activation refused when not ready.
-- [ ] **4.6 Schedules.**
+- [x] **4.6 Schedules.**
   - A weekly schedule (overnight), merchant defaults with explicit inheritance, history (M-42).
   - AUTO with no schedule is closed (I-8).
   - Depends: Part 1.
   - Verify: inheritance and timezone tests.
-- [ ] **4.7 Overrides.**
+- [x] **4.7 Overrides.**
   - AUTO / FORCE_OPEN / FORCE_CLOSED.
   - Boundary expiry; an explicit longer period within the policy maximum (configuration).
   - No bypass of a suspension, restriction or zone.
@@ -1134,22 +1134,132 @@ To go back after step 2, restore the database: Express's old code does not know 
   - A single open/closed control in the Portal.
   - Depends: 4.6.
   - Verify: boundary and DST tests.
-- [ ] **4.8 Effective availability.**
+- [x] **4.8 Effective availability.**
   - Pure: lifecycle × suspensions × compliance × geography × schedule × override × time.
   - Event `merchant.outlet.availability_changed`.
   - Depends: 4.5, 4.7.
   - Verify: an exhaustive table.
-- [ ] **4.9 Consumer contracts.**
+- [x] **4.9 Consumer contracts.**
   - `OutletTrading` and `SellableOutlets` for Customer, Delivery, Meal plans and Orders.
   - Express cart, storefront, discovery and meal-plan readiness switched to them.
   - Duplicates retired (M-16).
   - Effective outlet profile shown to customers.
   - Depends: 4.8.
   - Verify: discovery, cart and storefront tests; a grep finds one implementation.
-- [ ] **4.10 Retire publish and go-live.**
+- [x] **4.10 Retire publish and go-live.**
   - `isPublished` and go-live are replaced by readiness, activation and availability (§7).
   - Depends: 4.9.
   - Verify: full suites; `PROGRESS.md`.
+
+#### Part 4 record (2026-12-24, `part-4` in both repositories; not merged or deployed)
+
+Go decides whether an outlet is ready, activates it, holds its hours and its merchant's open/closed choice, and answers whether it trades. Express has no outlet, hours, session or go-live route left, and no writer of an outlet (DailyBread `profile-outlet-writes.guard.test.ts`).
+
+**Choices:**
+- **Two answers, never one.** `operational` is whether an outlet may trade at all, with every reason it may not; `acceptingOrders` is whether it is open now. One calculation gives both (`merchant/internal/trading`, `availability`) to the ERP, the Portal, the customer pages and Go's other modules (`OutletTrading`, `SellableOutlets`).
+- **What no policy can lift:** an active merchant with a public profile in good standing, opening hours, cleared documents, an area that takes orders. A policy states the rest: activation (automatic or manual), payout account, catalogue, inspection. It covers a country, narrowed by city, business type or operating format; of all that cover an outlet the strictest level stands. "Jurisdiction" is the country and city.
+- **Being paid and being allowed to trade are separate (decided 2026-12-24).** Without a policy, a missing or unverified payout account is shown and holds nothing back: an outlet that is otherwise ready activates by itself. `REVIEW` leaves such an outlet to an admin. `REQUIRED` stops it from activating, and must name the law or regulation that demands it (`financeLegalBasis`, 10 to 500 characters, on the audit record; the API and a CHECK refuse a policy in force without it, and refuse one on any other level; one that ended before the law was asked for stays on record as it was). The software cannot tell whether a citation is right: whoever sets it answers for that. No level stops an outlet that is already trading. Finance owns verification, payout eligibility and payout execution.
+- **An outlet activates by itself** when nothing blocks it and nothing needs a person: after the event that changed it, and every minute (`job:merchant-activation`). An admin activates the rest, never past a blocker; what they decided in spite of is on the audit record.
+- **Hours:** one window a day, on the clock of the outlet's market; a close at or before the open is after midnight. An outlet follows its merchant's week or sets its own. AUTO without hours is closed.
+- **An override lasts until the schedule next opens or closes.** A chosen longer period needs `MERCHANT_OVERRIDE_MAX`; unset, none can be chosen.
+- **The old pause is honoured, not converted:** an outlet deactivated or closed until a day before Part 4 stays closed (`PAUSED`) until its merchant next chooses, which clears it. Nothing sets it any more.
+- **Publishing is gone and has no replacement.** A merchant sells as soon as one of its outlets may trade. `MerchantProfile.isPublished` was not turned into an override, because it said nothing about an outlet; it is inert.
+- **An outlet's own profile** (1.9) is now edited in the Portal and shown, read only, in the ERP. Customers see it, so **its words are screened like the outlet's own**, into the outlet's one review (`merchant/internal/screening`): a flagged outlet does not trade until an admin approves it. An image is deleted only when neither the merchant nor any outlet shows it. An outlet can add only a cuisine its country offers.
+- **The storefront** asks Go over `POST /internal/v1/customer/outlets/trading`: the Customer module's route, not a merchant one. It fails closed (503 `OUTLETS_UNAVAILABLE`).
+- Compliance reads no other module's tables any more (`docs/table-ownership.md`). How many payout proofs a document type has, it asks of Finance. When Finance cannot answer, a change of scope is refused; every other save of a document type is made and answered as made, with the count unknown (`documentCount` null).
+
+**Decisions needed (Emmanuel).** Each has a safe default in place:
+1. ~~Is a verified payout account a mandatory prerequisite (§6), and where?~~ **Decided 2026-12-24:** no, unless a country's law says so (*Choices*). No country has a documented requirement yet, so none is `REQUIRED`.
+2. **The longest override a merchant may choose** (`MERCHANT_OVERRIDE_MAX`). Default: only until the next scheduled change.
+3. **Merchants that are unpublished today but have active outlets** become visible at release. List them first (step 1) and decide each: a merchant that must stay hidden is suspended, or closes its outlets.
+
+**Temporary, and when each goes:**
+
+| Kept | Goes when |
+|---|---|
+| `POST /internal/v1/customer/outlets/trading` and Express's `lib/outlets` | Customer browsing moves to Go |
+| `MerchantProfile.isPublished`, `publishedAt`; `Outlet.adminStatus`; the old pause columns (`merchantDisabledAt`, `temporarilyClosedUntil`), once no outlet is `PAUSED` | A separately approved contract migration |
+| Finance's prerequisites and its count of payout proofs are read from Express's payout tables (`finance`, TEMPORARY) | Finance moves |
+
+**Limits:**
+- Business categories still have no ERP screen; a country offers none until a row is inserted.
+- An outlet has one opening window a day.
+- A dish's visibility still has Express's own rule for the dish and listing; only the outlet's half is Go's.
+- `cmd/sessiondiff` no longer compares merchant sessions: Express does not serve them.
+- Nothing consumes `compliance.outlet_clearance.changed`; the minute reconciler sees what it changed.
+- The Portal's outlet pages no longer show how many meals an outlet sells: that is the Meals module's, and the outlet answer does not carry it.
+
+**Verified** 2026-12-24 on disposable databases built by Atlas: the Go suite with its database-backed tests, lint, `sqlc diff`; the Express, ERP and Portal suites, type checks, builds and `pnpm db:check`; Express's smoke scripts against a running Go backend. Then the built customer app, the gateway's own Caddyfile, Go and Express together: an outlet open, forced closed, suspended (404 and gone from the feed), restored, and Go stopped (503).
+The corrections of the same day (payout account default, legal basis, Finance's proof count) were checked the same way: both suites, the new migration on an empty database and over one already on `20261224101816`, and the policy SQL of step 5 below. The migration over a database that already has policies, and the statements of step 3, are held by `TestFinanceBasisMigration`.
+**Not verified:** the ERP and Portal screens signed in, in a browser (they need Clerk); Go's race detector; real object storage; the migration on a copy of live data.
+
+**Deployment, one maintenance window** (Parts 2 and 3 first; Go PR first, then DailyBread):
+1. List what changes for customers, and settle it with the merchants:
+   - unpublished merchants with active outlets: `SELECT m."id", m."legalBusinessName" FROM "MerchantAccount" m JOIN "MerchantProfile" p ON p."merchantAccountId" = m."id" WHERE NOT p."isPublished" AND EXISTS (SELECT 1 FROM "Outlet" o WHERE o."merchantId" = m."id" AND o."status" = 'ACTIVE' AND o."deletedAt" IS NULL);`
+   - active outlets without hours, which will be closed: `SELECT o."id", o."name" FROM "Outlet" o WHERE o."status" = 'ACTIVE' AND o."deletedAt" IS NULL AND NOT EXISTS (SELECT 1 FROM "OutletOperatingHours" h WHERE h."outletId" = o."id" AND h."isActive" AND NOT h."isClosed");`
+   - waiting outlets, which Go activates by itself from its first minute if nothing blocks them. **A missing payout account does not hold them.** `SELECT c."code", o."id", o."name", m."legalBusinessName" FROM "Outlet" o JOIN "MerchantAccount" m ON m."id" = o."merchantId" JOIN "Country" c ON c."id" = m."countryId" WHERE o."status" = 'PENDING_ACTIVATION' AND o."deletedAt" IS NULL ORDER BY 1, 3;`
+   - decide, per country, whether outlets start by themselves (no policy), an admin starts each (`activation` MANUAL), or an admin looks at those without a verified payout account (`finance` REVIEW). `finance` REQUIRED only with the law that asks for it, in writing.
+   - on a database that already has `20261224101816`, find the law behind each policy the preflight of step 3 lists. This can take days; do it before the window.
+2. Stop the Express backend and Go. The old Express writes hours and availability, which are Go's now. **Go stays stopped until step 6.**
+3. **Preflight, then migrate, with Go stopped.** `20261224122418` refuses to run while a policy in force has `finance` REQUIRED: such a policy names no law. It then fails with `OutletReadinessPolicy_finance_basis_check` and changes nothing.
+   - Does the table exist? `SELECT to_regclass('public."OutletReadinessPolicy"');` Empty means there is no policy yet: go on to the migration.
+   - Otherwise: `SELECT p."id", c."code", p."cityId", p."merchantTypeId", p."operatingFormatId", p."activation", p."catalogue", p."inspection", p."reason", p."createdAt", a."email" FROM "OutletReadinessPolicy" p JOIN "Country" c ON c."id" = p."countryId" LEFT JOIN "AdminUser" a ON a."id" = p."createdByAdminId" WHERE p."finance" = 'REQUIRED' AND p."endedAt" IS NULL ORDER BY 2, 1;` No row: go on to the migration.
+   - For each row, the person who answers for that country decides, and is named below:
+     - **A law requires it, and it can be cited:** end the policy here, and replace it after the migration (step 5) with the same policy naming that law.
+     - **No law can be cited:** the policy cannot stand as REQUIRED. That person chooses what replaces it: `finance` REVIEW (an admin looks at each outlet without a verified account), `activation` MANUAL (an admin starts every outlet), or nothing. It is their decision, recorded as the reason below, never the operator's.
+     - **Nobody has decided:** do not end the policy and do not migrate. The release waits. Never write a made-up or placeholder law, never change `finance` on the row, and never delete the row, to get past this.
+   - End a decided policy, one at a time, with a second person reading it. It must return one row; none means the id or the email is wrong, or it has ended. Nothing is activated meanwhile, because Go is stopped:
+     ```sql
+     WITH old AS (
+       SELECT p.*, a."id" AS "by" FROM "OutletReadinessPolicy" p, "AdminUser" a
+       WHERE p."id" = 'the policy' AND p."endedAt" IS NULL AND a."email" = 'the admin who decided' AND a."status" = 'active'
+     ), ended AS (
+       UPDATE "OutletReadinessPolicy" p SET "endedAt" = now(), "updatedAt" = now(), "updatedByAdminId" = old."by" FROM old WHERE p."id" = old."id" RETURNING p."id"
+     )
+     INSERT INTO "AuditLog" ("adminUserId", "action", "entityType", "entityId", "changes", "metadata")
+     SELECT old."by", 'outlet_readiness_policy.ended', 'OutletReadinessPolicy', old."id", jsonb_build_object('before', to_jsonb(old) - 'by'), jsonb_build_object('via', 'release', 'reason', 'what was decided')
+     FROM old JOIN ended ON ended."id" = old."id" RETURNING "entityId";
+     ```
+   - Run the preflight again: no row. **Keep the list: step 5 is not done until every policy ended here has its replacement**, or a recorded decision that it needs none.
+
+   Then `atlas migrate apply` (`20261224101816_outlet_readiness_availability`, then `20261224122418_outlet_readiness_finance_basis`, after Part 3's `20261222230957`).
+4. Sync the permission catalog, in three steps:
+   - `task admincatalog -- sync` changes nothing and lists what it would do. For Part 4 alone that is `settings:outlet_readiness:read` and `:manage`, added. A database that missed earlier syncs shows theirs too.
+   - Read every **removal**. The ones expected on a database last synced before geography slice 12 are the role-pool rows of the retired `settings:zones:set_level` (`super_admin`, `operations_admin`, `merchant_ops`). Stop if there is one you cannot explain.
+   - `task admincatalog -- sync -apply`. If the list has removals it refuses and changes nothing; then, and only after reading them, `task admincatalog -- sync -apply -confirm-removals`.
+   - Super admins receive the new permissions here. Everybody else is granted them in the ERP after step 6.
+5. **Configure the policies while Go is stopped.** The ERP cannot do it: its screen needs Go, and Go activates the backlog within a minute of starting; no setting delays that. Run this once per policy, by hand, with a second person reading it. It must return one row; none means the country code or the admin's email is wrong.
+   ```sql
+   WITH policy AS (
+     INSERT INTO "OutletReadinessPolicy" ("countryId", "activation", "finance", "financeLegalBasis", "reason", "createdByAdminId")
+     SELECT c."id", 'MANUAL', NULL, NULL, 'Why this country needs it', a."id"
+     FROM "Country" c, "AdminUser" a
+     WHERE c."code" = 'XX' AND a."email" = 'the admin who decided' AND a."status" = 'active'
+     RETURNING *
+   )
+   INSERT INTO "AuditLog" ("adminUserId", "action", "entityType", "entityId", "changes", "metadata")
+   SELECT "createdByAdminId", 'outlet_readiness_policy.created', 'OutletReadinessPolicy', "id", jsonb_build_object('after', to_jsonb(policy)), '{"via": "release"}'
+   FROM policy RETURNING "entityId";
+   ```
+   The three values after the country are `activation`, `finance` and `financeLegalBasis`, with `NULL` for what is not stated. For an admin to look only at outlets without a verified payout account they are `NULL, 'REVIEW', NULL`; where a law requires the account, `NULL, 'REQUIRED', 'the law and its section'`. **Where a country has not been decided, insert the policy above as it is** (MANUAL): nothing starts there without an admin, and it is ended in the ERP once decided. An activation cannot be undone, only suspended.
+   **For a policy ended in step 3**, this instead: it carries over the city, business type, format and other levels. For a replacement without a law, write what was decided in place of `'REQUIRED', 'the law and its section'` (`'REVIEW', NULL` or `NULL, NULL`), and `'MANUAL'` in place of `p."activation"` where that was chosen. If nothing at all is left to state, there is no replacement to insert.
+   ```sql
+   WITH policy AS (
+     INSERT INTO "OutletReadinessPolicy" ("countryId", "cityId", "merchantTypeId", "operatingFormatId", "activation", "catalogue", "inspection", "finance", "financeLegalBasis", "reason", "createdByAdminId")
+     SELECT p."countryId", p."cityId", p."merchantTypeId", p."operatingFormatId", p."activation", p."catalogue", p."inspection", 'REQUIRED', 'the law and its section', 'Why this country needs it', a."id"
+     FROM "OutletReadinessPolicy" p, "AdminUser" a
+     WHERE p."id" = 'the policy ended in step 3' AND p."endedAt" IS NOT NULL AND a."email" = 'the admin who decided' AND a."status" = 'active'
+     RETURNING *
+   )
+   INSERT INTO "AuditLog" ("adminUserId", "action", "entityType", "entityId", "changes", "metadata")
+   SELECT "createdByAdminId", 'outlet_readiness_policy.created', 'OutletReadinessPolicy', "id", jsonb_build_object('after', to_jsonb(policy)), jsonb_build_object('via', 'release', 'replaces', 'the policy ended in step 3')
+   FROM policy RETURNING "entityId";
+   ```
+   Check before going on: `SELECT c."code", p."cityId", p."activation", p."finance", p."financeLegalBasis", p."catalogue", p."inspection", p."reason" FROM "OutletReadinessPolicy" p JOIN "Country" c ON c."id" = p."countryId" WHERE p."endedAt" IS NULL ORDER BY 1;`
+6. Release Go, Express, the ERP, the Portal, the customer app and the gateway together. `INTERNAL_API_SECRET` must match in Go and Express: without it every customer page is unavailable.
+7. In the ERP, compare *Outlets → Readiness* with the decisions of step 1, and the outlets activated since the start with its list. From here policies are changed there only.
+
+To go back: the migration only adds, so the old Express should still run on it (not tried), but it does not know hours or overrides set since.
 
 ---
 
@@ -1180,8 +1290,8 @@ To go back after step 2, restore the database: Express's old code does not know 
 | Interim | Why | Ends |
 |---|---|---|
 | Outlets created directly, as ACTIVE, with selling still gated by Express's go-live checks | There is no OutletApplication before Part 2 | 2.5 |
-| Activation is manual only, gated by Express's go-live blockers | Readiness is Part 4 | 4.5 |
-| Close, reopen, deactivate, hours and publish ported as-is | Availability is Part 4 | 4.7, 4.10 |
+| ~~Activation is manual only, gated by Express's go-live blockers~~ Ended by Part 4 | Readiness is Part 4 | 4.5 |
+| ~~Close, reopen, deactivate, hours and publish ported as-is~~ Ended by Part 4 | Availability is Part 4 | 4.7, 4.10 |
 | ~~Express compliance writes `clearanceStatus` and the compliance-suspension marker~~ Ended by Part 3; the column stays until the contract migration | Compliance is Part 3 | 3.7 |
 
 6. Parts 2–4 each need Emmanuel's go-ahead.

@@ -23,17 +23,19 @@ cutover.
 | `ClerkWebhookEvent` | iam (the webhook inbox) | Go only | 8E |
 | `OutboxMessage` | platform/outbox (generic; each module owns its topics; iam: the admin Clerk revocations; geography: `geography.country.changed`, `geography.marketplace_area.changed`, `geography.operational_zone.changed`, `geography.restriction.changed`, `geography.outlets.left_outside` (slice 9)) | Go only | recon 05 PR B |
 | `AuditLog` | (audit; Express) | Express; **Go appends only**: system entries (below), the admin identity writes (8F-2), the Country writes (geography slice 4), the MarketplaceArea writes (slice 5) | 8E |
-| `MerchantPayoutAccount` | merchant (Finance's, until it moves) | Express | 8C/8D (read) |
-| `PayoutAccountProof` | finance | **Express** (`merchant.payoutProof.ts`). Go writes nothing here; the Part 3 migration copied the proofs out of `MerchantDocument` with their ids | merchant Part 3 |
+| `MerchantPayoutAccount` | finance | **Express**. Go writes nothing here and only its Finance module reads it (whether a merchant has a verified account) | 8C/8D (read) |
+| `PayoutAccountProof` | finance | **Express** (`merchant.payoutProof.ts`). Go writes nothing here and only its Finance module reads it (a count per document type); the Part 3 migration copied the proofs out of `MerchantDocument` with their ids | merchant Part 3 |
 | `MerchantApplication`, `MerchantAppeal` | merchant (`merchant/internal/applications`, `appeals`) | **Go (merchant), sole writer** (PLAN 2.3, 2.6; DailyBread `merchant-writes.guard.test.ts`) | merchant Part 2 |
 | `OutletApplication`, `ReviewCase`, `ReviewSubmission`, `ReviewDecision`, `ReviewRevisionItem`, `ReviewAssignment` | merchant (`merchant/internal/outlets`, `review`) | **Go (merchant), sole writer** | merchant Part 2 |
 | `MerchantDocument`, `OutletDocument`, `DocumentDecision`, `DocumentTypeConfig`, `DocumentRequirement`, `ApplicationRequirementSet`, `MerchantComplianceCase` (its history is the `AuditLog`), `MerchantComplianceWaiver`, `OutletInspection`, `InspectionEvidence` | compliance (`compliance/internal/store`) | **Go (compliance), sole writer** (`TestGoIsTheSoleWriterOf`; DailyBread `compliance-writes.guard.test.ts`). `DocumentDecision` and `ApplicationRequirementSet` are append-only, by trigger (`TestAppendOnlyRecords`); past `DocumentRequirement` versions are, by the code. One seed exception: Finance's `payout-verification.seed.ts` creates the `DocumentTypeConfig` rows whose scope is `PAYOUT_ACCOUNT`. See *Merchant Management Part 3* below | merchant Part 3 |
 | `DocumentTypeMerchantType`, `OutletDocumentInheritance` | compliance | **Nobody.** Replaced by `DocumentRequirement`; dropped by the contract migration | merchant Part 3 |
-| `MerchantProfile` + `MerchantProfileCuisine`, `MerchantProfileDietaryTag`, `MerchantProfileBusinessCategory` | merchant (`merchant/internal/profiles`) | **Go (merchant), sole writer** (PLAN 1.7): save, publish, unpublish, the moderation flags and the ERP approve/reject. **One Express column:** `MerchantProfile.staleNotifiedAt` (the stale-flag sweep's mark; Express's writers are held by DailyBread `profile-outlet-writes.guard.test.ts`) | merchant Part 1 |
+| `MerchantProfile` + `MerchantProfileCuisine`, `MerchantProfileDietaryTag`, `MerchantProfileBusinessCategory` | merchant (`merchant/internal/profiles`) | **Go (merchant), sole writer** (PLAN 1.7): save, the moderation flags and the ERP approve/reject. `isPublished` and `publishedAt` have had no writer or reader since Part 4 (PLAN 4.10); a later contract migration drops them. **One Express column:** `MerchantProfile.staleNotifiedAt` (the stale-flag sweep's mark; Express's writers are held by DailyBread `profile-outlet-writes.guard.test.ts`) | merchant Part 1 |
 | `ProfileFlagDelivery` | **Express** (`jobs/merchant/profile-flag-delivery.job.ts`) | **TEMPORARY migration bridge** (PLAN 1.7): which `merchant.profile.flagged` outbox messages Express has already turned into admin notifications. Go never reads or writes it, and Go writes no Express notification table. No FK. Dropped when the fan-out moves to Go | merchant Part 1 |
 | `MerchantAccount`, `Outlet` | merchant | **Split by column while Express runs** (merchant Part 1; see *Merchant Management Part 1* below) | merchant Part 1 |
 | `MerchantMember`, `MerchantMemberOutlet`, `MerchantInvitation`, `MerchantInvitationOutlet`, `MerchantSuspension`, `OutletSuspension`, `LegalEntity` | merchant (`merchant/internal/store`) | **Go (merchant), sole writer** (`TestGoIsTheSoleWriterOf`, DailyBread `merchant-writes.guard.test.ts`); Express reads `MerchantMember` (`loadMerchantContext`) | merchant Part 1 |
-| `OutletProfile`, `OutletProfileBusinessCategory`, `OutletProfileCuisine` | merchant | Written only by `merchant/internal/profiles` (PLAN 1.9; held by `TestSoleWriters`) | merchant Part 1 |
+| `OutletProfile`, `OutletProfileBusinessCategory`, `OutletProfileCuisine` | merchant | Written only by `merchant/internal/profiles` (PLAN 1.9; held by `TestSoleWriters`). Its text is screened into the outlet's review columns (`merchant/internal/screening`) | merchant Part 1 |
+| `MerchantOperatingHours`, `OutletOperatingHours`, `OutletAvailabilityOverride` | merchant (`merchant/internal/controls`; read by `merchant/internal/trading`) | **Go (merchant), sole writer.** Hours are never overwritten: a change ends the row in force and adds one | merchant Part 4 |
+| `OutletReadinessPolicy` | merchant (`merchant/internal/readiness`) | **Go (merchant), sole writer.** A policy is ended, never deleted | merchant Part 4 |
 | `BusinessCategory`, `BusinessCategoryCountry`, `OperatingFormat`, `OperatingFormatCountry` | merchant | Created by merchant Part 1's migration; read by the profile (1.7). `OperatingFormat` and `OperatingFormatCountry` have Go CRUD since Part 2 (`merchant/internal/formats`); the Express seed only creates missing formats. The business categories have none yet (G-6) | merchant Part 1 (schema), Part 2 (formats) |
 | `MerchantAccount.countryId`, `Outlet` points (read) | merchant (`merchant/internal/store`, `queries/outlets.sql`), for geography through the interfaces Geography declares and Merchant implements: `geography.MerchantCountries` (`MerchantCountry`) and `geography.OutletLocations` (`OutletLocations`, non-deleted outlets by country). Geography stores no outlet data. `Outlet.cityId` has `Outlet_cityId_fkey` (RESTRICT) since migration `20261216113801`; Express checks the city's country | Express | geography slice 9 (read) |
 | `MenuItem` | meals | Express | 8D (read) |
@@ -70,6 +72,12 @@ the two files when both repositories are present). Which provider aliases
 have credentials is read from the names of the `FINANCE_PROVIDER_SECRET__*`
 variables in Go's environment, never their values. **Remove the module when
 the Finance module moves to Go**: it then owns these tables and the rule.
+
+The same module also reads, for Merchant Management, whether a merchant has a
+verified payout account (`FinancialPrerequisites`: `MerchantPayoutAccount`) and,
+for Compliance, how many payout proofs each document type has
+(`PayoutProofsOfTypes`: `PayoutAccountProof`). Neither returns an account's
+details, and Go writes neither table.
 
 ## Go only: Country (geography slice 4)
 
@@ -162,7 +170,7 @@ writes the other's columns.
 | Table | Go writes (merchant module) | Express writes, interim | Ends |
 |---|---|---|---|
 | `MerchantAccount` | `status`, `suspensionReason`, `suspendedAt`, `suspensionUntil` (derived from `MerchantSuspension`), `bannedAt`, `banReason`, `identityReleasedAt`, `legalEntityId`, `updatedAt` with them | Finance's columns (commission); profile-adjacent fields it already wrote. The INSERT is Go's since Part 2: G-1(a) has ended | Finance |
-| `Outlet` | **Merchant** (`merchant/internal/outlets`): the INSERT (only by an approved outlet application since Part 2; always `PENDING_ACTIVATION`; the clearance columns are omitted, so a new row is `PENDING_DOCUMENTS`), the merchant's edits (identity, address, pin, delivery radius and terms), the review columns (`reviewStatus`, `flagReasons`, `flaggedAt`, `reviewedAt`, `adminReviewedBy`, `rejectionReason`: the flag checks and the ERP approve/reject), `isMainOutlet` (first outlet; set-primary; cleared on decommission), and the lifecycle: `status`, `activatedAt`, `activatedByAdminId`, `decommissionedAt`, `decommissionReason`, `decommissionedByAdminId`, `adminSuspendedAt`, `adminSuspendUntil`, `adminSuspensionReason`, `updatedAt` with them. **Compliance** (`compliance/internal/state`, Go) is the ONLY writer of `clearanceStatus` and `clearanceUpdatedAt` (`TestOnlyComplianceWritesClearance`) | **Express, by column:** availability (`merchantDisabledAt`, `temporarilyClosedUntil`) (`adminStatus`, the old compliance marker, has had no writer since Part 3 and is ACTIVE on every row); operating hours are another table. Nothing else (DailyBread `profile-outlet-writes.guard.test.ts`) | The availability split ends with Part 4 |
+| `Outlet` | **Merchant** (`merchant/internal/outlets`): the INSERT (only by an approved outlet application since Part 2; always `PENDING_ACTIVATION`; the clearance columns are omitted, so a new row is `PENDING_DOCUMENTS`), the merchant's edits (identity, address, pin, delivery radius and terms), the review columns (`reviewStatus`, `flagReasons`, `flaggedAt`, `reviewedAt`, `adminReviewedBy`, `rejectionReason`: the flag checks and the ERP approve/reject), `isMainOutlet` (first outlet; set-primary; cleared on decommission), and the lifecycle: `status`, `activatedAt`, `activatedByAdminId`, `decommissionedAt`, `decommissionReason`, `decommissionedByAdminId`, `adminSuspendedAt`, `adminSuspendUntil`, `adminSuspensionReason`, `updatedAt` with them. **Compliance** (`compliance/internal/state`, Go) is the ONLY writer of `clearanceStatus` and `clearanceUpdatedAt` (`TestOnlyComplianceWritesClearance`) | **None since Part 4** (DailyBread `profile-outlet-writes.guard.test.ts`). Go also writes `inheritsOperatingHours`, and only ever clears the old pause (`merchantDisabledAt`, `temporarilyClosedUntil`), when the merchant next chooses an availability. `adminStatus`, the old compliance marker, has no writer and is ACTIVE on every row; it stays until a contract migration | Ended with Part 4 |
 
 `Outlet.merchantId` is written only by the INSERT (`TestNoQueryMovesAnOutletToAnotherMerchant`).
 
@@ -190,44 +198,33 @@ the inspections. Express keeps no writer, route or job for them.
   its own `COMPLIANCE_REQUIREMENT_CHANGED` rows). Express inserts its own and serves both
   inboxes. This ends when Notifications has an owner.
 
-**Exception: Compliance reads and locks Merchant's rows directly.** The rule is
-that another module's data is reached through its contract. These queries, all in
-`compliance/internal/store/queries`, do not follow it:
+**Compliance reads nobody else's tables** (Part 4; the exception Part 3 recorded
+here has ended). What it needs, it asks for on its own connection or transaction,
+through the interfaces in `compliance/internal/ports`, wired in
+`internal/app/compliance.go`:
 
-| What | Where | Owner |
-|---|---|---|
-| `MerchantAccount` and `Outlet` read by id (`MerchantSubject`, `OutletSubject`, `OutletIDsOfMerchant`) and paged by the settlement job | `subjects.sql` | Merchant Management |
-| `MerchantAccount` and `Outlet` rows locked: `LockMerchantSubject` and `LockOutletSubject` (`FOR UPDATE`), `ShareOutletMerchant` (`FOR KEY SHARE`) | `subjects.sql` | Merchant Management |
-| Joins for names, filters and scope: `MerchantAccount`, `Outlet`, `MerchantType`, `OperatingFormat` | `cases.sql`, `documents.sql`, `inspections.sql`, `requirements.sql`, `shared.sql` | Merchant Management |
-| `Country` and `City` (time zone, name, inspection policy, whether a city is in a country) | the same files | Geography |
+| Needs | Asked of |
+|---|---|
+| A merchant or outlet to settle: `MerchantForSettlement`, `OutletForSettlement` lock the rows (application, merchant, then outlet), then read the facts in a second statement, so what is read is what was committed when the lock was got | Merchant Management |
+| Facts by id, outlets of a merchant, pages of ids for the settlement job, names of business types and operating formats | Merchant Management |
+| A country's name, time zone and inspection policy; a country by slug; names of countries and cities; whether a city is in a country | Geography |
+| How many payout proofs each document type has: `PayoutProofsOfTypes`. Before a type's scope changes, on the caller's transaction; for the count its pages show, on the pool. The type is Compliance's catalogue entry; the proofs are Finance's | Finance (TEMPORARY read of Express's table) |
 
-- **Why the locks:** settling a subject reads its facts, documents and waivers,
-  then writes its clearance, cases and suspension. Two settlements of one subject
-  must run one after the other, always merchant before outlet, in the
-  transaction that changed the document.
-- **Why the joins:** the ERP's queues are filtered, sorted and paged by merchant,
-  outlet and country in one query.
-- **What is not excepted:** writes. The only columns of another module's table
-  Compliance writes are its own two on `Outlet` (above). New needs go through
-  the contract: which application an outlet was approved by
-  (`merchant.OutletApproval`) and whom a requirement reaches
-  (`merchant.CountReached`).
-- **Ends:** with the first slice of Part 4, before Express's outlet readiness
-  moves. Merchant then exports `SubjectForSettlement` (facts and lock in one
-  call, taking the transaction) and Geography its country and city facts, and
-  the first two rows go. The joins of the list queries go when Merchant offers a
-  lookup by ids; a list sorted by merchant name is the one that needs a
-  decision. Done when no query of Compliance names `MerchantAccount`, `Outlet`
-  (except its own two columns), `Country` or `City`, held by a test. It was not
-  done with the corrections to Part 3 because a changed lock path must be tested
-  against a database, which that pass could not use.
+- **The queues** are still filtered, sorted and paged in one query: the owners
+  answer the ids and names in scope first, and the query joins them as arrays
+  (`compliance/internal/directory`).
+- **An owner that cannot answer fails the request or the settlement.** Nothing is
+  cleared for want of an answer (`ports.Unset`). The one exception is a number that is only shown: a document type's count is unknown (null), never 0, and a save already committed is not reported as failed.
+- **What Compliance still names on `Outlet`:** its own two columns, by id
+  (`OutletClearance`, `SetOutletClearance`).
+- Held by `TestComplianceReadsNobodyElsesTables`: no `.sql` or Go source of the module, nor its adapters in `internal/app/compliance.go`, may write the quoted name of a table in `db/schema/schema.sql` that is not Compliance's own or the shared `AuditLog` and notification tables. It searches text: it does not see a name assembled at run time or SQL inside a database function (none exists for this), nor which rows of the shared tables are touched.
 
-**Express reads that stay until Part 4 or Finance's move:**
+**Express reads that stay until the module named moves** (Part 4 ended the
+clearance route, and Express's read of `OutletInspection`):
 
 | Read | Used for |
 |---|---|
-| `GET /internal/v1/compliance/outlets/{outletId}/clearance` (`X-Internal-Secret`, never gateway-routed; client `apps/backend/src/lib/compliance`, fails closed) | An outlet's itemised verdict on the pages Express still serves |
-| `Outlet.clearanceStatus`, `Outlet.adminStatus` | Selling and go-live filters |
-| `OutletInspection` | The inspection status on those outlet pages |
+| `POST /internal/v1/customer/outlets/trading` (`X-Internal-Secret`, never gateway-routed; client `apps/backend/src/lib/outlets`, fails closed) | Which outlets a customer may be offered, whether each is open, and its effective profile. Customer's route, asking Merchant Management; ends when customer browsing moves to Go |
+| `Outlet.status`, `reviewStatus`, `clearanceStatus` (display only) | The ERP's listing pages, which the meals module of Express still serves |
 | `MerchantComplianceCase` | The Compliance dot of Express's admin session |
 | `DocumentTypeConfig` where the scope is `PAYOUT_ACCOUNT` | Finance: which proof a country asks for |
