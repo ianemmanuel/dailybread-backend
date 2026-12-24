@@ -174,7 +174,7 @@ type ObjectStore = profiles.ObjectStore
 // UseObjectStore sets the image storage (nil or disabled: uploads answer 503
 // STORAGE_NOT_CONFIGURED; everything else keeps working).
 func (m *Module) UseObjectStore(o ObjectStore) {
-	m.profile.Objects = o
+	m.profile.Objects, m.profiles.Objects = o, o
 	m.apps.Objects = o
 }
 

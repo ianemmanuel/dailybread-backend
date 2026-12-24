@@ -111,6 +111,8 @@ type out struct {
 			Tagline             *string
 			BusinessCategoryIDs []string `json:"businessCategoryIds"`
 		}
+		Inherited struct{ Tagline *string }
+		Names     map[string]string
 		UpdatedAt *string `json:"updatedAt"`
 	} `json:"data"`
 	Errors []httpx.FieldError `json:"errors"`
@@ -181,5 +183,58 @@ func TestEveryWriteIsAudited(t *testing.T) {
 	}
 	if f.one(`SELECT count(*)::text FROM "OutboxMessage" WHERE "topic"='merchant.outlet.changed' AND "key"=$1`, f.outlet) != "1" {
 		t.Fatal("no outbox row")
+	}
+}
+
+// Customers read these words, so they are reviewed like every other: nothing an
+// outlet says instead of its merchant escapes the screening.
+func TestOverrideTextIsScreened(t *testing.T) {
+	f := newFx(t)
+	review := func() string {
+		return f.one(`SELECT "reviewStatus"::text || ':' || array_to_string("flagReasons", ',') FROM "Outlet" WHERE "id"=$1`, f.outlet)
+	}
+	put := func(body string) string {
+		t.Helper()
+		if v := f.do(f.user, f.merchant, f.outlet, "", false).Data.UpdatedAt; v != nil {
+			body = `{"updatedAt":"` + *v + `",` + body[1:]
+		}
+		if r := f.do(f.user, f.merchant, f.outlet, body, true); r.Status != 200 {
+			t.Fatalf("put %s: %+v", body, r)
+		}
+		return review()
+	}
+	if got := put(`{"displayName":"KFC"}`); got != "FLAGGED:POSSIBLE_IMPERSONATION" {
+		t.Fatalf("impersonation: %s", got)
+	}
+	if got := put(`{"displayName":"Airport Branch"}`); got != "AUTO_APPROVED:" {
+		t.Fatalf("corrected: %s", got)
+	}
+	if got := put(`{"displayName":"Airport Branch","tagline":"shit food"}`); got != "FLAGGED:INAPPROPRIATE_DESCRIPTION" {
+		t.Fatalf("tagline: %s", got)
+	}
+	// An admin's approval stands while the words do not change.
+	f.one(`UPDATE "Outlet" SET "reviewStatus"='MANUALLY_APPROVED' WHERE "id"=$1 RETURNING "id"`, f.outlet)
+	if got := put(`{"displayName":"Airport Branch","tagline":"shit food","publicPhone":"+254700000000"}`); got != "MANUALLY_APPROVED:INAPPROPRIATE_DESCRIPTION" {
+		t.Fatalf("phone only: %s", got)
+	}
+}
+
+func TestReadNamesWhatItListsAndWhatItInherits(t *testing.T) {
+	f := newFx(t)
+	r := f.do(f.user, f.merchant, f.outlet, `{"tagline":"Airport","businessCategories":[{"id":"`+f.catB+`","mode":"ADD"}]}`, true)
+	if *r.Data.Inherited.Tagline != "Fresh" || r.Data.Names[f.catA] != "zz-prof-cat-a" || r.Data.Names[f.catB] != "zz-prof-cat-b" {
+		t.Fatalf("%+v", r)
+	}
+}
+
+// An image is deleted only when neither the merchant nor any outlet shows it.
+func TestSharedImagesAreKept(t *testing.T) {
+	f := newFx(t)
+	key := func(n string) string { return "profile-media/logo/" + f.merchant + "/" + n + ".png" }
+	f.one(`UPDATE "MerchantProfile" SET "logoStorageKey"=$2 WHERE "merchantAccountId"=$1 RETURNING "id"`, f.merchant, key("both"))
+	f.do(f.user, f.merchant, f.outlet, `{"logoStorageKey":"`+key("outlet")+`"}`, true)
+	free, err := unshown(t.Context(), f.h.Store.Q, f.merchant, []string{key("both"), key("outlet"), key("gone")})
+	if err != nil || !reflect.DeepEqual(free, []string{key("gone")}) {
+		t.Fatalf("%v %v", free, err)
 	}
 }

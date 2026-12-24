@@ -79,5 +79,34 @@ WHERE bc."id" = ANY(@ids::text[]) AND bc."status" = 'ACTIVE'
   AND bcc."countryId" = @country_id AND bcc."status" = 'ACTIVE';
 
 -- name: UsableCuisines :many
-SELECT "id" FROM "Cuisine"
-WHERE "id" = ANY(@ids::text[]) AND "status" = 'ACTIVE' AND "deletedAt" IS NULL;
+-- Of the ids, those that are ACTIVE and enabled in the country, as for the
+-- merchant's own profile.
+SELECT c."id" FROM "Cuisine" c
+WHERE c."id" = ANY(@ids::text[]) AND c."status" = 'ACTIVE' AND c."deletedAt" IS NULL
+  AND EXISTS (SELECT 1 FROM "CuisineCountry" k WHERE k."cuisineId" = c."id" AND k."countryId" = @country_id AND k."status" = 'ACTIVE');
+
+-- name: OutletProfileForScreening :one
+-- What an outlet says of itself in place of its merchant, and whether its name
+-- is another merchant's public name in the country.
+SELECT p."displayName", p."tagline", p."description",
+       EXISTS (SELECT 1 FROM "MerchantProfile" x
+               JOIN "MerchantAccount" xa ON xa."id" = x."merchantAccountId"
+               JOIN "MerchantAccount" me ON me."id" = p."merchantId"
+               WHERE lower(x."displayName") = lower(p."displayName") AND xa."id" <> me."id" AND xa."countryId" = me."countryId") AS "nameTaken"
+FROM "OutletProfile" p WHERE p."outletId" = @outlet_id;
+
+-- name: SetOutletReview :execrows
+UPDATE "Outlet"
+SET "reviewStatus" = @review_status, "flagReasons" = @flag_reasons, "flaggedAt" = @flagged_at, "rejectionReason" = NULL, "updatedAt" = @now
+WHERE "id" = @id;
+
+-- name: ProfileMediaInUse :many
+-- Of the keys, those the merchant's profile or any of its outlets' still show.
+SELECT k::text FROM unnest(@keys::text[]) AS k
+WHERE EXISTS (SELECT 1 FROM "MerchantProfile" p WHERE p."merchantAccountId" = @merchant_id AND k IN (p."logoStorageKey", p."coverStorageKey"))
+   OR EXISTS (SELECT 1 FROM "OutletProfile" o WHERE o."merchantId" = @merchant_id AND k IN (o."logoStorageKey", o."coverStorageKey"));
+
+-- name: TaxonomyNames :many
+SELECT "id", "name" FROM "BusinessCategory" WHERE "id" = ANY(@ids::text[])
+UNION ALL
+SELECT "id", "name" FROM "Cuisine" WHERE "id" = ANY(@ids::text[]);

@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,10 +18,10 @@ import (
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/access"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/events"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/screening"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
-	"github.com/ianemmanuel/dailybread-backend/internal/platform/moderation"
 )
 
 // Outlet registration rules and editing (merchant PLAN 1.8): the merchant
@@ -38,9 +37,6 @@ const (
 	defaultRadiusKm = 10
 	minRadiusKm     = 0.5
 	maxRadiusKm     = 30
-	// proximityDegrees is how close another of the merchant's outlets must be
-	// to flag DUPLICATE_COORDINATES (Express OUTLET_PROXIMITY_DEGREES).
-	proximityDegrees = 0.00045
 )
 
 // Geography's registration refusals, in merchant-facing words. Generic on
@@ -357,61 +353,12 @@ func (h *Registration) checkRegistration(ctx context.Context, db store.DB, count
 	return &httpx.Error{Status: http.StatusUnprocessableEntity, Code: code, Message: msg, Fields: fe}
 }
 
-// flagChecks is Express's runFlagChecks: moderation of the name and bio, a
-// duplicate name in the city, and another outlet within ~50 m. It only ever
-// raises a flag for review; it never refuses the save.
-func flagChecks(ctx context.Context, q *sqlc.Queries, merchantID, cityID, name string, lat, lng float64, excludeID string, bio *string) ([]string, error) {
-	var flags []string
-	add := func(f string) {
-		if !slices.Contains(flags, f) {
-			flags = append(flags, f)
-		}
-	}
-	for _, hit := range moderation.ScreenText(moderation.Field{Name: "name", Value: name}, moderation.Field{Name: "bio", Value: deref(bio)}) {
-		switch hit.Field {
-		case "name":
-			add("INAPPROPRIATE_NAME")
-		case "bio":
-			add("INAPPROPRIATE_DESCRIPTION")
-		}
-	}
-	dup, err := q.DuplicateOutletNameInCity(ctx, sqlc.DuplicateOutletNameInCityParams{MerchantID: merchantID, CityID: cityID, Name: name, ExcludeID: excludeID})
-	if err != nil {
-		return nil, err
-	}
-	if dup {
-		add("DUPLICATE_NAME_IN_CITY")
-	}
-	near, err := q.NearbyOutlet(ctx, sqlc.NearbyOutletParams{MerchantID: merchantID, ExcludeID: excludeID, Latitude: lat, Longitude: lng, Degrees: proximityDegrees})
-	if err != nil {
-		return nil, err
-	}
-	if near {
-		add("DUPLICATE_COORDINATES")
-	}
-	return flags, nil
-}
-
-func deref(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
-}
-
 func trimmedPtr(s *string) *string {
 	if s == nil {
 		return nil
 	}
 	v := strings.TrimSpace(*s)
 	return &v
-}
-
-func statusFor(flags []string) sqlc.OutletReviewStatus {
-	if len(flags) > 0 {
-		return sqlc.OutletReviewStatusFLAGGED
-	}
-	return sqlc.OutletReviewStatusAUTOAPPROVED
 }
 
 // conflict reports a violation of the named unique constraint.
@@ -489,11 +436,11 @@ func (h *Registration) Update(w http.ResponseWriter, r *http.Request) error {
 		var newFlags []string
 		reflagged := pinMoved || nameChanged || bioChanged
 		if reflagged {
-			newFlags, err = flagChecks(ctx, q, c.MerchantID, cur.CityId, name, lat, lng, cur.ID, str(bio))
+			newFlags, err = screening.Flags(ctx, q, screening.Subject{ID: cur.ID, MerchantID: c.MerchantID, CityID: cur.CityId, Name: name, Bio: bio, Latitude: lat, Longitude: lng})
 			if err != nil {
 				return err
 			}
-			flags, reviewStatus = newFlags, statusFor(newFlags)
+			flags, reviewStatus = newFlags, screening.Status(newFlags)
 			// A fresh edit supersedes a prior rejection.
 			rejection = pgtype.Text{}
 			if len(newFlags) > 0 {

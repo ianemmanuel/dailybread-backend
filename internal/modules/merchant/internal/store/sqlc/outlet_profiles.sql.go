@@ -281,6 +281,36 @@ func (q *Queries) OutletForProfile(ctx context.Context, arg OutletForProfilePara
 	return i, err
 }
 
+const outletProfileForScreening = `-- name: OutletProfileForScreening :one
+SELECT p."displayName", p."tagline", p."description",
+       EXISTS (SELECT 1 FROM "MerchantProfile" x
+               JOIN "MerchantAccount" xa ON xa."id" = x."merchantAccountId"
+               JOIN "MerchantAccount" me ON me."id" = p."merchantId"
+               WHERE lower(x."displayName") = lower(p."displayName") AND xa."id" <> me."id" AND xa."countryId" = me."countryId") AS "nameTaken"
+FROM "OutletProfile" p WHERE p."outletId" = $1
+`
+
+type OutletProfileForScreeningRow struct {
+	DisplayName pgtype.Text
+	Tagline     pgtype.Text
+	Description pgtype.Text
+	NameTaken   bool
+}
+
+// What an outlet says of itself in place of its merchant, and whether its name
+// is another merchant's public name in the country.
+func (q *Queries) OutletProfileForScreening(ctx context.Context, outletID string) (OutletProfileForScreeningRow, error) {
+	row := q.db.QueryRow(ctx, outletProfileForScreening, outletID)
+	var i OutletProfileForScreeningRow
+	err := row.Scan(
+		&i.DisplayName,
+		&i.Tagline,
+		&i.Description,
+		&i.NameTaken,
+	)
+	return i, err
+}
+
 const outletProfilesOf = `-- name: OutletProfilesOf :many
 SELECT "outletId", "displayName", "tagline", "description", "publicEmail", "publicPhone", "logoStorageKey", "coverStorageKey", "updatedAt"
 FROM "OutletProfile" WHERE "outletId" = ANY($1::text[])
@@ -318,6 +348,97 @@ func (q *Queries) OutletProfilesOf(ctx context.Context, outletIds []string) ([]O
 			&i.CoverStorageKey,
 			&i.UpdatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const profileMediaInUse = `-- name: ProfileMediaInUse :many
+SELECT k::text FROM unnest($1::text[]) AS k
+WHERE EXISTS (SELECT 1 FROM "MerchantProfile" p WHERE p."merchantAccountId" = $2 AND k IN (p."logoStorageKey", p."coverStorageKey"))
+   OR EXISTS (SELECT 1 FROM "OutletProfile" o WHERE o."merchantId" = $2 AND k IN (o."logoStorageKey", o."coverStorageKey"))
+`
+
+type ProfileMediaInUseParams struct {
+	Keys       []string
+	MerchantID string
+}
+
+// Of the keys, those the merchant's profile or any of its outlets' still show.
+func (q *Queries) ProfileMediaInUse(ctx context.Context, arg ProfileMediaInUseParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, profileMediaInUse, arg.Keys, arg.MerchantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		items = append(items, k)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setOutletReview = `-- name: SetOutletReview :execrows
+UPDATE "Outlet"
+SET "reviewStatus" = $1, "flagReasons" = $2, "flaggedAt" = $3, "rejectionReason" = NULL, "updatedAt" = $4
+WHERE "id" = $5
+`
+
+type SetOutletReviewParams struct {
+	ReviewStatus OutletReviewStatus
+	FlagReasons  []string
+	FlaggedAt    pgtype.Timestamp
+	Now          pgtype.Timestamp
+	ID           string
+}
+
+func (q *Queries) SetOutletReview(ctx context.Context, arg SetOutletReviewParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setOutletReview,
+		arg.ReviewStatus,
+		arg.FlagReasons,
+		arg.FlaggedAt,
+		arg.Now,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const taxonomyNames = `-- name: TaxonomyNames :many
+SELECT "id", "name" FROM "BusinessCategory" WHERE "id" = ANY($1::text[])
+UNION ALL
+SELECT "id", "name" FROM "Cuisine" WHERE "id" = ANY($1::text[])
+`
+
+type TaxonomyNamesRow struct {
+	ID   string
+	Name string
+}
+
+func (q *Queries) TaxonomyNames(ctx context.Context, ids []string) ([]TaxonomyNamesRow, error) {
+	rows, err := q.db.Query(ctx, taxonomyNames, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TaxonomyNamesRow
+	for rows.Next() {
+		var i TaxonomyNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -404,12 +525,20 @@ func (q *Queries) UsableBusinessCategories(ctx context.Context, arg UsableBusine
 }
 
 const usableCuisines = `-- name: UsableCuisines :many
-SELECT "id" FROM "Cuisine"
-WHERE "id" = ANY($1::text[]) AND "status" = 'ACTIVE' AND "deletedAt" IS NULL
+SELECT c."id" FROM "Cuisine" c
+WHERE c."id" = ANY($1::text[]) AND c."status" = 'ACTIVE' AND c."deletedAt" IS NULL
+  AND EXISTS (SELECT 1 FROM "CuisineCountry" k WHERE k."cuisineId" = c."id" AND k."countryId" = $2 AND k."status" = 'ACTIVE')
 `
 
-func (q *Queries) UsableCuisines(ctx context.Context, ids []string) ([]string, error) {
-	rows, err := q.db.Query(ctx, usableCuisines, ids)
+type UsableCuisinesParams struct {
+	Ids       []string
+	CountryID string
+}
+
+// Of the ids, those that are ACTIVE and enabled in the country, as for the
+// merchant's own profile.
+func (q *Queries) UsableCuisines(ctx context.Context, arg UsableCuisinesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, usableCuisines, arg.Ids, arg.CountryID)
 	if err != nil {
 		return nil, err
 	}

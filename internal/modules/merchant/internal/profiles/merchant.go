@@ -179,11 +179,11 @@ type presented struct {
 	BusinessCategoryIDs []string `json:"businessCategoryIds"`
 }
 
-func (h *MerchantHandlers) sign(ctx context.Context, key *string) *string {
-	if key == nil || h.Objects == nil || !h.Objects.Enabled() {
+func sign(ctx context.Context, objects ObjectStore, key *string) *string {
+	if key == nil || objects == nil || !objects.Enabled() {
 		return nil
 	}
-	u, err := h.Objects.PresignGet(ctx, *key)
+	u, err := objects.PresignGet(ctx, *key)
 	if err != nil {
 		logger.FromContext(ctx).Warn("failed to sign profile media URL", "err", err.Error())
 		return nil
@@ -211,7 +211,7 @@ func (h *MerchantHandlers) present(ctx context.Context, q *sqlc.Queries, p sqlc.
 	for _, d := range ds {
 		out.DietaryTags = append(out.DietaryTags, Tag{d.ID, d.Slug, d.Name, str(d.Description)})
 	}
-	out.LogoURL, out.CoverImageURL = h.sign(ctx, out.LogoStorageKey), h.sign(ctx, out.CoverStorageKey)
+	out.LogoURL, out.CoverImageURL = sign(ctx, h.Objects, out.LogoStorageKey), sign(ctx, h.Objects, out.CoverStorageKey)
 	return out, nil
 }
 
@@ -405,6 +405,19 @@ func orphans(beforeLogo, beforeCover *string, afterLogo, afterCover *string) []s
 		}
 	}
 	return out
+}
+
+// unshown is the keys no profile of the merchant shows any more: the merchant's
+// own image may be an outlet's too, and the other way round.
+func unshown(ctx context.Context, q *sqlc.Queries, merchantID string, keys []string) ([]string, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	used, err := q.ProfileMediaInUse(ctx, sqlc.ProfileMediaInUseParams{Keys: keys, MerchantID: merchantID})
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(keys, func(k string) bool { return slices.Contains(used, k) }), nil
 }
 
 func samePtr(a pgtype.Text, b *string) bool {
@@ -661,7 +674,10 @@ func (h *MerchantHandlers) Put(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if exists {
-			dropped = orphans(str(existing.LogoStorageKey), str(existing.CoverStorageKey), logo, cover)
+			dropped, err = unshown(ctx, q, c.MerchantID, orphans(str(existing.LogoStorageKey), str(existing.CoverStorageKey), logo, cover))
+			if err != nil {
+				return err
+			}
 		}
 		saved, err := q.MerchantProfileByMerchant(ctx, c.MerchantID)
 		if err != nil {
@@ -673,21 +689,21 @@ func (h *MerchantHandlers) Put(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	h.discard(ctx, dropped)
+	discard(ctx, h.Objects, dropped)
 	return httpx.Success(w, http.StatusOK, "Profile saved", out)
 }
 
 // discard removes bucket objects a save has just orphaned, best-effort and
 // after the commit: a storage hiccup must never undo a save the merchant was
 // told succeeded.
-func (h *MerchantHandlers) discard(ctx context.Context, keys []string) {
-	if len(keys) == 0 || h.Objects == nil || !h.Objects.Enabled() {
+func discard(ctx context.Context, objects ObjectStore, keys []string) {
+	if len(keys) == 0 || objects == nil || !objects.Enabled() {
 		return
 	}
 	bg := context.WithoutCancel(ctx)
 	go func() {
 		for _, k := range keys {
-			if err := h.Objects.Delete(bg, k); err != nil {
+			if err := objects.Delete(bg, k); err != nil {
 				logger.FromContext(bg).Warn("failed to delete orphaned profile media", "key", k, "err", err.Error())
 			}
 		}
@@ -756,8 +772,8 @@ func (h *MerchantHandlers) PresignMedia(w http.ResponseWriter, r *http.Request) 
 }
 
 // DiscardMedia serves DELETE /profile/media: an upload the merchant abandoned
-// before saving. The key must be the merchant's own and must not be one the
-// saved profile still points at.
+// before saving. The key must be the merchant's own and must not be one a
+// saved profile, the merchant's or an outlet's, still points at.
 func (h *MerchantHandlers) DiscardMedia(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		StorageKey any `json:"storageKey"`
@@ -770,12 +786,12 @@ func (h *MerchantHandlers) DiscardMedia(w http.ResponseWriter, r *http.Request) 
 	if err := mapKeyErr(objectstore.OwnedProfileMediaKey(key, c.MerchantID)); err != nil {
 		return err
 	}
-	p, err := h.Store.Q.MerchantProfileByMerchant(ctx, c.MerchantID)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	free, err := unshown(ctx, h.Store.Q, c.MerchantID, []string{key})
+	if err != nil {
 		return err
 	}
-	if err == nil && ((p.LogoStorageKey.Valid && p.LogoStorageKey.String == key) || (p.CoverStorageKey.Valid && p.CoverStorageKey.String == key)) {
-		return apiErr(409, "MEDIA_IN_USE", "That image is still part of your saved profile. Remove it and save first.")
+	if len(free) == 0 {
+		return apiErr(409, "MEDIA_IN_USE", "That image is still part of a saved profile. Remove it and save first.")
 	}
 	if h.Objects != nil && h.Objects.Enabled() {
 		if derr := h.Objects.Delete(ctx, key); derr != nil {
