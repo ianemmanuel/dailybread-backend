@@ -272,6 +272,7 @@ Refusal codes are stable identifiers. A restriction's `reason` and `category` ar
 - Failure is closed: if Go cannot answer, outlet registration returns 503 and discovery errors. Nothing falls back to "allowed".
 - This is a recorded exception to the workspace rule "no internal HTTP": it exists only while two backends do. Recorded in the workspace `CLAUDE.md` and in this repository's `CLAUDE.md` (slice 8).
 - **As built (slice 8):** the group is `/internal/v1` with its own audience (`auth.Internal`, deliberately not a Clerk realm and not in `auth.Audiences`), authenticated by `auth.SharedSecret`: exactly one `X-Internal-Secret` header equal to `INTERNAL_API_SECRET` (constant time, `ratelimit.SecretMatches`); bearer tokens are ignored. Config refuses a secret under 32 characters or equal to `INTERNAL_PROXY_SECRET`; unset logs a warning and every internal route answers 401. Only a request carrying the valid secret skips the rate limiter. The gateway has no `/internal` route: its default upstream is Express, which mounts none. The contract is §13.
+- **Other routes in the group (merchant Part 4, 2026-12-24):** `POST /internal/v1/customer/outlets/trading`, for the customer pages Express still serves (merchant PLAN 4.9). It is the Customer module's, under the same secret and the same exception, and ends when those pages move to Go. It replaced Compliance's outlet clearance route (merchant Part 3), which is gone.
 
 ## 7. Admin scope (cross-module: IAM)
 

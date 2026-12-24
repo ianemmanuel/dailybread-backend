@@ -550,6 +550,7 @@ type outcome struct {
 	what                string
 	diffs               []string
 	err                 error
+	skipped             string
 }
 
 func (r *runner) compare(c *tcase) outcome {
@@ -582,6 +583,11 @@ func (r *runner) compare(c *tcase) outcome {
 	var eb, gb []byte
 	if o.expStatus, eb, err = get(r.express); err != nil {
 		o.err = fmt.Errorf("express: %w", err)
+		return o
+	}
+	if c.realm == harness.Merchant && o.expStatus == http.StatusNotFound {
+		// Merchant Part 4 retired Express's merchant session: nothing to compare.
+		o.skipped = "Express no longer serves " + paths[c.realm]
 		return o
 	}
 	if o.goStatus, gb, err = get(r.goURL); err != nil {
@@ -695,6 +701,8 @@ func runFixtures(ctx context.Context, r *runner) (ok bool, err error) {
 		o := r.compare(c)
 		res := "MATCH"
 		switch {
+		case o.skipped != "":
+			res = "SKIP " + o.skipped
 		case o.err != nil:
 			res, ok = "ERROR "+o.err.Error(), false
 		case len(o.diffs) > 0:
