@@ -1,6 +1,6 @@
 # Merchant & Outlet Management — plan and progress record
 
-Status: **rev 2, approved. Part 1 closed 2026-12-22** (see *Part 1 closure*). **Parts 2 and 3 merged 2026-12-22 and 2026-12-23** (Go #59 and #60, DailyBread #92 and #93), not deployed (see their records). **Part 4 built 2026-12-24 on `part-4` in both repositories, not merged or deployed** (see *Part 4 record*).
+Status: **rev 2, approved. Part 1 closed 2026-12-22** (see *Part 1 closure*). **Parts 2 and 3 merged 2026-12-22 and 2026-12-23** (Go #59 and #60, DailyBread #92 and #93), not deployed (see their records). **Part 4 merged 2026-12-24** (Go #61, DailyBread #94), not deployed (see *Part 4 record*). **The implementation of Parts 1–4 is complete and merged; no part is deployed, and nothing is verified in production.** What is left before release: *Part 4 record*, *Outstanding*.
 - After approval, Part 1 is implemented in one autonomous run.
 - Parts 2–4 each start from their own go-ahead.
 
@@ -489,7 +489,7 @@ P1–P4 = the Part that does it.
 - **M-44** Dev data needs backfills: a MERCHANT_ADMIN member per `MerchantAccount.userId`; LegalEntity rows from account legal fields; outlet status from the old fields (I-6).
 - **M-45** Express merchant routes that remain need a membership-aware context and permission gates.
 - **M-46** Go has no object storage (I-2) and no mailer (I-3).
-- **M-47** `PROGRESS.md` says geography slice 13 is unmerged, but `main` has #57 and #90. The dev database is stopped, so `20261219120000` is unverified (item 1.0).
+- **M-47** `PROGRESS.md` said geography slice 13 is unmerged, but `main` has #57 and #90 (corrected 2026-12-24). The dev database is stopped, so `20261219120000` is unverified (item 1.0).
 - **M-48** Part 2 approves outlets into PENDING_ACTIVATION before Part 4 builds readiness. Part 1 therefore builds the activation transition with an interim readiness check (§F).
 
 ---
@@ -997,7 +997,7 @@ Emmanuel decided to merge Part 1 after green CI, Go first. Where this section an
   - Express WAIVED becomes a justified override; CANCELLED returns to required.
   - Depends: 3.1.
   - Verify: transitions; requirement-driven inspection.
-- [ ] **3.7 Merchant integration.** *Built except for the two lines below, which are Part 4's and the contract migration's.*
+- [ ] **3.7 Merchant integration.** *Built, and consumed by readiness and availability since Part 4. Open: dropping the G-1(b) columns, in the contract migration.*
   - `ComplianceState` consumed by readiness and availability.
   - The G-1(b) interim columns are dropped.
   - Depends: 3.5, 3.6.
@@ -1151,7 +1151,7 @@ To go back after step 2, restore the database: Express's old code does not know 
   - Depends: 4.9.
   - Verify: full suites; `PROGRESS.md`.
 
-#### Part 4 record (2026-12-24, `part-4` in both repositories; not merged or deployed)
+#### Part 4 record (2026-12-24; merged as Go #61 (`a8663e4`) and DailyBread #94 (`9fee29b`), not deployed)
 
 Go decides whether an outlet is ready, activates it, holds its hours and its merchant's open/closed choice, and answers whether it trades. Express has no outlet, hours, session or go-live route left, and no writer of an outlet (DailyBread `profile-outlet-writes.guard.test.ts`).
 
@@ -1192,6 +1192,12 @@ Go decides whether an outlet is ready, activates it, holds its hours and its mer
 **Verified** 2026-12-24 on disposable databases built by Atlas: the Go suite with its database-backed tests, lint, `sqlc diff`; the Express, ERP and Portal suites, type checks, builds and `pnpm db:check`; Express's smoke scripts against a running Go backend. Then the built customer app, the gateway's own Caddyfile, Go and Express together: an outlet open, forced closed, suspended (404 and gone from the feed), restored, and Go stopped (503).
 The corrections of the same day (payout account default, legal basis, Finance's proof count) were checked the same way: both suites, the new migration on an empty database and over one already on `20261224101816`, and the policy SQL of step 5 below. The migration over a database that already has policies, and the statements of step 3, are held by `TestFinanceBasisMigration`.
 **Not verified:** the ERP and Portal screens signed in, in a browser (they need Clerk); Go's race detector; real object storage; the migration on a copy of live data.
+
+**Outstanding** (none of it is code of Part 4):
+- [ ] Rehearse the migrations, and the release steps below, on a copy of live data.
+- [ ] A signed-in walkthrough of the ERP and the Portal in a browser (a person; Clerk).
+- [ ] Decide each country's readiness policies, and decisions 2 and 3 above.
+- [ ] Release Parts 1, 2 and 3, each by its own record, then Part 4 by the steps below. No migration of Part 4 has been applied to a shared database.
 
 **Deployment, one maintenance window** (Parts 2 and 3 first; Go PR first, then DailyBread):
 1. List what changes for customers, and settle it with the merchants:
