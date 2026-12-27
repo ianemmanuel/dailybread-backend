@@ -105,7 +105,7 @@ Every arrow stays inside one Merchant.
 
 - **Groups, choices and add-ons:** the database enforces it with composite foreign keys that carry `merchantId`, the pattern `MenuMeal` already uses with `outletId` (`db/schema/schema.sql`). These are the links that become shareable, so a mistake there would spread.
 - **Offerings:** composite foreign keys on `Meal` to the item and to the outlet, both through `Meal.merchantId` (`PLAN.md` §4.4).
-- **Sections:** the service checks it, as today, and the isolation tests cover it.
+- **Sections:** the service checks it, as today, and the isolation tests cover it. A section is a heading and decides nothing, so it has no composite key (`PLAN.md` §4.4 says when to reconsider).
 
 ## 5. Menu Item
 

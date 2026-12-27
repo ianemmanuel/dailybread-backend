@@ -1,6 +1,6 @@
 # Menu & Catalogue Management: plan and progress record
 
-**Status: Part 1 authorized and implemented 27 December 2026, on branch `catalogue-part-1` in both repositories. Not pushed, merged or released.** What runs: `../catalogue.md`. What the implementation changed from this plan: §18.
+**Status: Part 1 implemented and merged 27 December 2026 (Go #62, DailyBread #96). Not released or deployed; a real photo upload is still to be verified (§18).** What runs: `../catalogue.md`. What the implementation changed from this plan: §18.
 
 - **Architecture:** [`DailyBread_Menu_and_Catalogue_Management_Architecture_v0.2.md`](DailyBread_Menu_and_Catalogue_Management_Architecture_v0.2.md), cited as "arch §n". Decisions `D-n` are in arch §20.
 - **Checked against:** Go `2ffe611`, DailyBread `464a9be`.
@@ -286,6 +286,17 @@ Any row is a defect to be understood with the product owner. The migration does 
 - No row, id or other column changes but `updatedAt`. Withdrawn offerings are held to it too: history refers to them.
 - It fails, changing nothing, over an offering at another merchant's outlet. An item or an outlet that is offered can no longer be moved to another merchant either.
 - Go writes the column; the Express backend only reads the table.
+
+**Sections are left to the service, on purpose** (assessed 27 December 2026). `MenuItem.sectionId` is the one catalogue link the database does not hold to one merchant. A composite key would work, and is not worth its extra index and stricter foreign key:
+
+- **One way in.** Only Go writes the column. Creating, saving and reordering all take the section with `SectionForUpdate`, by id **and** merchant, locked in the same transaction; another merchant's is a 404. Nothing changes a section's merchant. `TestCatalogueIsolation` tries all three.
+- **Little to lose.** A section is a heading. A wrong one could not change what is sold, where, at what price or who sees it, as a wrong offering could. The item would stand under the other merchant's heading.
+- **Reconsider** when another writer appears, or when a section starts to decide something (a schedule, a price, visibility: Part 2 or 3). To check a database, this must return no row:
+
+```sql
+SELECT i."id" FROM "MenuItem" i JOIN "MenuSection" s ON s."id" = i."sectionId"
+WHERE s."merchantId" <> i."merchantId";
+```
 
 ### 4.5 sqlc
 
@@ -631,7 +642,7 @@ No step resets a Docker volume, truncates a table, deletes a merchant's row or r
 - [x] **1.9** Express: retained readers, `/menu-pricing`, removals, guards
 - [x] **1.10** Portal
 - [x] **1.11** ERP
-- [ ] **1.12** Automated tests cover the acceptance criteria; criterion 10 is covered by the rehearsal of §18. **Open:** the signed-in walk through both applications, and one real photo upload (B5). If a production database exists (B4), the rehearsal is repeated on a copy of it before its cutover
+- [ ] **1.12** Automated tests cover the acceptance criteria; criterion 10 is covered by the rehearsal of §18. The signed-in walk was done on 27 December 2026 (§18). **Open:** one real photo upload (B5). If a production database exists (B4), the rehearsal is repeated on a copy of it before its cutover
 - [x] **1.13** Review and fixes; `table-ownership.md`, `docs/catalogue.md` (new module reference), `DailyBread/docs/meals.md`, `terminology.md`, `PROGRESS.md`, all three `CLAUDE.md` files
 - [ ] **1.14** Both pull requests merged (open). Local database migrated (G2): done 27 December 2026, after a dump and a rehearsal
 - [ ] **1.15** Clean-up pair (G4), after acceptance
@@ -686,3 +697,15 @@ Disposable databases on the local server, filled through the pre-Part-1 Prisma c
 - **Invalid data:** a cross-merchant group link, a minimum above the maximum and a maximum of 0 each stopped the migration, which left the schema and the rows as they were. It applied once the row was repaired.
 - **`offering_merchant` (§4.4)** then filled the merchant of all 4,038 offerings, changed nothing else but `updatedAt`, and kept every meal-plan, menu and escalation reference. An offering at another merchant's outlet stopped it. With Atlas's default the first migration stayed applied; with `--tx-mode all` neither did. After the row was repaired both applied.
 - **What merchants will notice:** an item already on the menu needs an item type at its next save, and a group whose maximum is above its number of choices must have it lowered.
+
+### Signed-in walk (27 December 2026)
+
+In a browser, against a disposable database, with real development sign-ins. No defect was found in the catalogue.
+
+- **Merchant Portal, as a Merchant Admin:** an item saved as a draft, offered at one of three outlets at the inherited price, put on the menu, marked sold out there and made available again.
+- **Storefront:** the item appeared at that outlet only, at that price, and showed as sold out. `POST /cart/price` refused it while sold out and accepted it afterwards.
+- **ERP, as a super admin, read only:** the item, its price, its outlet and its review state.
+- **Not walked:** photo upload, option groups and add-ons, the Outlet Manager and `STAFF` roles, and ERP decisions. Automated tests cover them, photo upload with a fake store.
+- **The build was the one before `offering_merchant` (§4.4)**, on a database without it. That change rests on its own tests (`TestOfferingMerchantMigration`, `TestCatalogueConstraints`) and the rehearsal above.
+
+**To verify before release: a real photo upload.** Go needs the five `R2_PUBLIC_*` values of §7.4, for a bucket confirmed to be development-only, and the private bucket must let the Portal's origin `PUT` with a `Content-Type`. Until then adding a photo answers 503 `STORAGE_NOT_CONFIGURED`.

@@ -293,6 +293,7 @@ func TestCatalogueIsolation(t *testing.T) {
 		// Theirs, on something of mine.
 		{"POST", "/items", m.itemBody("ZZ Mine", 1, id(g))},
 		{"POST", "/items", with(m.itemBody("ZZ Mine", 1), obj{"sectionId": id(section)})},
+		{"PUT", "/items/order", obj{"sectionId": id(section), "itemIds": []string{}}},
 		{"POST", "/items", with(m.itemBody("ZZ Mine", 1), obj{"offerings": []any{at(m.outlets[0], nil)}})},
 		{"POST", "/modifier-groups", groupBody("ZZ Mine", "ADD_ON", 0, 1, obj{"addOnId": id(cheese)})},
 	} {
@@ -306,6 +307,10 @@ func TestCatalogueIsolation(t *testing.T) {
 	if n := m.count(`SELECT count(*)::int FROM "MenuItem" WHERE "merchantId"=$1`, b.merchant); n != 0 {
 		t.Errorf("%d items were made", n)
 	}
+
+	// Nor can their own item move into my section.
+	own := m.ok(b, "POST", catM+"/items", m.itemBody("ZZ Own", 1))
+	m.want(m.call(b, "PUT", catM+"/items/"+id(own), with(m.itemBody("ZZ Own", 1), obj{"sectionId": id(section), "expectedUpdatedAt": own["updatedAt"]})), 404, "SECTION_NOT_FOUND")
 }
 
 const rude = "ZZ fuck"
