@@ -61,6 +61,10 @@ func (c Caller) Can(p Permission) bool { return Has(c.Role, p) }
 // CoversOutlet reports whether the caller's scope includes the outlet.
 func (c Caller) CoversOutlet(id string) bool { return c.Outlets.Covers(id) }
 
+// CoversEveryOutlet reports whether the caller may make a change that reaches
+// every outlet at once (Gate.EveryOutlet).
+func (c Caller) CoversEveryOutlet() bool { return c.Outlets.All && c.Role != Staff }
+
 // From is the caller of a request a Gate policy admitted (it re-reads the
 // resolved actor; no database access).
 func From(r *http.Request) Caller {
@@ -108,6 +112,21 @@ func (g Gate) OutletPermission(p Permission, pathKey string) auth.Policy {
 	return g.policy("merchant-permission:"+string(p)+":outlet", p, pathKey, false)
 }
 
+// EveryOutlet is Permission for a change that reaches every outlet at once: the
+// member must cover them all, and STAFF never do, whatever their scope (their
+// permissions are for one outlet at a time).
+func (g Gate) EveryOutlet(p Permission) auth.Policy {
+	return auth.Gated("merchant-permission:"+string(p)+":every-outlet", func(r *http.Request) error {
+		if err := g.admit(r, p, "", false); err != nil {
+			return err
+		}
+		if !From(r).CoversEveryOutlet() {
+			return ErrForbidden
+		}
+		return nil
+	})
+}
+
 // Documents is Permission (OutletPermission with a pathKey) for the documents
 // and inspections pages: it also admits a merchant that Compliance alone
 // suspended, because sending the missing document is how it gets back. One the
@@ -131,37 +150,39 @@ func (g Gate) Member() auth.Policy {
 }
 
 func (g Gate) policy(tag string, p Permission, pathKey string, documents bool) auth.Policy {
-	return auth.Gated(tag, func(r *http.Request) error {
-		c, err := caller(r)
-		if err != nil {
-			return err
-		}
-		status, err := g.Merchants.MerchantStatus(r.Context(), c.MerchantID)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && status == "") {
-			return iam.ErrMerchantNotFound
-		}
-		if err != nil {
-			return err
-		}
-		if status != "ACTIVE" {
-			open := false
-			if documents && status == "SUSPENDED" && g.Holds != nil {
-				if open, err = g.Holds.SuspendedOnlyByCompliance(r.Context(), c.MerchantID); err != nil {
-					return err
-				}
+	return auth.Gated(tag, func(r *http.Request) error { return g.admit(r, p, pathKey, documents) })
+}
+
+func (g Gate) admit(r *http.Request, p Permission, pathKey string, documents bool) error {
+	c, err := caller(r)
+	if err != nil {
+		return err
+	}
+	status, err := g.Merchants.MerchantStatus(r.Context(), c.MerchantID)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && status == "") {
+		return iam.ErrMerchantNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if status != "ACTIVE" {
+		open := false
+		if documents && status == "SUSPENDED" && g.Holds != nil {
+			if open, err = g.Holds.SuspendedOnlyByCompliance(r.Context(), c.MerchantID); err != nil {
+				return err
 			}
-			if !open {
-				return ErrMerchantState
-			}
 		}
-		if !c.Can(p) {
-			return ErrForbidden
+		if !open {
+			return ErrMerchantState
 		}
-		if pathKey != "" && !c.CoversOutlet(strings.TrimSpace(r.PathValue(pathKey))) {
-			return ErrOutletNotFound
-		}
-		return nil
-	})
+	}
+	if !c.Can(p) {
+		return ErrForbidden
+	}
+	if pathKey != "" && !c.CoversOutlet(strings.TrimSpace(r.PathValue(pathKey))) {
+		return ErrOutletNotFound
+	}
+	return nil
 }
 
 func caller(r *http.Request) (Caller, error) {

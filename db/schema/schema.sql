@@ -78,6 +78,12 @@ CREATE TYPE "AppealSubjectType" AS ENUM ('APPLICATION_REJECTION', 'ACCOUNT_SUSPE
 CREATE TYPE "AppealStatus" AS ENUM ('OPEN', 'UNDER_REVIEW', 'UPHELD', 'OVERTURNED', 'ESCALATED');
 -- Create enum type "AdminNotificationType"
 CREATE TYPE "AdminNotificationType" AS ENUM ('COMPLIANCE_CASE_STALE', 'APPEAL_STALE_UNCLAIMED', 'APPEAL_ESCALATED', 'APPEAL_RESOLVED', 'PROFILE_STALE_FLAGGED', 'ZONE_STATUS_CHANGED', 'ZONE_CAPABILITY_CHANGED', 'OUTLET_AUTO_SUSPENDED', 'PROFILE_FLAGGED', 'PAYOUT_ACCOUNT_NEEDS_REVIEW', 'PAYOUT_ACCOUNT_ESCALATED', 'PAYOUT_ACCOUNT_ASSIGNED');
+-- Create enum type "MenuItemStatus"
+CREATE TYPE "MenuItemStatus" AS ENUM ('DRAFT', 'ACTIVE', 'ARCHIVED');
+-- Create enum type "ModifierGroupKind"
+CREATE TYPE "ModifierGroupKind" AS ENUM ('VARIANT', 'MODIFIER', 'ADD_ON');
+-- Create enum type "AllergenPresence"
+CREATE TYPE "AllergenPresence" AS ENUM ('CONTAINS', 'MAY_CONTAIN');
 -- Create enum type "ProfileReviewStatus"
 CREATE TYPE "ProfileReviewStatus" AS ENUM ('AUTO_APPROVED', 'FLAGGED', 'MANUALLY_APPROVED', 'MANUALLY_REJECTED');
 -- Create enum type "OutletClearanceStatus"
@@ -1151,6 +1157,19 @@ CREATE INDEX "MenuSection_deletedAt_idx" ON "MenuSection" ("deletedAt");
 CREATE INDEX "MenuSection_merchantId_idx" ON "MenuSection" ("merchantId");
 -- Create index "MenuSection_merchantId_name_live_key" to table: "MenuSection"
 CREATE UNIQUE INDEX "MenuSection_merchantId_name_live_key" ON "MenuSection" ("merchantId", "name") WHERE ("deletedAt" IS NULL);
+-- Create "MenuItemType" table
+CREATE TABLE "MenuItemType" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "code" text NOT NULL,
+  "name" text NOT NULL,
+  "position" integer NOT NULL DEFAULT 0,
+  "status" "TaxonomyStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id")
+);
+-- Create index "MenuItemType_code_key" to table: "MenuItemType"
+CREATE UNIQUE INDEX "MenuItemType_code_key" ON "MenuItemType" ("code");
 -- Create "MenuItem" table
 CREATE TABLE "MenuItem" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -1177,7 +1196,15 @@ CREATE TABLE "MenuItem" (
   "taxCategoryId" text NULL,
   "position" integer NOT NULL DEFAULT 0,
   "prepTimeMinutes" integer NULL,
+  -- Replaces "isArchived", which nothing reads any more and a later migration drops.
+  "status" "MenuItemStatus" NOT NULL DEFAULT 'DRAFT',
+  -- NULL on items older than item types; needed to activate, restore or save one.
+  "typeId" text NULL,
+  "ingredients" text NULL,
+  -- NULL is "not declared"; set with no "MenuItemAllergen" row is "declared: none".
+  "allergensDeclaredAt" timestamp(3) NULL,
   PRIMARY KEY ("id"),
+  CONSTRAINT "MenuItem_typeId_fkey" FOREIGN KEY ("typeId") REFERENCES "MenuItemType" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "MenuItem_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT "MenuItem_sectionId_fkey" FOREIGN KEY ("sectionId") REFERENCES "MenuSection" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
   CONSTRAINT "MenuItem_taxCategoryId_fkey" FOREIGN KEY ("taxCategoryId") REFERENCES "TaxCategory" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
@@ -1188,6 +1215,10 @@ CREATE INDEX "MenuItem_adminStatus_idx" ON "MenuItem" ("adminStatus");
 CREATE INDEX "MenuItem_createdAt_idx" ON "MenuItem" ("createdAt");
 -- Create index "MenuItem_deletedAt_idx" to table: "MenuItem"
 CREATE INDEX "MenuItem_deletedAt_idx" ON "MenuItem" ("deletedAt");
+-- Create index "MenuItem_id_merchantId_key" to table: "MenuItem"
+CREATE UNIQUE INDEX "MenuItem_id_merchantId_key" ON "MenuItem" ("id", "merchantId");
+-- Create index "MenuItem_typeId_idx" to table: "MenuItem"
+CREATE INDEX "MenuItem_typeId_idx" ON "MenuItem" ("typeId");
 -- Create index "MenuItem_merchantId_idx" to table: "MenuItem"
 CREATE INDEX "MenuItem_merchantId_idx" ON "MenuItem" ("merchantId");
 -- Create index "MenuItem_merchantId_name_live_key" to table: "MenuItem"
@@ -1446,7 +1477,8 @@ CREATE TABLE "MealEscalation" (
   "mealId" text NOT NULL,
   "menuItemId" text NOT NULL,
   "outletId" text NOT NULL,
-  "cityId" text NOT NULL,
+  -- Left from the old City model: no longer written, and it grants nothing.
+  "cityId" text NULL,
   "countryId" text NOT NULL,
   "requestedAction" text NULL,
   "note" text NOT NULL,
@@ -1653,9 +1685,17 @@ CREATE TABLE "ModifierGroup" (
   "merchantUpdatedAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "kind" "ModifierGroupKind" NOT NULL DEFAULT 'MODIFIER',
   PRIMARY KEY ("id"),
-  CONSTRAINT "ModifierGroup_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "ModifierGroup_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  -- Hand-written (ADR-0006 §6): a variant picks exactly one; an add-on is always optional.
+  CONSTRAINT "ModifierGroup_selection_check" CHECK (
+    "minSelect" >= 0 AND "maxSelect" >= 1 AND "minSelect" <= "maxSelect"
+    AND ("kind" <> 'VARIANT' OR ("minSelect" = 1 AND "maxSelect" = 1))
+    AND ("kind" <> 'ADD_ON' OR "minSelect" = 0))
 );
+-- Create index "ModifierGroup_id_merchantId_key" to table: "ModifierGroup"
+CREATE UNIQUE INDEX "ModifierGroup_id_merchantId_key" ON "ModifierGroup" ("id", "merchantId");
 -- Create index "ModifierGroup_deletedAt_idx" to table: "ModifierGroup"
 CREATE INDEX "ModifierGroup_deletedAt_idx" ON "ModifierGroup" ("deletedAt");
 -- Create index "ModifierGroup_merchantId_idx" to table: "ModifierGroup"
@@ -1667,12 +1707,14 @@ CREATE TABLE "MenuItemModifierGroup" (
   "menuItemId" text NOT NULL,
   "groupId" text NOT NULL,
   "position" integer NOT NULL DEFAULT 0,
+  -- Of both sides: the composite foreign keys refuse a link across merchants.
+  "merchantId" text NOT NULL,
   PRIMARY KEY ("menuItemId", "groupId"),
-  CONSTRAINT "MenuItemModifierGroup_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "ModifierGroup" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "MenuItemModifierGroup_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MenuItemModifierGroup_groupId_merchantId_fkey" FOREIGN KEY ("groupId", "merchantId") REFERENCES "ModifierGroup" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MenuItemModifierGroup_menuItemId_merchantId_fkey" FOREIGN KEY ("menuItemId", "merchantId") REFERENCES "MenuItem" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
 );
--- Create index "MenuItemModifierGroup_groupId_key" to table: "MenuItemModifierGroup"
-CREATE UNIQUE INDEX "MenuItemModifierGroup_groupId_key" ON "MenuItemModifierGroup" ("groupId");
+-- Create index "MenuItemModifierGroup_groupId_idx" to table: "MenuItemModifierGroup"
+CREATE INDEX "MenuItemModifierGroup_groupId_idx" ON "MenuItemModifierGroup" ("groupId");
 -- Create "MenuMeal" table
 CREATE TABLE "MenuMeal" (
   "menuId" text NOT NULL,
@@ -2083,26 +2125,142 @@ CREATE UNIQUE INDEX "MerchantTypeCountry_countryId_merchantTypeId_key" ON "Merch
 CREATE INDEX "MerchantTypeCountry_merchantTypeId_idx" ON "MerchantTypeCountry" ("merchantTypeId");
 -- Create index "MerchantTypeCountry_status_idx" to table: "MerchantTypeCountry"
 CREATE INDEX "MerchantTypeCountry_status_idx" ON "MerchantTypeCountry" ("status");
+-- Create "AddOn" table
+CREATE TABLE "AddOn" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "merchantId" text NOT NULL,
+  "name" text NOT NULL,
+  "description" text NULL,
+  "priceMinor" integer NOT NULL,
+  "isAvailable" boolean NOT NULL DEFAULT true,
+  -- NULL is "not declared"; set with no "AddOnAllergen" row is "declared: none".
+  "allergensDeclaredAt" timestamp(3) NULL,
+  "archivedAt" timestamp(3) NULL,
+  "reviewStatus" "ProfileReviewStatus" NOT NULL DEFAULT 'AUTO_APPROVED',
+  "flagReasons" text[] NULL,
+  "flaggedAt" timestamp(3) NULL,
+  "reviewedAt" timestamp(3) NULL,
+  "reviewedByAdminId" text NULL,
+  "rejectionReason" text NULL,
+  "merchantUpdatedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "AddOn_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "AddOn_priceMinor_check" CHECK ("priceMinor" >= 0 AND "priceMinor" <= 100000000)
+);
+-- Create index "AddOn_id_merchantId_key" to table: "AddOn"
+CREATE UNIQUE INDEX "AddOn_id_merchantId_key" ON "AddOn" ("id", "merchantId");
+-- Create index "AddOn_merchantId_idx" to table: "AddOn"
+CREATE INDEX "AddOn_merchantId_idx" ON "AddOn" ("merchantId");
+-- Create index "AddOn_reviewStatus_idx" to table: "AddOn"
+CREATE INDEX "AddOn_reviewStatus_idx" ON "AddOn" ("reviewStatus");
+-- Hand-written (ADR-0006 §6): an archived add-on gives up its name.
+CREATE UNIQUE INDEX "AddOn_merchantId_name_active_key" ON "AddOn" ("merchantId", "name") WHERE ("archivedAt" IS NULL);
 -- Create "ModifierOption" table
 CREATE TABLE "ModifierOption" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "groupId" text NOT NULL,
-  "name" text NOT NULL,
-  "priceDeltaMinor" integer NOT NULL DEFAULT 0,
+  -- NULL on an add-on choice, which shows the add-on's own name.
+  "name" text NULL,
+  -- NULL on an add-on choice is "the add-on's own price". No default: 0 is said.
+  "priceDeltaMinor" integer NULL,
   "isAvailable" boolean NOT NULL DEFAULT true,
   "position" integer NOT NULL DEFAULT 0,
   "deletedAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "merchantId" text NOT NULL,
+  "addOnId" text NULL,
   PRIMARY KEY ("id"),
-  CONSTRAINT "ModifierOption_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "ModifierGroup" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "ModifierOption_addOnId_merchantId_fkey" FOREIGN KEY ("addOnId", "merchantId") REFERENCES "AddOn" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "ModifierOption_groupId_merchantId_fkey" FOREIGN KEY ("groupId", "merchantId") REFERENCES "ModifierGroup" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
+  -- Hand-written (ADR-0006 §6): a choice of its own, or an add-on; never a mix.
+  -- An add-on choice is never sold out by itself: the add-on is.
+  CONSTRAINT "ModifierOption_choice_check" CHECK (
+    ("addOnId" IS NULL AND "name" IS NOT NULL AND "priceDeltaMinor" IS NOT NULL)
+    OR ("addOnId" IS NOT NULL AND "name" IS NULL AND "isAvailable"
+        AND ("priceDeltaMinor" IS NULL OR "priceDeltaMinor" >= 0)))
 );
+-- Create index "ModifierOption_addOnId_idx" to table: "ModifierOption"
+CREATE INDEX "ModifierOption_addOnId_idx" ON "ModifierOption" ("addOnId");
 -- Create index "ModifierOption_deletedAt_idx" to table: "ModifierOption"
 CREATE INDEX "ModifierOption_deletedAt_idx" ON "ModifierOption" ("deletedAt");
 -- Create index "ModifierOption_groupId_idx" to table: "ModifierOption"
 CREATE INDEX "ModifierOption_groupId_idx" ON "ModifierOption" ("groupId");
--- Create index "ModifierOption_groupId_name_key" to table: "ModifierOption"
-CREATE UNIQUE INDEX "ModifierOption_groupId_name_key" ON "ModifierOption" ("groupId", "name");
+-- Hand-written (ADR-0006 §6): a deleted choice gives up its name, and its add-on.
+CREATE UNIQUE INDEX "ModifierOption_groupId_name_live_key" ON "ModifierOption" ("groupId", "name") WHERE ("deletedAt" IS NULL);
+CREATE UNIQUE INDEX "ModifierOption_groupId_addOnId_live_key" ON "ModifierOption" ("groupId", "addOnId") WHERE ("deletedAt" IS NULL);
+-- Create "Allergen" table
+CREATE TABLE "Allergen" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "code" text NOT NULL,
+  "name" text NOT NULL,
+  "description" text NULL,
+  "position" integer NOT NULL DEFAULT 0,
+  "status" "TaxonomyStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id")
+);
+-- Create index "Allergen_code_key" to table: "Allergen"
+CREATE UNIQUE INDEX "Allergen_code_key" ON "Allergen" ("code");
+-- Create "AllergenCountry" table
+CREATE TABLE "AllergenCountry" (
+  "countryId" text NOT NULL,
+  "allergenId" text NOT NULL,
+  "createdByAdminId" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("countryId", "allergenId"),
+  CONSTRAINT "AllergenCountry_allergenId_fkey" FOREIGN KEY ("allergenId") REFERENCES "Allergen" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "AllergenCountry_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "AllergenCountry_createdByAdminId_fkey" FOREIGN KEY ("createdByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+);
+-- Create index "AllergenCountry_allergenId_idx" to table: "AllergenCountry"
+CREATE INDEX "AllergenCountry_allergenId_idx" ON "AllergenCountry" ("allergenId");
+-- Create "CountryAllergenReview" table
+CREATE TABLE "CountryAllergenReview" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "countryId" text NOT NULL,
+  "source" text NOT NULL,
+  "approvedByAdminId" text NOT NULL,
+  "approvedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "endedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "CountryAllergenReview_approvedByAdminId_fkey" FOREIGN KEY ("approvedByAdminId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "CountryAllergenReview_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  -- Hand-written (ADR-0006 §6): an approval names what it relied on.
+  CONSTRAINT "CountryAllergenReview_source_check" CHECK (btrim("source") <> '')
+);
+-- Create index "CountryAllergenReview_countryId_idx" to table: "CountryAllergenReview"
+CREATE INDEX "CountryAllergenReview_countryId_idx" ON "CountryAllergenReview" ("countryId");
+-- Hand-written (ADR-0006 §6): one approval in force per country; an ended one is kept.
+CREATE UNIQUE INDEX "CountryAllergenReview_countryId_open_key" ON "CountryAllergenReview" ("countryId") WHERE ("endedAt" IS NULL);
+-- Create "MenuItemAllergen" table
+CREATE TABLE "MenuItemAllergen" (
+  "menuItemId" text NOT NULL,
+  "allergenId" text NOT NULL,
+  "presence" "AllergenPresence" NOT NULL,
+  PRIMARY KEY ("menuItemId", "allergenId"),
+  CONSTRAINT "MenuItemAllergen_allergenId_fkey" FOREIGN KEY ("allergenId") REFERENCES "Allergen" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MenuItemAllergen_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "MenuItemAllergen_allergenId_idx" to table: "MenuItemAllergen"
+CREATE INDEX "MenuItemAllergen_allergenId_idx" ON "MenuItemAllergen" ("allergenId");
+-- Create "AddOnAllergen" table
+CREATE TABLE "AddOnAllergen" (
+  "addOnId" text NOT NULL,
+  "allergenId" text NOT NULL,
+  "presence" "AllergenPresence" NOT NULL,
+  PRIMARY KEY ("addOnId", "allergenId"),
+  CONSTRAINT "AddOnAllergen_addOnId_fkey" FOREIGN KEY ("addOnId") REFERENCES "AddOn" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "AddOnAllergen_allergenId_fkey" FOREIGN KEY ("allergenId") REFERENCES "Allergen" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create index "AddOnAllergen_allergenId_idx" to table: "AddOnAllergen"
+CREATE INDEX "AddOnAllergen_allergenId_idx" ON "AddOnAllergen" ("allergenId");
 -- Create "OutletDocument" table
 CREATE TABLE "OutletDocument" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,

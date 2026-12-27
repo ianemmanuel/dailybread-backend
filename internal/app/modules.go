@@ -4,12 +4,12 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/objectstore"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/finance"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
-	"github.com/ianemmanuel/dailybread-backend/internal/modules/meals"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/config"
@@ -20,7 +20,7 @@ import (
 type modules struct {
 	iam        *iam.Module
 	merchant   *merchant.Module
-	meals      *meals.Module
+	catalogue  *catalogue.Module
 	geography  *geography.Module
 	customer   *customer.Module
 	compliance *compliance.Module
@@ -49,7 +49,7 @@ func newModules(d Deps) modules {
 			MerchantAppURL:  d.Config.MerchantAppURL,
 			LongestOverride: d.Config.LongestOutletOverride,
 		}),
-		meals:      meals.New(d.DB),
+		catalogue:  catalogue.New(d.DB, catalogue.Deps{Outbox: ob, StorefrontURL: d.Config.Storefront.URL, StorefrontSecret: d.Config.Storefront.Secret}),
 		compliance: compliance.New(d.DB, compliance.Deps{Outbox: ob, Mail: mailer, MerchantAppURL: d.Config.MerchantAppURL}),
 		finance: finance.New(d.DB, finance.Environment{
 			Production:   d.Config.IsProduction(),
@@ -80,7 +80,7 @@ func newModules(d Deps) modules {
 		Log:           d.Log,
 		Sessions: iam.SessionContributors{
 			MerchantNav: merchantNav{m.merchant, m.compliance},
-			MealNav:     m.meals,
+			MealNav:     m.catalogue,
 			Markets:     m.geography,
 			Merchant:    m.merchant,
 			Customer:    m.customer,
@@ -92,7 +92,7 @@ func newModules(d Deps) modules {
 	// Meals each answer for their part.
 	m.merchant.UseRegistrationGeography(outletGeography{m.geography})
 	m.merchant.UseSources(merchant.Sources{Geography: outletGeography{m.geography}, Compliance: outletCompliance{m.compliance},
-		Finance: outletFinance{m.finance}, Catalogue: outletCatalogue{m.meals}})
+		Finance: outletFinance{m.finance}, Catalogue: outletCatalogue{m.catalogue}})
 	m.customer.UseMerchants(customerOutlets{m.merchant, d.DB})
 	// Applications: IAM answers who may review, Geography which countries take
 	// merchants, Compliance which documents an application needs.
@@ -109,6 +109,13 @@ func newModules(d Deps) modules {
 	m.compliance.UseAdmins(m.iam)
 	m.compliance.UsePolicies(compliance.Policies{Applicant: m.merchant.ApplicantPolicy(), Documents: m.merchant.DocumentsPolicy(),
 		OutletDocuments: m.merchant.OutletDocumentsPolicy, Outlets: m.merchant.OutletsPolicy, OutletApplications: m.merchant.OutletApplicationsPolicy()})
+	// Catalogue: Merchant answers who may act and at which outlets, Geography where
+	// a country and its markets are, IAM which admins take an escalation.
+	m.catalogue.UseMerchants(catalogueMerchants{m.merchant})
+	m.catalogue.UseGeography(catalogueGeography{m.geography, m.merchant})
+	m.catalogue.UseAdmins(catalogueAdmins{m.iam})
+	m.catalogue.UsePolicies(catalogue.Policies{Read: m.merchant.CatalogueReadPolicy(), Author: m.merchant.CatalogueAuthorPolicy(),
+		OutletSoldOut: m.merchant.OutletSoldOutPolicy, EveryOutletSoldOut: m.merchant.EveryOutletSoldOutPolicy()})
 	// The platform's private bucket holds the evidence and the profile's images; disabled
 	// (R2_* unset) it answers 503 STORAGE_NOT_CONFIGURED on upload only.
 	if o := d.Config.ObjectStore; o.Enabled {
@@ -116,6 +123,11 @@ func newModules(d Deps) modules {
 			SecretAccessKey: o.SecretAccessKey, Bucket: o.Bucket, UploadExpiry: o.UploadExpiry, ViewExpiry: o.ViewExpiry})
 		m.merchant.UseObjectStore(bucket)
 		m.compliance.UseObjectStore(bucket)
+		m.catalogue.UseUploads(bucket)
+	}
+	if o := d.Config.PublicStore; o.Enabled {
+		m.catalogue.UsePublicMedia(objectstore.NewPublic(objectstore.PublicConfig{Endpoint: o.Endpoint, AccessKeyID: o.AccessKeyID,
+			SecretAccessKey: o.SecretAccessKey, Bucket: o.Bucket, Origin: o.Origin}))
 	}
 	return m
 }
@@ -123,7 +135,7 @@ func newModules(d Deps) modules {
 // enabled is THE list of modules the process runs, in mount order.
 // A module is enabled by adding it here and nowhere else.
 func (m modules) enabled() []Module {
-	return []Module{m.iam, m.merchant, m.meals, m.geography, m.customer, m.compliance, m.finance}
+	return []Module{m.iam, m.merchant, m.catalogue, m.geography, m.customer, m.compliance, m.finance}
 }
 
 // authenticators returns one Authenticator per audience (one Clerk instance

@@ -41,6 +41,44 @@ func (q *Queries) BusinessTypesByID(ctx context.Context, ids []string) ([]Busine
 	return items, nil
 }
 
+const listedOutlets = `-- name: ListedOutlets :many
+SELECT "id", "name", concat_ws(', ', "addressLine1", "addressLine2")::text AS "address", "status"::text AS "status"
+FROM "Outlet" WHERE "merchantId" = $1 AND "deletedAt" IS NULL ORDER BY "isMainOutlet" DESC, "name", "id"
+`
+
+type ListedOutletsRow struct {
+	ID      string
+	Name    string
+	Address string
+	Status  string
+}
+
+// The main outlet first, then by name: the order the merchant app lists them in.
+func (q *Queries) ListedOutlets(ctx context.Context, merchantID string) ([]ListedOutletsRow, error) {
+	rows, err := q.db.Query(ctx, listedOutlets, merchantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListedOutletsRow
+	for rows.Next() {
+		var i ListedOutletsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Address,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockMerchantSubject = `-- name: LockMerchantSubject :one
 
 SELECT "id" FROM "MerchantAccount" WHERE "id" = $1 AND "deletedAt" IS NULL FOR UPDATE
@@ -141,6 +179,35 @@ func (q *Queries) MerchantSubjects(ctx context.Context, arg MerchantSubjectsPara
 			&i.Status,
 			&i.CreatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const merchantUserEmails = `-- name: MerchantUserEmails :many
+SELECT "id", "email" FROM "MerchantUser" WHERE "id" = ANY($1::text[])
+`
+
+type MerchantUserEmailsRow struct {
+	ID    string
+	Email string
+}
+
+func (q *Queries) MerchantUserEmails(ctx context.Context, ids []string) ([]MerchantUserEmailsRow, error) {
+	rows, err := q.db.Query(ctx, merchantUserEmails, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MerchantUserEmailsRow
+	for rows.Next() {
+		var i MerchantUserEmailsRow
+		if err := rows.Scan(&i.ID, &i.Email); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/finance"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography"
-	"github.com/ianemmanuel/dailybread-backend/internal/modules/meals"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
@@ -117,7 +117,7 @@ func (o outletFinance) Prerequisites(ctx context.Context, db merchant.DB, mercha
 	return out, nil
 }
 
-type outletCatalogue struct{ m *meals.Module }
+type outletCatalogue struct{ m *catalogue.Module }
 
 func (o outletCatalogue) SellableListings(ctx context.Context, db merchant.DB, outletIDs []string) (map[string]int, error) {
 	return o.m.SellableListings(ctx, db, outletIDs)

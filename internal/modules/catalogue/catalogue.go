@@ -1,0 +1,221 @@
+// Package catalogue is Menu & Catalogue (docs/menu, docs/catalogue.md): what a
+// merchant sells (menu items, their groups and add-ons), at which outlets and for
+// which price, and the platform's review of it. It is the only writer of the
+// catalogue tables (docs/table-ownership.md); the Express backend reads them for
+// the storefront, carts, menus and offers until those move.
+//
+// This root package is the module's contract and wiring only (Go ADR-0001 rule
+// 1); the implementation is in internal/.
+package catalogue
+
+import (
+	"context"
+
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/addons"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/core"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/groups"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/images"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/items"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/moderation"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/offerings"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/sections"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/store"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/storefront"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/taxonomy"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
+)
+
+// What Catalogue asks of the other modules; internal/app wires who answers.
+type (
+	Merchants = core.Merchants
+	Geography = core.Geography
+	Admins    = core.Admins
+	Member    = core.Member
+	Outlet    = core.Outlet
+	Country   = core.Country
+	Currency  = core.Currency
+	AdminRef  = core.AdminRef
+	// Uploads is the private bucket, PublicMedia the one customers are served from.
+	Uploads     = images.Private
+	PublicMedia = images.Public
+	// DB is a caller's connection.
+	DB = store.DB
+)
+
+// ErrNoCountry is Geography's answer for a country there is none of.
+var ErrNoCountry = core.ErrNoCountry
+
+// Policies gate the merchant app's routes by Merchant Management's roles. The
+// zero value refuses every caller.
+type Policies struct {
+	Read, Author, EveryOutletSoldOut auth.Policy
+	// OutletSoldOut admits by the outlet named in the path.
+	OutletSoldOut func(pathKey string) auth.Policy
+}
+
+// Deps is the module's configuration.
+type Deps struct {
+	Outbox *outbox.Outbox // nil: events are only recorded
+	// Where the customer app is told that something was taken down; "" tells nobody.
+	StorefrontURL, StorefrontSecret string
+}
+
+// Module is Catalogue as the app sees it.
+type Module struct {
+	flags    *store.Flags
+	env      *core.Env
+	policies Policies
+}
+
+// New returns the module over db (a pool, or a transaction in tests).
+func New(db store.TxDB, d Deps) *Module {
+	var out store.Dispatcher
+	if d.Outbox != nil {
+		d.Outbox.Handle(storefront.Topic, (&storefront.Purger{URL: d.StorefrontURL, Secret: d.StorefrontSecret}).Handle)
+		out = d.Outbox
+	}
+	return &Module{flags: store.NewFlags(db), env: &core.Env{Store: store.New(db, out), Images: images.New()}}
+}
+
+// UseMerchants wires Merchant Management.
+func (m *Module) UseMerchants(p Merchants) { m.env.Merchants = p }
+
+// UseGeography wires Geography.
+func (m *Module) UseGeography(g Geography) { m.env.Geography = g }
+
+// UseAdmins wires IAM.
+func (m *Module) UseAdmins(a Admins) { m.env.Admins = a }
+
+// UsePolicies wires who may call the merchant app's routes.
+func (m *Module) UsePolicies(p Policies) { m.policies = p }
+
+// UseUploads and UsePublicMedia wire the two buckets; without both, adding a
+// photo answers 503.
+func (m *Module) UseUploads(u Uploads) { m.env.Images.Private = u }
+
+// UsePublicMedia: see UseUploads.
+func (m *Module) UsePublicMedia(p PublicMedia) { m.env.Images.Public = p }
+
+// Name implements app.Module.
+func (*Module) Name() string { return "catalogue" }
+
+// RegisterRoutes implements app.Module.
+func (m *Module) RegisterRoutes(r httpx.Routes) {
+	m.merchantRoutes(r)
+	m.adminRoutes(r)
+}
+
+func (m *Module) merchantRoutes(r httpx.Routes) {
+	const p = " /api/merchant/v1/catalogue"
+	read, author := m.policies.Read, m.policies.Author
+	i, o, g, a, s := items.Handlers{Env: m.env}, offerings.Handlers{Env: m.env}, groups.Handlers{Env: m.env}, addons.Handlers{Env: m.env}, sections.Handlers{Env: m.env}
+
+	r.Merchant.Handle("GET"+p+"/context", read, i.Context)
+	r.Merchant.Handle("GET"+p+"/items", read, i.List)
+	r.Merchant.Handle("POST"+p+"/items", author, i.Create)
+	r.Merchant.Handle("PUT"+p+"/items/order", author, i.Order)
+	r.Merchant.Handle("GET"+p+"/items/{itemId}", read, i.Get)
+	r.Merchant.Handle("PUT"+p+"/items/{itemId}", author, i.Update)
+	r.Merchant.Handle("DELETE"+p+"/items/{itemId}", author, i.Delete)
+	r.Merchant.Handle("POST"+p+"/items/{itemId}/status", author, i.SetStatus)
+	r.Merchant.Handle("PUT"+p+"/items/{itemId}/offerings", author, o.Save)
+	r.Merchant.Handle("POST"+p+"/images/uploads", author, i.Upload)
+	r.Merchant.Handle("DELETE"+p+"/images/uploads/{uploadId}", author, i.Discard)
+
+	r.Merchant.Handle("GET"+p+"/modifier-groups", read, g.List)
+	r.Merchant.Handle("POST"+p+"/modifier-groups", author, g.Create)
+	r.Merchant.Handle("GET"+p+"/modifier-groups/{groupId}", read, g.Get)
+	r.Merchant.Handle("PUT"+p+"/modifier-groups/{groupId}", author, g.Update)
+	r.Merchant.Handle("DELETE"+p+"/modifier-groups/{groupId}", author, g.Delete)
+	r.Merchant.Handle("POST"+p+"/modifier-groups/{groupId}/impact", author, g.Impact)
+
+	r.Merchant.Handle("GET"+p+"/add-ons", read, a.List)
+	r.Merchant.Handle("POST"+p+"/add-ons", author, a.Create)
+	r.Merchant.Handle("GET"+p+"/add-ons/{addOnId}", read, a.Get)
+	r.Merchant.Handle("PUT"+p+"/add-ons/{addOnId}", author, a.Update)
+	r.Merchant.Handle("POST"+p+"/add-ons/{addOnId}/impact", author, a.Impact)
+	r.Merchant.Handle("POST"+p+"/add-ons/{addOnId}/archive", author, a.Archive)
+	r.Merchant.Handle("POST"+p+"/add-ons/{addOnId}/restore", author, a.Restore)
+
+	r.Merchant.Handle("GET"+p+"/sections", read, s.List)
+	r.Merchant.Handle("POST"+p+"/sections", author, s.Create)
+	r.Merchant.Handle("PUT"+p+"/sections/order", author, s.Order)
+	r.Merchant.Handle("PATCH"+p+"/sections/{sectionId}", author, s.Rename)
+	r.Merchant.Handle("DELETE"+p+"/sections/{sectionId}", author, s.Delete)
+
+	// Sold out: at one outlet by whoever covers it, everywhere by whoever covers all.
+	var outlet auth.Policy
+	if m.policies.OutletSoldOut != nil {
+		outlet = m.policies.OutletSoldOut("outletId")
+	}
+	r.Merchant.Handle("PATCH"+p+"/outlets/{outletId}/offerings/{offeringId}/availability", outlet, o.SetAvailability)
+	r.Merchant.Handle("PATCH"+p+"/modifier-options/{optionId}/availability", m.policies.EveryOutletSoldOut, g.SetChoiceAvailability)
+	r.Merchant.Handle("PATCH"+p+"/add-ons/{addOnId}/availability", m.policies.EveryOutletSoldOut, a.SetAvailability)
+}
+
+func (m *Module) adminRoutes(r httpx.Routes) {
+	const p = " /api/admin/v1/catalogue"
+	read, moderate, enforce := iam.Permission(iam.PermMerchantsMealsRead), iam.Permission(iam.PermMerchantsMealsModerate), iam.Permission(iam.PermMerchantsMealsEnforce)
+	h, t := moderation.Handlers{Env: m.env}, taxonomy.Handlers{Env: m.env}
+
+	r.Admin.Handle("GET"+p+"/overview", read, h.Overview)
+	r.Admin.Handle("GET"+p+"/items", read, h.Items)
+	r.Admin.Handle("GET"+p+"/items/export", read, h.ExportItems)
+	r.Admin.Handle("GET"+p+"/items/{itemId}", read, h.Item)
+	r.Admin.Handle("POST"+p+"/items/{itemId}/approve", moderate, h.ApproveItem)
+	r.Admin.Handle("POST"+p+"/items/{itemId}/send-back", moderate, h.SendBackItem)
+	r.Admin.Handle("POST"+p+"/items/{itemId}/status", enforce, h.SanctionItem)
+
+	r.Admin.Handle("GET"+p+"/modifier-groups", read, h.Groups)
+	r.Admin.Handle("GET"+p+"/modifier-groups/{groupId}", read, h.Group)
+	r.Admin.Handle("POST"+p+"/modifier-groups/{groupId}/approve", moderate, h.ApproveGroup)
+	r.Admin.Handle("POST"+p+"/modifier-groups/{groupId}/send-back", moderate, h.SendBackGroup)
+	r.Admin.Handle("GET"+p+"/add-ons", read, h.AddOns)
+	r.Admin.Handle("POST"+p+"/add-ons/{addOnId}/approve", moderate, h.ApproveAddOn)
+	r.Admin.Handle("POST"+p+"/add-ons/{addOnId}/send-back", moderate, h.SendBackAddOn)
+
+	r.Admin.Handle("GET"+p+"/offerings", read, h.Offerings)
+	r.Admin.Handle("GET"+p+"/offerings/{offeringId}", read, h.Offering)
+	r.Admin.Handle("POST"+p+"/offerings/{offeringId}/hide", moderate, h.Control("hide"))
+	r.Admin.Handle("POST"+p+"/offerings/{offeringId}/unhide", moderate, h.Control("unhide"))
+	r.Admin.Handle("POST"+p+"/offerings/{offeringId}/suspend", enforce, h.Control("suspend"))
+	r.Admin.Handle("POST"+p+"/offerings/{offeringId}/reinstate", enforce, h.Control("reinstate"))
+	r.Admin.Handle("GET"+p+"/offerings/{offeringId}/escalation-recipients", moderate, h.Recipients)
+	r.Admin.Handle("POST"+p+"/offerings/{offeringId}/escalate", moderate, h.Escalate)
+	r.Admin.Handle("GET"+p+"/escalations", read, h.Escalations)
+	r.Admin.Handle("POST"+p+"/escalations/{id}/resolve", moderate, h.Resolve)
+
+	lists, change := iam.Permission(iam.PermSettingsFoodTagsRead), iam.Permission(iam.PermSettingsFoodTagsWrite)
+	r.Admin.Handle("GET"+p+"/item-types", lists, t.ItemTypes)
+	r.Admin.Handle("POST"+p+"/item-types", change, t.CreateItemType)
+	r.Admin.Handle("PATCH"+p+"/item-types/{typeId}", change, t.UpdateItemType)
+	r.Admin.Handle("GET"+p+"/allergens", lists, t.Allergens)
+	r.Admin.Handle("POST"+p+"/allergens", change, t.CreateAllergen)
+	r.Admin.Handle("PATCH"+p+"/allergens/{allergenId}", change, t.UpdateAllergen)
+	r.Admin.Handle("GET"+p+"/countries/{countryId}/allergens", lists, t.CountryAllergens)
+	r.Admin.Handle("PUT"+p+"/countries/{countryId}/allergens", change, t.SetCountryAllergens)
+	r.Admin.Handle("POST"+p+"/countries/{countryId}/allergens/approve", iam.Permission(iam.PermSettingsAllergensApprove), t.ApproveCountryAllergens)
+}
+
+// HasFlaggedMeals implements iam.MealNavFlags.
+func (m *Module) HasFlaggedMeals(ctx context.Context, countryIDs []string) (bool, error) {
+	return m.flags.HasFlaggedMeals(ctx, countryIDs)
+}
+
+// SellableListings counts the offerings a customer could be shown at each
+// outlet, by outlet id (menu architecture §11.2); one with none is absent. One
+// sold out for today still counts, and every offering has a price. Read on db.
+func (*Module) SellableListings(ctx context.Context, db DB, outletIDs []string) (map[string]int, error) {
+	return store.SellableListings(ctx, db, outletIDs)
+}
+
+// OutletCuisines are the ids of the cuisines of the items each outlet offers,
+// by outlet id. Read on db.
+func (*Module) OutletCuisines(ctx context.Context, db DB, outletIDs []string) (map[string][]string, error) {
+	return store.OutletCuisines(ctx, db, outletIDs)
+}
+
+var _ iam.MealNavFlags = (*Module)(nil)

@@ -109,7 +109,7 @@ This file is the permanent progress record: tick an item, and add its PR numbers
   |---|---|
   | MERCHANT_ADMIN | Merchant-wide administrator: full authority, including member management, profile and outlets (replaces the earlier OWNER and ADMIN, decision of 2026-12-20) |
   | OUTLET_MANAGER | Schedules, availability and orders for the outlets in scope |
-  | STAFF | Orders only |
+  | STAFF | Orders, and marking items sold out or back, **one outlet at a time**, at the outlets in scope. **Amended 2026-12-27** by the product owner; in force since Menu & Catalogue Part 1 |
 
 - **Rules:**
   - the last active MERCHANT_ADMIN cannot be removed or demoted;
@@ -1310,7 +1310,7 @@ To go back: the migration only adds, so the old Express should still run on it (
 
 - **Roles (Emmanuel, explicit).** Exactly three fixed roles: **MERCHANT_ADMIN**, **OUTLET_MANAGER**, **STAFF**.
   - MERCHANT_ADMIN replaces both OWNER and ADMIN and is the merchant-wide administrator.
-  - OUTLET_MANAGER keeps schedules, availability and orders for the outlets in scope; STAFF keeps orders only.
+  - OUTLET_MANAGER keeps schedules, availability and orders for the outlets in scope; STAFF keeps orders, and marks items sold out at the outlets in scope (amended 2026-12-27, §A.4).
   - The last active MERCHANT_ADMIN cannot be removed or demoted.
   - No custom roles and no role-management UI.
 - **G-1 to G-6 are adopted as recommended below** by the Part 1 authorization ("apply the confirmed interim ownership boundaries from PLAN.md"; "do not reopen settled decisions").

@@ -37,6 +37,14 @@ ORDER BY o."id";
 -- name: OutletIDsOfMerchant :many
 SELECT "id" FROM "Outlet" WHERE "merchantId" = @merchant_id AND "deletedAt" IS NULL ORDER BY "id";
 
+-- name: ListedOutlets :many
+-- The main outlet first, then by name: the order the merchant app lists them in.
+SELECT "id", "name", concat_ws(', ', "addressLine1", "addressLine2")::text AS "address", "status"::text AS "status"
+FROM "Outlet" WHERE "merchantId" = @merchant_id AND "deletedAt" IS NULL ORDER BY "isMainOutlet" DESC, "name", "id";
+
+-- name: MerchantUserEmails :many
+SELECT "id", "email" FROM "MerchantUser" WHERE "id" = ANY(@ids::text[]);
+
 -- name: MerchantIDPage :many
 SELECT "id" FROM "MerchantAccount" WHERE "deletedAt" IS NULL AND "id" > @after_id ORDER BY "id" LIMIT @page_size;
 

@@ -7,6 +7,8 @@ package sqlc
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const cityIsInCountry = `-- name: CityIsInCountry :one
@@ -56,8 +58,9 @@ func (q *Queries) CityNamesByID(ctx context.Context, ids []string) ([]CityNamesB
 
 const countryFacts = `-- name: CountryFacts :one
 
-SELECT "id", "name", "slug", COALESCE("timezones"[1], 'UTC')::text AS "timezone", "outletInspectionPolicy"::text AS "inspectionPolicy"
-FROM "Country" WHERE "id" = $1
+SELECT c."id", c."name", c."slug", COALESCE(c."timezones"[1], 'UTC')::text AS "timezone", c."outletInspectionPolicy"::text AS "inspectionPolicy",
+       u."code" AS "currencyCode", COALESCE(u."symbol", c."currencySymbol", u."code", '')::text AS "currencySymbol", u."minorUnitDigits" AS "currencyDigits"
+FROM "Country" c LEFT JOIN "Currency" u ON u."code" = COALESCE(c."currencyCode", c."currency") WHERE c."id" = $1
 `
 
 type CountryFactsRow struct {
@@ -66,10 +69,15 @@ type CountryFactsRow struct {
 	Slug             string
 	Timezone         string
 	InspectionPolicy string
+	CurrencyCode     pgtype.Text
+	CurrencySymbol   string
+	CurrencyDigits   pgtype.Int4
 }
 
 // Country and city facts other modules ask for by id (package store, Facts),
 // on the caller's connection.
+// The currency as the Express backend resolves it (getCurrenciesForCountries);
+// one that is not a row of "Currency" is not configured, and has no code here.
 func (q *Queries) CountryFacts(ctx context.Context, id string) (CountryFactsRow, error) {
 	row := q.db.QueryRow(ctx, countryFacts, id)
 	var i CountryFactsRow
@@ -79,6 +87,9 @@ func (q *Queries) CountryFacts(ctx context.Context, id string) (CountryFactsRow,
 		&i.Slug,
 		&i.Timezone,
 		&i.InspectionPolicy,
+		&i.CurrencyCode,
+		&i.CurrencySymbol,
+		&i.CurrencyDigits,
 	)
 	return i, err
 }

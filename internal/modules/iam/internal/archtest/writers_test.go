@@ -18,7 +18,7 @@ import (
 // Merchant Management's Part 1 tables (merchant PLAN 1.10) and Part 2's:
 // applications, the review record, appeals and operating formats, and Part 4's:
 // schedules, overrides and readiness policies; Compliance's (Part 3): requirements and their sets, documents and decisions, cases,
-// waivers and inspections.
+// waivers and inspections; and Catalogue's (menu PLAN Part 1).
 var soleWriters = []struct {
 	tables []string
 	root   string
@@ -34,6 +34,8 @@ var soleWriters = []struct {
 		"OutletOperatingHours", "MerchantOperatingHours", "OutletAvailabilityOverride", "OutletReadinessPolicy"}, "modules/merchant/internal/store/"},
 	{[]string{"DocumentTypeConfig", "DocumentRequirement", "ApplicationRequirementSet", "MerchantDocument", "OutletDocument", "DocumentDecision",
 		"MerchantComplianceCase", "MerchantComplianceWaiver", "OutletInspection", "InspectionEvidence"}, "modules/compliance/internal/store/"},
+	{[]string{"MenuItem", "MenuItemImage", "MenuItemCuisine", "MenuItemDietaryTag", "MenuItemAllergen", "MenuItemModifierGroup", "ModifierGroup", "ModifierOption",
+		"AddOn", "AddOnAllergen", "MenuSection", "Meal", "MealEscalation", "MenuItemType", "Allergen", "AllergenCountry", "CountryAllergenReview"}, "modules/catalogue/internal/store/"},
 }
 
 // testFixtures are the shared fixture packages that are not _test.go files;

@@ -22,6 +22,16 @@ type CountryFacts struct {
 	// InspectionPolicy says which outlets need an inspection: NONE,
 	// MEAL_PLAN_ONLY or ALL.
 	InspectionPolicy string
+	// Currency is what the country prices in; its Code is "" when Finance has
+	// not configured it, and then nothing there can be priced.
+	Currency Currency
+}
+
+// Currency is a country's money: MinorUnitDigits is the scale of every amount
+// (0 for UGX, 2 for KES, 3 for KWD), never assumed.
+type Currency struct {
+	Code, Symbol    string
+	MinorUnitDigits int
 }
 
 // CountryFactsOf reads one country.
@@ -30,7 +40,8 @@ func CountryFactsOf(ctx context.Context, db DB, id string) (CountryFacts, error)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return CountryFacts{}, ErrNoCountry
 	}
-	return CountryFacts{ID: r.ID, Name: r.Name, Slug: r.Slug, Timezone: r.Timezone, InspectionPolicy: r.InspectionPolicy}, err
+	return CountryFacts{ID: r.ID, Name: r.Name, Slug: r.Slug, Timezone: r.Timezone, InspectionPolicy: r.InspectionPolicy,
+		Currency: Currency{Code: r.CurrencyCode.String, Symbol: r.CurrencySymbol, MinorUnitDigits: int(r.CurrencyDigits.Int32)}}, err
 }
 
 // CountryIDBySlug resolves a slug.

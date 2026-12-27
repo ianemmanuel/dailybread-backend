@@ -22,7 +22,7 @@ func TestRolePermissionTable(t *testing.T) {
 		ListingAvailability, DiscountsManage, FinanceManage, DocumentsManage, OrdersManage}
 	manager := map[Permission]bool{MerchantProfileRead: true, OutletsRead: true, OutletAvailabilityManage: true,
 		OutletHoursManage: true, ListingAvailability: true, OrdersManage: true}
-	staff := map[Permission]bool{MerchantProfileRead: true, OutletsRead: true, OrdersManage: true}
+	staff := map[Permission]bool{MerchantProfileRead: true, OutletsRead: true, ListingAvailability: true, OrdersManage: true}
 	for _, p := range all {
 		if !Has(MerchantAdmin, p) {
 			t.Errorf("MERCHANT_ADMIN lacks %s", p)
@@ -114,7 +114,26 @@ func TestGateRefusals(t *testing.T) {
 		{"banned login", merchanttest.WithBannedMerchant(bg, "u"), OutletsRead, "", 403, "INVALID_MERCHANT_STATE"},
 		{"in-scope outlet", merchanttest.WithMember(bg, "u", "m_active", OutletManager, []string{"o1"}), OutletHoursManage, "o1", 0, ""},
 		{"out-of-scope outlet is 404", merchanttest.WithMember(bg, "u", "m_active", OutletManager, []string{"o1"}), OutletHoursManage, "o2", 404, "NOT_FOUND"},
+		{"staff may mark sold out at its outlet", merchanttest.WithMember(bg, "u", "m_active", Staff, []string{"o1"}), ListingAvailability, "o1", 0, ""},
+		{"staff may not mark sold out elsewhere", merchanttest.WithMember(bg, "u", "m_active", Staff, []string{"o1"}), ListingAvailability, "o2", 404, "NOT_FOUND"},
+		{"staff may not pause its outlet", merchanttest.WithMember(bg, "u", "m_active", Staff, []string{"o1"}), OutletAvailabilityManage, "o1", 403, "MERCHANT_PERMISSION_DENIED"},
+		{"staff may not write the menu", merchanttest.WithMember(bg, "u", "m_active", Staff, nil), MenuManage, "", 403, "MERCHANT_PERMISSION_DENIED"},
 		{"admin covers every outlet", merchanttest.WithMember(bg, "u", "m_active", MerchantAdmin, nil), OutletsManage, "o9", 0, ""},
+	}
+	// What reaches every outlet at once: a member covering them all, never staff.
+	for name, c := range map[string]struct {
+		role    Role
+		outlets []string
+		ok      bool
+	}{
+		"admin": {MerchantAdmin, nil, true}, "manager of all": {OutletManager, nil, true}, "manager of one": {OutletManager, []string{"o1"}, false},
+		"staff of one": {Staff, []string{"o1"}, false}, "staff of all": {Staff, nil, false},
+	} {
+		ctx := merchanttest.WithMember(bg, "u", "m_active", c.role, c.outlets)
+		e := run(ctx, "", func() error { return g.EveryOutlet(ListingAvailability).Gate()(req(ctx, "")) })
+		if (e == nil) != c.ok || (e != nil && e.Code != "MERCHANT_PERMISSION_DENIED") {
+			t.Errorf("every outlet, %s: %+v", name, e)
+		}
 	}
 	for _, c := range cases {
 		pol := g.Permission(c.perm)
