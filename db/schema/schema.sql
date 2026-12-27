@@ -1453,9 +1453,10 @@ CREATE TABLE "Meal" (
   "priceMinorOverride" integer NULL,
   "isAvailable" boolean NOT NULL DEFAULT true,
   "adminHiddenAt" timestamp(3) NULL,
+  "merchantId" text NOT NULL,
   PRIMARY KEY ("id"),
-  CONSTRAINT "Meal_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "Meal_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "Meal_menuItemId_merchantId_fkey" FOREIGN KEY ("menuItemId", "merchantId") REFERENCES "MenuItem" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "Meal_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
 );
 -- Create index "Meal_adminStatus_idx" to table: "Meal"
 CREATE INDEX "Meal_adminStatus_idx" ON "Meal" ("adminStatus");

@@ -162,7 +162,7 @@ func (h *Handlers) apply(ctx context.Context, c *core.Change, item sqlc.MenuItem
 	switch {
 	case !exists:
 		action = "meal.offered"
-		id, err = c.Q.InsertOffering(ctx, sqlc.InsertOfferingParams{OutletID: outlet.ID, ItemID: item.ID, Price: core.Int4(x.PriceMinorOverride), Now: store.TS(c.Now)})
+		id, err = c.Q.InsertOffering(ctx, sqlc.InsertOfferingParams{OutletID: outlet.ID, ItemID: item.ID, MerchantID: item.MerchantId, Price: core.Int4(x.PriceMinorOverride), Now: store.TS(c.Now)})
 	default:
 		// The same row comes back when an item is offered again: meal plans, and the
 		// platform's controls, are on it. A withdrawn one keeps its price out of sight.

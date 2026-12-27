@@ -438,6 +438,7 @@ type Meal struct {
 	PriceMinorOverride pgtype.Int4
 	IsAvailable        bool
 	AdminHiddenAt      pgtype.Timestamp
+	MerchantId         string
 }
 
 type MealEscalation struct {

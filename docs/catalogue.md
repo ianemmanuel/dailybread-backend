@@ -33,6 +33,7 @@ Routes: `catalogue.go`, under `/api/merchant/v1/catalogue` and `/api/admin/v1/ca
 - **Moderation never refuses a save.** Flagged words are held: a flagged item or group takes its items off sale, a flagged add-on only that choice. A draft is in no queue until it is put on the menu.
 - **Three allergen answers.** `null` is not declared, `[]` is none, a list is a declaration. They are never merged.
 - **What was withdrawn since may stay.** An item keeps an allergen, cuisine or dietary tag it already has; it cannot be newly chosen. A withdrawn item type must be replaced at the next save.
+- **Nothing crosses merchants.** The groups of an item, the add-ons of a group and the outlet of an offering are held by composite foreign keys on `merchantId`, so the database refuses what a service would get wrong. An item's section is checked by the service.
 - **Nothing is removed that history points at.** Items, groups, choices and offerings are marked deleted, add-ons are archived. Offering an item again brings the same `Meal` row back, with the platform's controls still on it.
 - **"Can be shown to a customer" has three copies that must agree:** `store/queries/sellable.sql`, `rules.Blockers` and Express's `modules/meals/lib/visibility.ts`. `TestCatalogueBlockersAgree` holds the first two together.
 

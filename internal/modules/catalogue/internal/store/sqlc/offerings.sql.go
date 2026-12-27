@@ -12,21 +12,24 @@ import (
 )
 
 const insertOffering = `-- name: InsertOffering :one
-INSERT INTO "Meal" ("outletId", "menuItemId", "priceMinorOverride", "merchantUpdatedAt", "createdAt", "updatedAt")
-VALUES ($1, $2, $3, $4, $4, $4) RETURNING "id"
+INSERT INTO "Meal" ("outletId", "menuItemId", "merchantId", "priceMinorOverride", "merchantUpdatedAt", "createdAt", "updatedAt")
+VALUES ($1, $2, $3, $4, $5, $5, $5) RETURNING "id"
 `
 
 type InsertOfferingParams struct {
-	OutletID string
-	ItemID   string
-	Price    pgtype.Int4
-	Now      pgtype.Timestamp
+	OutletID   string
+	ItemID     string
+	MerchantID string
+	Price      pgtype.Int4
+	Now        pgtype.Timestamp
 }
 
+// The database refuses an outlet or an item of any other merchant.
 func (q *Queries) InsertOffering(ctx context.Context, arg InsertOfferingParams) (string, error) {
 	row := q.db.QueryRow(ctx, insertOffering,
 		arg.OutletID,
 		arg.ItemID,
+		arg.MerchantID,
 		arg.Price,
 		arg.Now,
 	)
@@ -36,7 +39,7 @@ func (q *Queries) InsertOffering(ctx context.Context, arg InsertOfferingParams) 
 }
 
 const offeringAtForUpdate = `-- name: OfferingAtForUpdate :one
-SELECT id, "outletId", "adminStatus", "adminSuspendedAt", "adminBannedAt", "deletedAt", "merchantUpdatedAt", "createdAt", "updatedAt", "menuItemId", "priceMinorOverride", "isAvailable", "adminHiddenAt" FROM "Meal" WHERE "menuItemId" = $1 AND "outletId" = $2 FOR UPDATE
+SELECT id, "outletId", "adminStatus", "adminSuspendedAt", "adminBannedAt", "deletedAt", "merchantUpdatedAt", "createdAt", "updatedAt", "menuItemId", "priceMinorOverride", "isAvailable", "adminHiddenAt", "merchantId" FROM "Meal" WHERE "menuItemId" = $1 AND "outletId" = $2 FOR UPDATE
 `
 
 type OfferingAtForUpdateParams struct {
@@ -62,12 +65,13 @@ func (q *Queries) OfferingAtForUpdate(ctx context.Context, arg OfferingAtForUpda
 		&i.PriceMinorOverride,
 		&i.IsAvailable,
 		&i.AdminHiddenAt,
+		&i.MerchantId,
 	)
 	return i, err
 }
 
 const offeringForUpdate = `-- name: OfferingForUpdate :one
-SELECT l.id, l."outletId", l."adminStatus", l."adminSuspendedAt", l."adminBannedAt", l."deletedAt", l."merchantUpdatedAt", l."createdAt", l."updatedAt", l."menuItemId", l."priceMinorOverride", l."isAvailable", l."adminHiddenAt", i."name" AS "itemName" FROM "Meal" l JOIN "MenuItem" i ON i."id" = l."menuItemId"
+SELECT l.id, l."outletId", l."adminStatus", l."adminSuspendedAt", l."adminBannedAt", l."deletedAt", l."merchantUpdatedAt", l."createdAt", l."updatedAt", l."menuItemId", l."priceMinorOverride", l."isAvailable", l."adminHiddenAt", l."merchantId", i."name" AS "itemName" FROM "Meal" l JOIN "MenuItem" i ON i."id" = l."menuItemId"
 WHERE l."id" = $1 AND l."outletId" = $2 AND l."deletedAt" IS NULL AND i."merchantId" = $3 AND i."deletedAt" IS NULL
 FOR UPDATE OF l
 `
@@ -92,6 +96,7 @@ type OfferingForUpdateRow struct {
 	PriceMinorOverride pgtype.Int4
 	IsAvailable        bool
 	AdminHiddenAt      pgtype.Timestamp
+	MerchantId         string
 	ItemName           string
 }
 
@@ -112,13 +117,14 @@ func (q *Queries) OfferingForUpdate(ctx context.Context, arg OfferingForUpdatePa
 		&i.PriceMinorOverride,
 		&i.IsAvailable,
 		&i.AdminHiddenAt,
+		&i.MerchantId,
 		&i.ItemName,
 	)
 	return i, err
 }
 
 const offeringsOfItems = `-- name: OfferingsOfItems :many
-SELECT id, "outletId", "adminStatus", "adminSuspendedAt", "adminBannedAt", "deletedAt", "merchantUpdatedAt", "createdAt", "updatedAt", "menuItemId", "priceMinorOverride", "isAvailable", "adminHiddenAt" FROM "Meal" WHERE "menuItemId" = ANY($1::text[]) AND "deletedAt" IS NULL ORDER BY "menuItemId", "outletId"
+SELECT id, "outletId", "adminStatus", "adminSuspendedAt", "adminBannedAt", "deletedAt", "merchantUpdatedAt", "createdAt", "updatedAt", "menuItemId", "priceMinorOverride", "isAvailable", "adminHiddenAt", "merchantId" FROM "Meal" WHERE "menuItemId" = ANY($1::text[]) AND "deletedAt" IS NULL ORDER BY "menuItemId", "outletId"
 `
 
 // Where items are offered now.
@@ -145,6 +151,7 @@ func (q *Queries) OfferingsOfItems(ctx context.Context, itemIds []string) ([]Mea
 			&i.PriceMinorOverride,
 			&i.IsAvailable,
 			&i.AdminHiddenAt,
+			&i.MerchantId,
 		); err != nil {
 			return nil, err
 		}

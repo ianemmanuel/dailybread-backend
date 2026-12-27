@@ -518,7 +518,7 @@ func (q *Queries) AdminOfferingCounts(ctx context.Context, arg AdminOfferingCoun
 }
 
 const adminOfferings = `-- name: AdminOfferings :many
-SELECT l.id, l."outletId", l."adminStatus", l."adminSuspendedAt", l."adminBannedAt", l."deletedAt", l."merchantUpdatedAt", l."createdAt", l."updatedAt", l."menuItemId", l."priceMinorOverride", l."isAvailable", l."adminHiddenAt", i."name" AS "itemName", i."basePriceMinor", i."status"::text AS "itemStatus", i."deletedAt" AS "itemDeletedAt", i."adminStatus"::text AS "itemAdminStatus",
+SELECT l.id, l."outletId", l."adminStatus", l."adminSuspendedAt", l."adminBannedAt", l."deletedAt", l."merchantUpdatedAt", l."createdAt", l."updatedAt", l."menuItemId", l."priceMinorOverride", l."isAvailable", l."adminHiddenAt", l."merchantId", i."name" AS "itemName", i."basePriceMinor", i."status"::text AS "itemStatus", i."deletedAt" AS "itemDeletedAt", i."adminStatus"::text AS "itemAdminStatus",
   i."reviewStatus" AS "itemReview",
   COALESCE((SELECT p."imageKey" FROM "MenuItemImage" p WHERE p."menuItemId" = i."id" ORDER BY p."position" LIMIT 1), '')::text AS "imageKey",
   EXISTS (SELECT 1 FROM "MenuItemModifierGroup" x JOIN "ModifierGroup" g ON g."id" = x."groupId"
@@ -633,6 +633,7 @@ func (q *Queries) AdminOfferings(ctx context.Context, arg AdminOfferingsParams) 
 			&i.Meal.PriceMinorOverride,
 			&i.Meal.IsAvailable,
 			&i.Meal.AdminHiddenAt,
+			&i.Meal.MerchantId,
 			&i.ItemName,
 			&i.BasePriceMinor,
 			&i.ItemStatus,

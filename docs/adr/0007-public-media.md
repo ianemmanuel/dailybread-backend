@@ -6,7 +6,7 @@ Status: accepted (menu Part 1). Builds on ADR-0005 and ADR-0006. Cite as "Go ADR
 
 Menu & Catalogue is the first Go module whose files customers see. Until now the
 Express backend alone wrote the public bucket, and Go's object store was private
-by design. The rule both share (`DailyBread/docs/storage.md`): nothing a user
+by design. The rule both share (`DailyBread/CLAUDE.md`): nothing a user
 uploaded is served byte for byte.
 
 ## Decision

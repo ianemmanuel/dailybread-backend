@@ -2,9 +2,12 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // The preflight of docs/menu/PLAN.md §4.2: each must find nothing.
@@ -16,45 +19,52 @@ var cataloguePreflight = map[string]string{
 		JOIN "Outlet" o ON o."id" = m."outletId" WHERE o."merchantId" <> i."merchantId"`,
 }
 
+// before is a database one migration short of the named one, and what applies it.
+func before(t *testing.T, migration string) (f *cfx, apply func() error) {
+	t.Helper()
+	u, files := emptyDB(t)
+	at := -1
+	for i, n := range files {
+		if strings.HasSuffix(n, "_"+migration+".sql") {
+			at = i
+		}
+	}
+	if at < 0 {
+		t.Fatal("migration not found")
+	}
+	migrate(t, u, files[:at])
+	f = &cfx{t: t, db: openDB(t, u)}
+	sql, err := os.ReadFile(files[at])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f, func() error {
+		_, err := f.db.Exec(context.Background(), string(sql)) // one implicit transaction, as Atlas runs it
+		return err
+	}
+}
+
+// oldMerchant is a merchant with one outlet, in tables both migrations start from.
+func oldMerchant(f *cfx, tag string) (merchant, outlet string) {
+	country := f.one(`INSERT INTO "Country" ("name","code","currency","phoneCode","slug","status") VALUES ('Mig '||$1,'Q'||$1,'KES','+99'||$1,'mig-'||$1,'ACTIVE') RETURNING "id"`, tag)
+	city := f.one(`INSERT INTO "City" ("name","countryId","status") VALUES ('City '||$1,$2,'ACTIVE') RETURNING "id"`, tag, country)
+	kind := f.one(`INSERT INTO "MerchantType" ("name","slug") VALUES ('T '||$1,'t-'||$1) RETURNING "id"`, tag)
+	user := f.one(`INSERT INTO "MerchantUser" ("externalAuthId","email") VALUES ('user_mig_'||$1,'mig-'||$1||'@example.test') RETURNING "id"`, tag)
+	app := f.one(`INSERT INTO "MerchantApplication" ("countryId","merchantTypeId","userId","status") VALUES ($1,$2,$3,'APPROVED') RETURNING "id"`, country, kind, user)
+	merchant = f.one(`INSERT INTO "MerchantAccount" ("merchantTypeId","applicationId","countryId","legalBusinessName","businessEmail",
+			"businessPhone","ownerFirstName","ownerLastName","businessAddress","userId")
+			VALUES ($1,$2,$3,'Mig '||$4,'mig-'||$4||'@example.test','+99970','Z','Z','Somewhere',$5) RETURNING "id"`, kind, app, country, tag, user)
+	outlet = f.one(`INSERT INTO "Outlet" ("merchantId","cityId","name","addressLine1","latitude","longitude","status")
+			VALUES ($1,$2,'Out '||$3,'Somewhere',0,0,'ACTIVE') RETURNING "id"`, merchant, city, tag)
+	return merchant, outlet
+}
+
 // The catalogue_foundation migration over a database Express has been writing:
 // every id is kept, nothing that was on sale stops being, and data it would
 // have to guess about stops it with nothing changed.
 func TestCatalogueFoundationMigration(t *testing.T) {
-	setup := func(t *testing.T) (f *cfx, apply func() error) {
-		u, files := emptyDB(t)
-		at := -1
-		for i, n := range files {
-			if strings.HasSuffix(n, "_catalogue_foundation.sql") {
-				at = i
-			}
-		}
-		if at < 0 {
-			t.Fatal("migration not found")
-		}
-		migrate(t, u, files[:at])
-		f = &cfx{t: t, db: openDB(t, u)}
-		sql, err := os.ReadFile(files[at])
-		if err != nil {
-			t.Fatal(err)
-		}
-		return f, func() error {
-			_, err := f.db.Exec(context.Background(), string(sql)) // one implicit transaction, as Atlas runs it
-			return err
-		}
-	}
-	merchant := func(f *cfx, tag string) (merchant, outlet string) {
-		country := f.one(`INSERT INTO "Country" ("name","code","currency","phoneCode","slug","status") VALUES ('Mig '||$1,'Q'||$1,'KES','+99'||$1,'mig-'||$1,'ACTIVE') RETURNING "id"`, tag)
-		city := f.one(`INSERT INTO "City" ("name","countryId","status") VALUES ('City '||$1,$2,'ACTIVE') RETURNING "id"`, tag, country)
-		kind := f.one(`INSERT INTO "MerchantType" ("name","slug") VALUES ('T '||$1,'t-'||$1) RETURNING "id"`, tag)
-		user := f.one(`INSERT INTO "MerchantUser" ("externalAuthId","email") VALUES ('user_mig_'||$1,'mig-'||$1||'@example.test') RETURNING "id"`, tag)
-		app := f.one(`INSERT INTO "MerchantApplication" ("countryId","merchantTypeId","userId","status") VALUES ($1,$2,$3,'APPROVED') RETURNING "id"`, country, kind, user)
-		merchant = f.one(`INSERT INTO "MerchantAccount" ("merchantTypeId","applicationId","countryId","legalBusinessName","businessEmail",
-			"businessPhone","ownerFirstName","ownerLastName","businessAddress","userId")
-			VALUES ($1,$2,$3,'Mig '||$4,'mig-'||$4||'@example.test','+99970','Z','Z','Somewhere',$5) RETURNING "id"`, kind, app, country, tag, user)
-		outlet = f.one(`INSERT INTO "Outlet" ("merchantId","cityId","name","addressLine1","latitude","longitude","status")
-			VALUES ($1,$2,'Out '||$3,'Somewhere',0,0,'ACTIVE') RETURNING "id"`, merchant, city, tag)
-		return merchant, outlet
-	}
+	setup := func(t *testing.T) (*cfx, func() error) { return before(t, "catalogue_foundation") }
+	merchant := oldMerchant
 	const (
 		listable = `SELECT coalesce(string_agg(m."id", ',' ORDER BY m."id"), '') FROM "Meal" m JOIN "MenuItem" i ON i."id" = m."menuItemId"
 			WHERE m."deletedAt" IS NULL AND m."adminStatus" = 'ACTIVE' AND m."adminHiddenAt" IS NULL AND i."deletedAt" IS NULL AND i."adminStatus" = 'ACTIVE'
@@ -179,6 +189,57 @@ func TestCatalogueFoundationMigration(t *testing.T) {
 	})
 }
 
+// The offering_merchant migration: every offering keeps its id and gets its
+// item's merchant, and one at another merchant's outlet stops it, changing nothing.
+func TestOfferingMerchantMigration(t *testing.T) {
+	const rows = `SELECT string_agg((to_jsonb(m) - 'merchantId' - 'updatedAt')::text, ',' ORDER BY m."id") FROM "Meal" m`
+	const offer = `INSERT INTO "Meal" ("menuItemId","outletId","deletedAt") VALUES ($1,$2,CASE WHEN $3::bool THEN now() END)`
+	item := func(f *cfx, merchant string) string {
+		return f.one(`INSERT INTO "MenuItem" ("merchantId","name","basePriceMinor") VALUES ($1,'I'||($2::int)::text,1) RETURNING "id"`, merchant, f.seq())
+	}
+
+	t.Run("valid", func(t *testing.T) {
+		f, apply := before(t, "offering_merchant")
+		a, oa := oldMerchant(f, "A")
+		b, ob := oldMerchant(f, "B")
+		f.exec(offer, item(f, a), oa, false)
+		f.exec(offer, item(f, a), oa, true) // withdrawn: history still refers to it
+		f.exec(offer, item(f, b), ob, false)
+		was := f.one(rows)
+		if err := apply(); err != nil {
+			t.Fatal(err)
+		}
+		if f.one(rows) != was {
+			t.Fatal("offerings changed")
+		}
+		if n := f.count(`SELECT count(*)::int FROM "Meal" m JOIN "MenuItem" i ON i."id" = m."menuItemId" JOIN "Outlet" o ON o."id" = m."outletId"
+			WHERE m."merchantId" = i."merchantId" AND m."merchantId" = o."merchantId"`); n != 3 {
+			t.Fatalf("%d of 3 have their merchant", n)
+		}
+	})
+
+	for name, withdrawn := range map[string]bool{"offered": false, "withdrawn": true} {
+		t.Run("at another merchant's outlet, "+name, func(t *testing.T) {
+			f, apply := before(t, "offering_merchant")
+			a, oa := oldMerchant(f, "A")
+			_, ob := oldMerchant(f, "B")
+			f.exec(offer, item(f, a), oa, false)
+			f.exec(offer, item(f, a), ob, withdrawn)
+			if f.count(cataloguePreflight["offerings at another merchant's outlet"]) != 1 {
+				t.Fatal("the preflight does not find it")
+			}
+			was := f.one(rows)
+			var refused *pgconn.PgError
+			if err := apply(); !errors.As(err, &refused) || refused.ConstraintName != "Meal_outletId_merchantId_fkey" {
+				t.Fatalf("applied, or refused for another reason: %v", err)
+			}
+			if f.one(rows) != was || f.count(`SELECT count(*)::int FROM information_schema.columns WHERE table_name = 'Meal' AND column_name = 'merchantId'`) != 0 {
+				t.Fatal("half applied")
+			}
+		})
+	}
+}
+
 // What the catalogue's constraints refuse, one row for each.
 func TestCatalogueConstraints(t *testing.T) {
 	f := newCfx(t)
@@ -202,12 +263,21 @@ func TestCatalogueConstraints(t *testing.T) {
 	f.exec(option, ga, a, "Own", 0, nil, true)
 	admin := f.admin("")
 	f.exec(`INSERT INTO "CountryAllergenReview" ("countryId","source","approvedByAdminId") VALUES ($1,'The law',$2)`, f.country, admin.id)
+	oa, ob, ib := f.outlet(a, "ACTIVE"), f.outlet(b, "ACTIVE"), item(b)
+	const offering = `INSERT INTO "Meal" ("menuItemId","outletId","merchantId") VALUES ($1,$2,$3)`
+	f.exec(offering, ia, oa, a)
 	for _, c := range []struct {
 		name, constraint, sql string
 		args                  []any
 	}{
 		{"another merchant's group on an item", "MenuItemModifierGroup_groupId_merchantId_fkey", `INSERT INTO "MenuItemModifierGroup" ("menuItemId","groupId","merchantId") VALUES ($1,$2,$3)`, []any{ia, group(b, "MODIFIER", 0, 1), a}},
 		{"an item under another merchant", "MenuItemModifierGroup_menuItemId_merchantId_fkey", `INSERT INTO "MenuItemModifierGroup" ("menuItemId","groupId","merchantId") VALUES ($1,$2,$3)`, []any{ia, group(b, "MODIFIER", 0, 1), b}},
+		{"an item at another merchant's outlet", "Meal_outletId_merchantId_fkey", offering, []any{ia, ob, a}},
+		{"another merchant's item at an outlet", "Meal_menuItemId_merchantId_fkey", offering, []any{ib, oa, a}},
+		{"an offering moved to another merchant's outlet", "Meal_outletId_merchantId_fkey", `UPDATE "Meal" SET "outletId"=$2 WHERE "menuItemId"=$1`, []any{ia, ob}},
+		{"an offering given another merchant's item", "Meal_menuItemId_merchantId_fkey", `UPDATE "Meal" SET "menuItemId"=$2 WHERE "menuItemId"=$1`, []any{ia, ib}},
+		{"an item moved to another merchant while offered", "Meal_outletId_merchantId_fkey", `UPDATE "MenuItem" SET "merchantId"=$2,"name"='Elsewhere' WHERE "id"=$1`, []any{ia, b}},
+		{"an outlet moved to another merchant while it offers", "Meal_menuItemId_merchantId_fkey", `UPDATE "Outlet" SET "merchantId"=$2 WHERE "id"=$1`, []any{oa, b}},
 		{"another merchant's add-on", "ModifierOption_addOnId_merchantId_fkey", option, []any{extras, a, nil, nil, foreign, true}},
 		{"a choice under another merchant", "ModifierOption_groupId_merchantId_fkey", option, []any{ga, b, "X", 0, nil, true}},
 		{"an add-on choice with a name", "ModifierOption_choice_check", option, []any{extras, a, "Cheese", nil, addOn(a, "One"), true}},

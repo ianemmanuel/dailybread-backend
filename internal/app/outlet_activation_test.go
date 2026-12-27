@@ -41,7 +41,7 @@ func ready(f *cfx, n int) (admin who, outlets []string) {
 // listing is a dish the outlet sells.
 func (f *cfx) listing(merchant, outlet string) string {
 	dish := f.one(`INSERT INTO "MenuItem" ("merchantId","name","basePriceMinor","status") VALUES ($1,'ZZ Dish '||($2::int)::text,500,'ACTIVE') RETURNING "id"`, merchant, f.seq())
-	return f.one(`INSERT INTO "Meal" ("outletId","menuItemId") VALUES ($1,$2) RETURNING "id"`, outlet, dish)
+	return f.one(`INSERT INTO "Meal" ("outletId","menuItemId","merchantId") VALUES ($1,$2,$3) RETURNING "id"`, outlet, dish, merchant)
 }
 
 // activate gives up with ctx: requests that starve each other never answer.

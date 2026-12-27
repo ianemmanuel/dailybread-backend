@@ -7,8 +7,9 @@ SELECT * FROM "Meal" WHERE "menuItemId" = ANY(@item_ids::text[]) AND "deletedAt"
 SELECT * FROM "Meal" WHERE "menuItemId" = @item_id AND "outletId" = @outlet_id FOR UPDATE;
 
 -- name: InsertOffering :one
-INSERT INTO "Meal" ("outletId", "menuItemId", "priceMinorOverride", "merchantUpdatedAt", "createdAt", "updatedAt")
-VALUES (@outlet_id, @item_id, sqlc.narg(price), @now, @now, @now) RETURNING "id";
+-- The database refuses an outlet or an item of any other merchant.
+INSERT INTO "Meal" ("outletId", "menuItemId", "merchantId", "priceMinorOverride", "merchantUpdatedAt", "createdAt", "updatedAt")
+VALUES (@outlet_id, @item_id, @merchant_id, sqlc.narg(price), @now, @now, @now) RETURNING "id";
 
 -- name: SetOffering :exec
 -- Offered, withdrawn or priced. The platform's controls and sold out are left.

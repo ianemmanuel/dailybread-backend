@@ -45,7 +45,7 @@ func (q *Queries) ActionReasonByCode(ctx context.Context, arg ActionReasonByCode
 }
 
 const offeringForControl = `-- name: OfferingForControl :one
-SELECT l.id, l."outletId", l."adminStatus", l."adminSuspendedAt", l."adminBannedAt", l."deletedAt", l."merchantUpdatedAt", l."createdAt", l."updatedAt", l."menuItemId", l."priceMinorOverride", l."isAvailable", l."adminHiddenAt" FROM "Meal" l WHERE l."id" = $1 FOR UPDATE
+SELECT l.id, l."outletId", l."adminStatus", l."adminSuspendedAt", l."adminBannedAt", l."deletedAt", l."merchantUpdatedAt", l."createdAt", l."updatedAt", l."menuItemId", l."priceMinorOverride", l."isAvailable", l."adminHiddenAt", l."merchantId" FROM "Meal" l WHERE l."id" = $1 FOR UPDATE
 `
 
 func (q *Queries) OfferingForControl(ctx context.Context, id string) (Meal, error) {
@@ -65,6 +65,7 @@ func (q *Queries) OfferingForControl(ctx context.Context, id string) (Meal, erro
 		&i.PriceMinorOverride,
 		&i.IsAvailable,
 		&i.AdminHiddenAt,
+		&i.MerchantId,
 	)
 	return i, err
 }
