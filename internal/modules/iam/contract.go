@@ -3,6 +3,7 @@ package iam
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/store"
@@ -77,7 +78,12 @@ const (
 	PermMerchantsComplianceRead                      = admin.PermMerchantsComplianceRead
 	PermMerchantsAppealsRead                         = admin.PermMerchantsAppealsRead
 	PermMerchantsProfilesModerate                    = admin.PermMerchantsProfilesModerate
+	PermMerchantsMealsRead                           = admin.PermMerchantsMealsRead
 	PermMerchantsMealsModerate                       = admin.PermMerchantsMealsModerate
+	PermMerchantsMealsEnforce                        = admin.PermMerchantsMealsEnforce
+	PermSettingsFoodTagsRead                         = admin.PermSettingsFoodTagsRead
+	PermSettingsFoodTagsWrite                        = admin.PermSettingsFoodTagsWrite
+	PermSettingsAllergensApprove                     = admin.PermSettingsAllergensApprove
 	PermMerchantsAccountsRead                        = admin.PermMerchantsAccountsRead
 	PermMerchantsAccountsExport                      = admin.PermMerchantsAccountsExport
 	PermMerchantsAccountsSuspend                     = admin.PermMerchantsAccountsSuspend
@@ -255,6 +261,13 @@ func (m *Module) AdminsHolding(ctx context.Context, key PermissionKey, countryID
 // other for ever.
 func (m *Module) AdminsHoldingIn(ctx context.Context, tx store.PgTx, key PermissionKey, countryID string) ([]AdminRef, error) {
 	return admin.EligibleFor(ctx, tx, key, countryID)
+}
+
+// CountryAdminsHoldingIn is AdminsHoldingIn without the GLOBAL admins: those
+// whose scope is this country.
+func (m *Module) CountryAdminsHoldingIn(ctx context.Context, db store.DB, key PermissionKey, countryID string) ([]AdminRef, error) {
+	all, err := admin.EligibleFor(ctx, db, key, countryID)
+	return slices.DeleteFunc(all, func(a AdminRef) bool { return a.Global }), err
 }
 
 // AdminStandingFor judges one admin for key in the country.

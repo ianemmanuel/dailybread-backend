@@ -156,6 +156,29 @@ func OutletIDs(ctx context.Context, db store.DB, merchantID string) ([]string, e
 	return sqlc.New(db).OutletIDsOfMerchant(ctx, merchantID)
 }
 
+// Listed is an outlet as another module's screens name it.
+type Listed struct{ ID, Name, Address, Status string }
+
+// Outlets are a merchant's outlets, the main one first.
+func Outlets(ctx context.Context, db store.DB, merchantID string) ([]Listed, error) {
+	rows, err := sqlc.New(db).ListedOutlets(ctx, merchantID)
+	out := make([]Listed, len(rows))
+	for i, r := range rows {
+		out[i] = Listed{ID: r.ID, Name: r.Name, Address: r.Address, Status: r.Status}
+	}
+	return out, err
+}
+
+// UserEmails are the emails of merchant users, by id: they have no other name.
+func UserEmails(ctx context.Context, db store.DB, ids []string) (map[string]string, error) {
+	rows, err := sqlc.New(db).MerchantUserEmails(ctx, ids)
+	out := make(map[string]string, len(rows))
+	for _, r := range rows {
+		out[r.ID] = r.Email
+	}
+	return out, err
+}
+
 // MerchantPage pages the live merchants' ids, OutletPage the live outlets'.
 func MerchantPage(ctx context.Context, db store.DB, afterID string, limit int) ([]string, error) {
 	return sqlc.New(db).MerchantIDPage(ctx, sqlc.MerchantIDPageParams{AfterID: afterID, PageSize: int32(limit)}) //nolint:gosec // a page

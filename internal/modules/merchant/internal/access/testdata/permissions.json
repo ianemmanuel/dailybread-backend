@@ -25,6 +25,7 @@
     "outlets.read"
   ],
   "STAFF": [
+    "listings.availability.manage",
     "merchant.profile.read",
     "orders.manage",
     "outlets.read"

@@ -461,8 +461,8 @@ func (r *runner) flags() error {
 		"ACCOUNT_SUSPENSION", "We fixed it", r.countryAdmin, r.suspendedMerchant, "OPEN"); err != nil {
 		return err
 	}
-	_, err := r.ins("MenuItem", []string{"merchantId", "name", "basePriceMinor", "reviewStatus"},
-		r.flagMerchant, "Diff Pilau", 45000, "FLAGGED")
+	_, err := r.ins("MenuItem", []string{"merchantId", "name", "basePriceMinor", "status", "reviewStatus"},
+		r.flagMerchant, "Diff Pilau", 45000, "ACTIVE", "FLAGGED")
 	return err
 }
 

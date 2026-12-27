@@ -11,6 +11,7 @@ package merchant
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
@@ -299,6 +300,14 @@ func (*Module) OutletIDsOf(ctx context.Context, db DB, merchantID string) ([]str
 	return subjects.OutletIDs(ctx, db, merchantID)
 }
 
+// ListedOutlet is one of a merchant's outlets: its name, address and lifecycle status.
+type ListedOutlet = subjects.Listed
+
+// OutletsOf are a merchant's outlets, the main one first.
+func (*Module) OutletsOf(ctx context.Context, db DB, merchantID string) ([]ListedOutlet, error) {
+	return subjects.Outlets(ctx, db, merchantID)
+}
+
 // MerchantIDPage pages every live merchant by id, OutletIDPage every live
 // outlet.
 func (*Module) MerchantIDPage(ctx context.Context, db DB, afterID string, limit int) ([]string, error) {
@@ -366,6 +375,42 @@ func (m *Module) OutletsPolicy(pathKey string) auth.Policy {
 // OutletApplicationsPolicy admits who applies for outlets.
 func (m *Module) OutletApplicationsPolicy() auth.Policy {
 	return m.gate.Permission(access.OutletsManage)
+}
+
+// Member is who a gated merchant request acts as.
+type Member = access.Caller
+
+// MemberOf is the member of a request one of this module's policies admitted.
+func (*Module) MemberOf(r *http.Request) Member { return access.From(r) }
+
+// CatalogueRights is what the policies below admit the member to, for an app to
+// show or hide its controls. The policies decide.
+func (*Module) CatalogueRights(m Member) (author, soldOut, soldOutEverywhere bool) {
+	soldOut = m.Can(access.ListingAvailability)
+	return m.Can(access.MenuManage), soldOut, soldOut && m.CoversEveryOutlet()
+}
+
+// UserEmails are the emails of merchant users, by id; an unknown one is absent.
+func (*Module) UserEmails(ctx context.Context, db DB, ids []string) (map[string]string, error) {
+	return subjects.UserEmails(ctx, db, ids)
+}
+
+// CatalogueReadPolicy, CatalogueAuthorPolicy, OutletSoldOutPolicy and
+// EveryOutletSoldOutPolicy gate Catalogue's merchant routes by this module's
+// roles. The merchant must be ACTIVE.
+func (m *Module) CatalogueReadPolicy() auth.Policy { return m.gate.Permission(access.OutletsRead) }
+
+// CatalogueAuthorPolicy admits who writes the menu.
+func (m *Module) CatalogueAuthorPolicy() auth.Policy { return m.gate.Permission(access.MenuManage) }
+
+// OutletSoldOutPolicy admits who marks things sold out at the outlet named in the path.
+func (m *Module) OutletSoldOutPolicy(pathKey string) auth.Policy {
+	return m.gate.OutletPermission(access.ListingAvailability, pathKey)
+}
+
+// EveryOutletSoldOutPolicy admits who marks things sold out at every outlet at once: never STAFF.
+func (m *Module) EveryOutletSoldOutPolicy() auth.Policy {
+	return m.gate.EveryOutlet(access.ListingAvailability)
 }
 
 // Name implements app.Module.

@@ -65,6 +65,13 @@ type Config struct {
 	// need storage then answer 503 STORAGE_NOT_CONFIGURED; a partial set is
 	// a configuration error.
 	ObjectStore ObjectStore
+	// PublicStore is the public media bucket (R2_PUBLIC_*); disabled, the menu's
+	// photo uploads answer 503.
+	PublicStore PublicStore
+	// Storefront is where the customer app is told that what it shows changed
+	// (CUSTOMER_APP_URL, STOREFRONT_REVALIDATE_SECRET); unset, it finds out by
+	// itself within a minute.
+	Storefront Storefront
 	// OSMUserAgent (GEO_USER_AGENT) identifies the ERP's boundary preview to
 	// OpenStreetMap's Nominatim, whose usage policy requires an identifying
 	// User-Agent. Optional; a generic one is used when unset.
@@ -213,6 +220,10 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	store, storeErrs := loadObjectStore(get)
 	cfg.ObjectStore = store
+	public, publicErrs := loadPublicStore(get)
+	cfg.PublicStore = public
+	errs = append(errs, publicErrs...)
+	cfg.Storefront = Storefront{URL: strings.TrimRight(get("CUSTOMER_APP_URL", ""), "/"), Secret: get("STOREFRONT_REVALIDATE_SECRET", "")}
 	errs = append(errs, storeErrs...)
 
 	cfg.MerchantAppURL = strings.TrimRight(get("MERCHANT_APP_URL", "http://localhost:3000"), "/")

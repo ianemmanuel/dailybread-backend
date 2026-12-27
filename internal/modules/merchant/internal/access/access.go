@@ -5,7 +5,8 @@
 //
 // There are exactly three roles and no custom roles. A MERCHANT_ADMIN is
 // the merchant-wide administrator over every outlet; an OUTLET_MANAGER runs
-// the outlets in its scope; STAFF handles orders at the outlets in its scope.
+// the outlets in its scope; STAFF handles orders, and marks items sold out, at
+// the outlets in its scope.
 package access
 
 import (
@@ -74,8 +75,11 @@ var table = map[Role][]Permission{
 		MerchantProfileRead, OutletsRead, OutletAvailabilityManage, OutletHoursManage,
 		ListingAvailability, OrdersManage,
 	},
+	// Staff mark items sold out at the outlets they are assigned to (menu PLAN
+	// §3.4). They pause no outlet, and never switch something off for all of them
+	// (Gate.EveryOutlet).
 	Staff: {
-		MerchantProfileRead, OutletsRead, OrdersManage,
+		MerchantProfileRead, OutletsRead, ListingAvailability, OrdersManage,
 	},
 }
 

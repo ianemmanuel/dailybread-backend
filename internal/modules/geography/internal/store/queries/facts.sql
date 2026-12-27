@@ -2,8 +2,11 @@
 -- on the caller's connection.
 
 -- name: CountryFacts :one
-SELECT "id", "name", "slug", COALESCE("timezones"[1], 'UTC')::text AS "timezone", "outletInspectionPolicy"::text AS "inspectionPolicy"
-FROM "Country" WHERE "id" = @id;
+-- The currency as the Express backend resolves it (getCurrenciesForCountries);
+-- one that is not a row of "Currency" is not configured, and has no code here.
+SELECT c."id", c."name", c."slug", COALESCE(c."timezones"[1], 'UTC')::text AS "timezone", c."outletInspectionPolicy"::text AS "inspectionPolicy",
+       u."code" AS "currencyCode", COALESCE(u."symbol", c."currencySymbol", u."code", '')::text AS "currencySymbol", u."minorUnitDigits" AS "currencyDigits"
+FROM "Country" c LEFT JOIN "Currency" u ON u."code" = COALESCE(c."currencyCode", c."currency") WHERE c."id" = @id;
 
 -- name: CountryIDOfSlug :one
 SELECT "id" FROM "Country" WHERE "slug" = @slug;

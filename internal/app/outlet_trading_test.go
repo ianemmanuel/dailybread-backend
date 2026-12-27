@@ -65,17 +65,18 @@ func TestSellableListings(t *testing.T) {
 		"taken off":               {`UPDATE "Meal" SET "deletedAt" = now() WHERE "id" = $1`, 0},
 		"hidden by an admin":      {`UPDATE "Meal" SET "adminHiddenAt" = now() WHERE "id" = $1`, 0},
 		"suspended by an admin":   {`UPDATE "Meal" SET "adminStatus" = 'SUSPENDED' WHERE "id" = $1`, 0},
-		"dish archived":           {`UPDATE "MenuItem" SET "isArchived" = true WHERE "id" = (SELECT "menuItemId" FROM "Meal" WHERE "id" = $1)`, 0},
+		"dish archived":           {`UPDATE "MenuItem" SET "status" = 'ARCHIVED' WHERE "id" = (SELECT "menuItemId" FROM "Meal" WHERE "id" = $1)`, 0},
+		"dish still a draft":      {`UPDATE "MenuItem" SET "status" = 'DRAFT' WHERE "id" = (SELECT "menuItemId" FROM "Meal" WHERE "id" = $1)`, 0},
 		"dish flagged":            {`UPDATE "MenuItem" SET "reviewStatus" = 'FLAGGED' WHERE "id" = (SELECT "menuItemId" FROM "Meal" WHERE "id" = $1)`, 0},
 		"dish banned":             {`UPDATE "MenuItem" SET "adminStatus" = 'BANNED' WHERE "id" = (SELECT "menuItemId" FROM "Meal" WHERE "id" = $1)`, 0},
-		"an option of it flagged": {`INSERT INTO "MenuItemModifierGroup" ("menuItemId","groupId") SELECT "menuItemId", '` + group + `' FROM "Meal" WHERE "id" = $1`, 0},
+		"an option of it flagged": {`INSERT INTO "MenuItemModifierGroup" ("menuItemId","groupId","merchantId") SELECT "menuItemId", '` + group + `', '` + m + `' FROM "Meal" WHERE "id" = $1`, 0},
 	} {
 		o := f.outlet(m, "ACTIVE")
 		l := f.listing(m, o)
 		if c.sql != "" {
 			f.exec(c.sql, l)
 		}
-		got, err := outletCatalogue{f.m.meals}.SellableListings(t.Context(), f.db, []string{o})
+		got, err := outletCatalogue{f.m.catalogue}.SellableListings(t.Context(), f.db, []string{o})
 		if err != nil || got[o] != c.want {
 			t.Errorf("%s: %d, %v; want %d", name, got[o], err, c.want)
 		}

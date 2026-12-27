@@ -60,15 +60,15 @@ func isHealthProbe(r *http.Request) bool { return r.URL.Path == "/health" || r.U
 func isWebhook(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/webhooks/") }
 
 var (
-	menuWrite      = regexp.MustCompile(`^/api/merchant/v1/menu/(items|menus)$`)
-	menuUpdate     = regexp.MustCompile(`^/api/merchant/v1/menu/(items|menus)/[^/]+$`)
+	itemWrite      = regexp.MustCompile(`^/api/merchant/v1/catalogue/(items|images/uploads)$`)
+	itemUpdate     = regexp.MustCompile(`^/api/merchant/v1/catalogue/items/[^/]+$`)
 	cuisineImage   = regexp.MustCompile(`^/api/admin/v1/food-tags/cuisines/[^/]+/image$`)
 	heroPromotions = regexp.MustCompile(`^/api/admin/v1/marketing/hero-promotions(/[^/]+)?$`)
 	clerkAction    = regexp.MustCompile(`^/api/admin/v1/users/[^/]+/(invite|suspend|reinstate|deactivate)$`)
 )
 
 // isExpensiveRoute is Express's isExpensiveRoute, so a route moved to Go
-// keeps its tier.
+// keeps its tier: uploads, exports, and writes that process photographs.
 func isExpensiveRoute(r *http.Request) bool {
 	p, m := strings.TrimRight(r.URL.Path, "/"), r.Method
 	switch {
@@ -76,9 +76,9 @@ func isExpensiveRoute(r *http.Request) bool {
 		return true
 	case m == http.MethodGet && strings.HasSuffix(p, "/export"):
 		return true
-	case m == http.MethodPost && menuWrite.MatchString(p):
+	case m == http.MethodPost && itemWrite.MatchString(p):
 		return true
-	case m == http.MethodPut && menuUpdate.MatchString(p) && !strings.HasSuffix(p, "/order"):
+	case m == http.MethodPut && itemUpdate.MatchString(p) && !strings.HasSuffix(p, "/order"):
 		return true
 	case m == http.MethodPut && cuisineImage.MatchString(p):
 		return true

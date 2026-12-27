@@ -22,7 +22,7 @@ cutover.
 | `ConsumerAccount` | iam (principal; `fullName`, `phone`, `countryId` are Customer's, see below) | Express | 8C (read) |
 | `ClerkWebhookEvent` | iam (the webhook inbox) | Go only | 8E |
 | `OutboxMessage` | platform/outbox (generic; each module owns its topics; iam: the admin Clerk revocations; geography: `geography.country.changed`, `geography.marketplace_area.changed`, `geography.operational_zone.changed`, `geography.restriction.changed`, `geography.outlets.left_outside` (slice 9)) | Go only | recon 05 PR B |
-| `AuditLog` | (audit; Express) | Express; **Go appends only**: system entries (below), the admin identity writes (8F-2), the Country writes (geography slice 4), the MarketplaceArea writes (slice 5) | 8E |
+| `AuditLog` | (audit; Express) | Express; **Go appends only**: system entries (below), the admin identity writes (8F-2), the Country writes (geography slice 4), the MarketplaceArea writes (slice 5), every catalogue write, a merchant's own in `merchantUserId` (menu Part 1) | 8E |
 | `MerchantPayoutAccount` | finance | **Express**. Go writes nothing here and only its Finance module reads it (whether a merchant has a verified account) | 8C/8D (read) |
 | `PayoutAccountProof` | finance | **Express** (`merchant.payoutProof.ts`). Go writes nothing here and only its Finance module reads it (a count per document type); the Part 3 migration copied the proofs out of `MerchantDocument` with their ids | merchant Part 3 |
 | `MerchantApplication`, `MerchantAppeal` | merchant (`merchant/internal/applications`, `appeals`) | **Go (merchant), sole writer** (PLAN 2.3, 2.6; DailyBread `merchant-writes.guard.test.ts`) | merchant Part 2 |
@@ -38,7 +38,10 @@ cutover.
 | `OutletReadinessPolicy` | merchant (`merchant/internal/readiness`) | **Go (merchant), sole writer.** A policy is ended, never deleted | merchant Part 4 |
 | `BusinessCategory`, `BusinessCategoryCountry`, `OperatingFormat`, `OperatingFormatCountry` | merchant | Created by merchant Part 1's migration; read by the profile (1.7). `OperatingFormat` and `OperatingFormatCountry` have Go CRUD since Part 2 (`merchant/internal/formats`); the Express seed only creates missing formats. The business categories have none yet (G-6) | merchant Part 1 (schema), Part 2 (formats) |
 | `MerchantAccount.countryId`, `Outlet` points (read) | merchant (`merchant/internal/store`, `queries/outlets.sql`), for geography through the interfaces Geography declares and Merchant implements: `geography.MerchantCountries` (`MerchantCountry`) and `geography.OutletLocations` (`OutletLocations`, non-deleted outlets by country). Geography stores no outlet data. `Outlet.cityId` has `Outlet_cityId_fkey` (RESTRICT) since migration `20261216113801`; Express checks the city's country | Express | geography slice 9 (read) |
-| `MenuItem` | meals | Express | 8D (read) |
+| `MenuItem`, `MenuItemImage`, `MenuItemCuisine`, `MenuItemDietaryTag`, `MenuItemAllergen`, `MenuItemModifierGroup`, `ModifierGroup`, `ModifierOption`, `AddOn`, `AddOnAllergen`, `MenuSection`, `Meal`, `MealEscalation` | catalogue (`catalogue/internal/store`) | **Go (catalogue), sole writer** (`TestGoIsTheSoleWriterOf`; DailyBread `catalogue-writes.guard.test.ts`). Express reads them for the storefront, carts, meal-plan menus and offers | menu Part 1 |
+| `MenuItemType`, `Allergen`, `AllergenCountry`, `CountryAllergenReview` | catalogue (`catalogue/internal/taxonomy`) | **Go only** | menu Part 1 |
+| `Menu`, `MenuMeal` | none yet | Express, until menu Part 2 replaces them | — |
+| `Cuisine`, `CuisineCountry`, `DietaryTag`, `DietaryTagCountry`, `AdminActionReason` | catalogue (read: what a merchant may choose, and why an admin acted) | Express | menu Part 1 (read) |
 | `Country` | geography | **Go (geography), sole writer** (below); Express reads | geography slice 4 |
 | `City` | geography (`geography/internal/store`, `queries/cities.sql`); Merchant Management counts its outlets and Compliance its document types per city through interfaces Geography declares (`CityOutlets`, `CityDocumentTypes`) | **Go (geography), sole writer** (`TestGoIsTheSoleWriterOf`, `city-writes.guard.test.ts`); Express reads (outlet and document-type validation; since slice 13 no admin scope is a City). No delete (`TestCitiesAreNeverDeleted`). Since slice 12 a locality only: the legacy columns are dropped and deactivation details come from its `city.deactivated` `AuditLog` row | geography slices 11, 12 |
 | `MarketplaceArea`, `GeographyRevision` | geography (`geography/internal/store`, `queries/areas.sql`) | **Go only** writes them (`marketplace-area-writes.guard.test.ts`). `GeographyRevision` is append-only (`TestGeographyRevisionIsAppendOnly`). **Reads outside Geography (slice 13):** IAM reads `MarketplaceArea` (`id`, `countryId`, `name`, `authorizedAt`, `retiredAt`) to resolve, assign and label a MARKET admin scope; Express reads the same `countryId`, `authorizedAt`, `retiredAt` (and nothing else) in `loadAdminUser` to revalidate a MARKET scope on every request. Neither ever decides a geography rule from it | geography slices 5, 13 |
@@ -191,7 +194,7 @@ the inspections. Express keeps no writer, route or job for them.
   and every five minutes for what time alone changes
   (`job:compliance-outlet-clearance`). The column default is
   `PENDING_DOCUMENTS`. The hold and recompute routes of Part 1 are gone.
-- **Notifications.** Compliance inserts rows into `MerchantNotification` and
+- **Notifications.** Catalogue (its verdicts and sanctions) and Compliance insert rows into `MerchantNotification` and
   `AdminNotification` in its own transactions (insert only; a
   reminder is sent once per step because the document row records the last
   one, and a coming requirement is announced once because Compliance reads back
@@ -225,6 +228,6 @@ clearance route, and Express's read of `OutletInspection`):
 | Read | Used for |
 |---|---|
 | `POST /internal/v1/customer/outlets/trading` (`X-Internal-Secret`, never gateway-routed; client `apps/backend/src/lib/outlets`, fails closed) | Which outlets a customer may be offered, whether each is open, and its effective profile. Customer's route, asking Merchant Management; ends when customer browsing moves to Go |
-| `Outlet.status`, `reviewStatus`, `clearanceStatus` (display only) | The ERP's listing pages, which the meals module of Express still serves |
+| `Outlet.status`, `reviewStatus`, `clearanceStatus` (display only) | The ERP's offering pages (Go's Catalogue reads them) |
 | `MerchantComplianceCase` | The Compliance dot of Express's admin session |
 | `DocumentTypeConfig` where the scope is `PAYOUT_ACCOUNT` | Finance: which proof a country asks for |

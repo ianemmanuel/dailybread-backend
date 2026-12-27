@@ -17,6 +17,8 @@ const (
 	PermMerchantsAppealsRead      PermissionKey = "merchants:appeals:read"
 	PermMerchantsProfilesModerate PermissionKey = "merchants:profiles:moderate"
 	PermMerchantsMealsModerate    PermissionKey = "merchants:meals:moderate"
+	PermMerchantsMealsRead        PermissionKey = "merchants:meals:read"
+	PermMerchantsMealsEnforce     PermissionKey = "merchants:meals:enforce"
 	// Reviewer availability (8F-2d, A2/A3).
 	PermMerchantsReviewersManageAvailability PermissionKey = "merchants:reviewers:manage_availability"
 	// Merchant Management Part 1: the merchant and outlet lifecycle in Go.
@@ -100,6 +102,12 @@ const (
 	// Geographic restrictions (geography slice 7; keys in the catalog since slice 5).
 	PermSettingsRestrictionsRead  PermissionKey = "settings:restrictions:read"
 	PermSettingsRestrictionsWrite PermissionKey = "settings:restrictions:write"
+
+	// Catalogue's reference data: item types and allergens share the food tags'
+	// keys; approving a country's allergen list is a legal statement, so its own.
+	PermSettingsFoodTagsRead     PermissionKey = "settings:food_tags:read"
+	PermSettingsFoodTagsWrite    PermissionKey = "settings:food_tags:write"
+	PermSettingsAllergensApprove PermissionKey = "settings:allergens:approve"
 )
 
 // GoPermissionKeys lists every key above.
@@ -115,6 +123,11 @@ var GoPermissionKeys = []PermissionKey{
 	PermMerchantsAppealsRead,
 	PermMerchantsProfilesModerate,
 	PermMerchantsMealsModerate,
+	PermMerchantsMealsRead,
+	PermMerchantsMealsEnforce,
+	PermSettingsFoodTagsRead,
+	PermSettingsFoodTagsWrite,
+	PermSettingsAllergensApprove,
 	PermMerchantsReviewersManageAvailability,
 	PermMerchantsAccountsRead,
 	PermMerchantsAccountsExport,
