@@ -47,6 +47,15 @@ func (s StoreStatus) MerchantStatus(ctx context.Context, merchantID string) (str
 	return s.Store.Q.EffectiveMerchantStatus(ctx, sqlc.EffectiveMerchantStatusParams{MerchantID: merchantID, Now: store.TS(now)})
 }
 
+// Active reports whether a merchant may trade at a time, by the same reading.
+func Active(ctx context.Context, db store.DB, merchantID string, at time.Time) (bool, error) {
+	status, err := sqlc.New(db).EffectiveMerchantStatus(ctx, sqlc.EffectiveMerchantStatusParams{MerchantID: merchantID, Now: store.TS(at)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return status == "ACTIVE", err
+}
+
 // Caller is the member a gated request acts as.
 type Caller struct {
 	MerchantUserID string
@@ -60,10 +69,6 @@ func (c Caller) Can(p Permission) bool { return Has(c.Role, p) }
 
 // CoversOutlet reports whether the caller's scope includes the outlet.
 func (c Caller) CoversOutlet(id string) bool { return c.Outlets.Covers(id) }
-
-// CoversEveryOutlet reports whether the caller may make a change that reaches
-// every outlet at once (Gate.EveryOutlet).
-func (c Caller) CoversEveryOutlet() bool { return c.Outlets.All && c.Role != Staff }
 
 // From is the caller of a request a Gate policy admitted (it re-reads the
 // resolved actor; no database access).
@@ -110,21 +115,6 @@ func (g Gate) Permission(p Permission) auth.Policy {
 // not exist (out-of-scope ids are never 403).
 func (g Gate) OutletPermission(p Permission, pathKey string) auth.Policy {
 	return g.policy("merchant-permission:"+string(p)+":outlet", p, pathKey, false)
-}
-
-// EveryOutlet is Permission for a change that reaches every outlet at once: the
-// member must cover them all, and STAFF never do, whatever their scope (their
-// permissions are for one outlet at a time).
-func (g Gate) EveryOutlet(p Permission) auth.Policy {
-	return auth.Gated("merchant-permission:"+string(p)+":every-outlet", func(r *http.Request) error {
-		if err := g.admit(r, p, "", false); err != nil {
-			return err
-		}
-		if !From(r).CoversEveryOutlet() {
-			return ErrForbidden
-		}
-		return nil
-	})
 }
 
 // Documents is Permission (OutletPermission with a pathKey) for the documents

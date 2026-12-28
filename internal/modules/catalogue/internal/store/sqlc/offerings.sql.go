@@ -12,15 +12,17 @@ import (
 )
 
 const insertOffering = `-- name: InsertOffering :one
-INSERT INTO "Meal" ("outletId", "menuItemId", "merchantId", "priceMinorOverride", "merchantUpdatedAt", "createdAt", "updatedAt")
-VALUES ($1, $2, $3, $4, $5, $5, $5) RETURNING "id"
+INSERT INTO "Meal" ("outletId", "menuItemId", "merchantId", "priceMinorOverride", "priceAdjustmentMinor", "priceAdjustmentBps", "merchantUpdatedAt", "createdAt", "updatedAt")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $7) RETURNING "id"
 `
 
 type InsertOfferingParams struct {
 	OutletID   string
 	ItemID     string
 	MerchantID string
-	Price      pgtype.Int4
+	Exact      pgtype.Int4
+	Fixed      pgtype.Int4
+	Bps        pgtype.Int4
 	Now        pgtype.Timestamp
 }
 
@@ -30,7 +32,9 @@ func (q *Queries) InsertOffering(ctx context.Context, arg InsertOfferingParams) 
 		arg.OutletID,
 		arg.ItemID,
 		arg.MerchantID,
-		arg.Price,
+		arg.Exact,
+		arg.Fixed,
+		arg.Bps,
 		arg.Now,
 	)
 	var id string
@@ -38,8 +42,40 @@ func (q *Queries) InsertOffering(ctx context.Context, arg InsertOfferingParams) 
 	return id, err
 }
 
+const itemsAtOutlet = `-- name: ItemsAtOutlet :many
+SELECT i."id" FROM "Meal" l JOIN "MenuItem" i ON i."id" = l."menuItemId" LEFT JOIN "MenuSection" s ON s."id" = i."sectionId"
+WHERE l."outletId" = $1 AND l."merchantId" = $2 AND l."deletedAt" IS NULL AND i."deletedAt" IS NULL
+ORDER BY s."position" NULLS LAST, s."name", i."position", i."name", i."id"
+`
+
+type ItemsAtOutletParams struct {
+	OutletID   string
+	MerchantID string
+}
+
+// What an outlet offers, in the order of the merchant.
+func (q *Queries) ItemsAtOutlet(ctx context.Context, arg ItemsAtOutletParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, itemsAtOutlet, arg.OutletID, arg.MerchantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const offeringAtForUpdate = `-- name: OfferingAtForUpdate :one
-SELECT id, "outletId", "adminStatus", "adminSuspendedAt", "adminBannedAt", "deletedAt", "merchantUpdatedAt", "createdAt", "updatedAt", "menuItemId", "priceMinorOverride", "isAvailable", "adminHiddenAt", "merchantId" FROM "Meal" WHERE "menuItemId" = $1 AND "outletId" = $2 FOR UPDATE
+SELECT id, "outletId", "adminStatus", "adminSuspendedAt", "adminBannedAt", "deletedAt", "merchantUpdatedAt", "createdAt", "updatedAt", "menuItemId", "priceMinorOverride", "isAvailable", "adminHiddenAt", "merchantId", "priceAdjustmentMinor", "priceAdjustmentBps", "soldOutUntil", "sectionId" FROM "Meal" WHERE "menuItemId" = $1 AND "outletId" = $2 FOR UPDATE
 `
 
 type OfferingAtForUpdateParams struct {
@@ -66,12 +102,16 @@ func (q *Queries) OfferingAtForUpdate(ctx context.Context, arg OfferingAtForUpda
 		&i.IsAvailable,
 		&i.AdminHiddenAt,
 		&i.MerchantId,
+		&i.PriceAdjustmentMinor,
+		&i.PriceAdjustmentBps,
+		&i.SoldOutUntil,
+		&i.SectionId,
 	)
 	return i, err
 }
 
 const offeringForUpdate = `-- name: OfferingForUpdate :one
-SELECT l.id, l."outletId", l."adminStatus", l."adminSuspendedAt", l."adminBannedAt", l."deletedAt", l."merchantUpdatedAt", l."createdAt", l."updatedAt", l."menuItemId", l."priceMinorOverride", l."isAvailable", l."adminHiddenAt", l."merchantId", i."name" AS "itemName" FROM "Meal" l JOIN "MenuItem" i ON i."id" = l."menuItemId"
+SELECT l.id, l."outletId", l."adminStatus", l."adminSuspendedAt", l."adminBannedAt", l."deletedAt", l."merchantUpdatedAt", l."createdAt", l."updatedAt", l."menuItemId", l."priceMinorOverride", l."isAvailable", l."adminHiddenAt", l."merchantId", l."priceAdjustmentMinor", l."priceAdjustmentBps", l."soldOutUntil", l."sectionId", i."name" AS "itemName" FROM "Meal" l JOIN "MenuItem" i ON i."id" = l."menuItemId"
 WHERE l."id" = $1 AND l."outletId" = $2 AND l."deletedAt" IS NULL AND i."merchantId" = $3 AND i."deletedAt" IS NULL
 FOR UPDATE OF l
 `
@@ -83,21 +123,25 @@ type OfferingForUpdateParams struct {
 }
 
 type OfferingForUpdateRow struct {
-	ID                 string
-	OutletId           string
-	AdminStatus        MealStatus
-	AdminSuspendedAt   pgtype.Timestamp
-	AdminBannedAt      pgtype.Timestamp
-	DeletedAt          pgtype.Timestamp
-	MerchantUpdatedAt  pgtype.Timestamp
-	CreatedAt          pgtype.Timestamp
-	UpdatedAt          pgtype.Timestamp
-	MenuItemId         string
-	PriceMinorOverride pgtype.Int4
-	IsAvailable        bool
-	AdminHiddenAt      pgtype.Timestamp
-	MerchantId         string
-	ItemName           string
+	ID                   string
+	OutletId             string
+	AdminStatus          MealStatus
+	AdminSuspendedAt     pgtype.Timestamp
+	AdminBannedAt        pgtype.Timestamp
+	DeletedAt            pgtype.Timestamp
+	MerchantUpdatedAt    pgtype.Timestamp
+	CreatedAt            pgtype.Timestamp
+	UpdatedAt            pgtype.Timestamp
+	MenuItemId           string
+	PriceMinorOverride   pgtype.Int4
+	IsAvailable          bool
+	AdminHiddenAt        pgtype.Timestamp
+	MerchantId           string
+	PriceAdjustmentMinor pgtype.Int4
+	PriceAdjustmentBps   pgtype.Int4
+	SoldOutUntil         pgtype.Timestamp
+	SectionId            pgtype.Text
+	ItemName             string
 }
 
 func (q *Queries) OfferingForUpdate(ctx context.Context, arg OfferingForUpdateParams) (OfferingForUpdateRow, error) {
@@ -118,13 +162,17 @@ func (q *Queries) OfferingForUpdate(ctx context.Context, arg OfferingForUpdatePa
 		&i.IsAvailable,
 		&i.AdminHiddenAt,
 		&i.MerchantId,
+		&i.PriceAdjustmentMinor,
+		&i.PriceAdjustmentBps,
+		&i.SoldOutUntil,
+		&i.SectionId,
 		&i.ItemName,
 	)
 	return i, err
 }
 
 const offeringsOfItems = `-- name: OfferingsOfItems :many
-SELECT id, "outletId", "adminStatus", "adminSuspendedAt", "adminBannedAt", "deletedAt", "merchantUpdatedAt", "createdAt", "updatedAt", "menuItemId", "priceMinorOverride", "isAvailable", "adminHiddenAt", "merchantId" FROM "Meal" WHERE "menuItemId" = ANY($1::text[]) AND "deletedAt" IS NULL ORDER BY "menuItemId", "outletId"
+SELECT id, "outletId", "adminStatus", "adminSuspendedAt", "adminBannedAt", "deletedAt", "merchantUpdatedAt", "createdAt", "updatedAt", "menuItemId", "priceMinorOverride", "isAvailable", "adminHiddenAt", "merchantId", "priceAdjustmentMinor", "priceAdjustmentBps", "soldOutUntil", "sectionId" FROM "Meal" WHERE "menuItemId" = ANY($1::text[]) AND "deletedAt" IS NULL ORDER BY "menuItemId", "outletId"
 `
 
 // Where items are offered now.
@@ -152,6 +200,10 @@ func (q *Queries) OfferingsOfItems(ctx context.Context, itemIds []string) ([]Mea
 			&i.IsAvailable,
 			&i.AdminHiddenAt,
 			&i.MerchantId,
+			&i.PriceAdjustmentMinor,
+			&i.PriceAdjustmentBps,
+			&i.SoldOutUntil,
+			&i.SectionId,
 		); err != nil {
 			return nil, err
 		}
@@ -164,12 +216,15 @@ func (q *Queries) OfferingsOfItems(ctx context.Context, itemIds []string) ([]Mea
 }
 
 const setOffering = `-- name: SetOffering :exec
-UPDATE "Meal" SET "deletedAt" = $1, "priceMinorOverride" = $2, "merchantUpdatedAt" = $3, "updatedAt" = $3 WHERE "id" = $4
+UPDATE "Meal" SET "deletedAt" = $1, "priceMinorOverride" = $2, "priceAdjustmentMinor" = $3, "priceAdjustmentBps" = $4,
+  "merchantUpdatedAt" = $5, "updatedAt" = $5 WHERE "id" = $6
 `
 
 type SetOfferingParams struct {
 	DeletedAt pgtype.Timestamp
-	Price     pgtype.Int4
+	Exact     pgtype.Int4
+	Fixed     pgtype.Int4
+	Bps       pgtype.Int4
 	Now       pgtype.Timestamp
 	ID        string
 }
@@ -178,7 +233,9 @@ type SetOfferingParams struct {
 func (q *Queries) SetOffering(ctx context.Context, arg SetOfferingParams) error {
 	_, err := q.db.Exec(ctx, setOffering,
 		arg.DeletedAt,
-		arg.Price,
+		arg.Exact,
+		arg.Fixed,
+		arg.Bps,
 		arg.Now,
 		arg.ID,
 	)
@@ -186,16 +243,38 @@ func (q *Queries) SetOffering(ctx context.Context, arg SetOfferingParams) error 
 }
 
 const setOfferingAvailability = `-- name: SetOfferingAvailability :exec
-UPDATE "Meal" SET "isAvailable" = $1, "merchantUpdatedAt" = $2, "updatedAt" = $2 WHERE "id" = $3
+UPDATE "Meal" SET "isAvailable" = $1, "soldOutUntil" = $2, "merchantUpdatedAt" = $3, "updatedAt" = $3 WHERE "id" = $4
 `
 
 type SetOfferingAvailabilityParams struct {
 	IsAvailable bool
+	Until       pgtype.Timestamp
 	Now         pgtype.Timestamp
 	ID          string
 }
 
+// until: when it is back by itself; NULL is until somebody says so.
 func (q *Queries) SetOfferingAvailability(ctx context.Context, arg SetOfferingAvailabilityParams) error {
-	_, err := q.db.Exec(ctx, setOfferingAvailability, arg.IsAvailable, arg.Now, arg.ID)
+	_, err := q.db.Exec(ctx, setOfferingAvailability,
+		arg.IsAvailable,
+		arg.Until,
+		arg.Now,
+		arg.ID,
+	)
+	return err
+}
+
+const setOfferingSection = `-- name: SetOfferingSection :exec
+UPDATE "Meal" SET "sectionId" = $1, "merchantUpdatedAt" = $2, "updatedAt" = $2 WHERE "id" = $3
+`
+
+type SetOfferingSectionParams struct {
+	SectionID pgtype.Text
+	Now       pgtype.Timestamp
+	ID        string
+}
+
+func (q *Queries) SetOfferingSection(ctx context.Context, arg SetOfferingSectionParams) error {
+	_, err := q.db.Exec(ctx, setOfferingSection, arg.SectionID, arg.Now, arg.ID)
 	return err
 }

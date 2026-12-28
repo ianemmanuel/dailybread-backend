@@ -57,6 +57,9 @@ func (h *Handlers) Context(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if outlets, err = h.Timed(ctx, m.MerchantID, outlets); err != nil {
+		return err
+	}
 	sections, err := q.SectionsOf(ctx, m.MerchantID)
 	if err != nil {
 		return err
@@ -92,12 +95,13 @@ func (h *Handlers) Context(w http.ResponseWriter, r *http.Request) error {
 		Capabilities map[string]bool `json:"capabilities"`
 		Limits       map[string]int  `json:"limits"`
 	}{Currency: at.Currency, Outlets: outlets, Sections: []core.Ref{}, Types: []core.Ref{}, Cuisines: []option{}, DietaryTags: []option{}, Allergens: []option{},
-		Capabilities: map[string]bool{"author": m.Author, "soldOut": m.SoldOut, "soldOutEverywhere": m.SoldOutEverywhere},
+		Capabilities: map[string]bool{"author": m.Author, "soldOut": m.SoldOut, "soldOutEverywhere": m.Author},
 		Limits: map[string]int{"images": rules.MaxImages, "cuisines": rules.MaxCuisines, "dietaryTags": rules.MaxDietaryTags, "groupsPerItem": rules.MaxGroupsPerItem,
 			"choicesPerGroup": rules.MaxChoicesPerGroup, "name": rules.MaxName, "description": rules.MaxDescription, "portionSize": rules.MaxPortion,
 			"ingredients": rules.MaxIngredients, "prepTimeMinutes": rules.MaxPrepMinutes, "groupName": rules.MaxGroupName, "groupDescription": rules.MaxGroupDescription,
 			"choiceName": rules.MaxChoiceName, "addOnName": rules.MaxAddOnName, "addOnDescription": rules.MaxAddOnDescription, "sectionName": rules.MaxSectionName,
-			"priceMinor": rules.MaxPriceMinor}}
+			"priceMinor": rules.MaxPriceMinor, "slotsPerCombo": rules.MaxSlots, "itemsPerSlot": rules.MaxSlotItems, "slotName": rules.MaxSlotName,
+			"menuName": rules.MaxMenuName, "menuDescription": rules.MaxMenuDescription, "menuItems": rules.MaxMenuItems, "menuWindows": rules.MaxMenuWindows, "menuDates": rules.MaxMenuDates}}
 	for _, s := range sections {
 		out.Sections = append(out.Sections, core.Ref{ID: s.ID, Name: s.Name})
 	}
@@ -192,7 +196,21 @@ type photo struct {
 	UploadID string `json:"uploadId"`
 }
 
+// slot is one part of a combo as submitted; id is the one it has already.
+type slot struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Required bool   `json:"required"`
+	Items    []struct {
+		ItemID        string `json:"itemId"`
+		UpchargeMinor *int   `json:"upchargeMinor"`
+	} `json:"items"`
+}
+
 type body struct {
+	// IsCombo makes a new item a combo; an item never becomes one, or stops being one.
+	IsCombo           bool               `json:"isCombo"`
+	Slots             []slot             `json:"slots"`
 	Name              string             `json:"name"`
 	Description       *string            `json:"description"`
 	PortionSize       *string            `json:"portionSize"`
@@ -208,12 +226,14 @@ type body struct {
 	Images            []photo            `json:"images"`
 	ExpectedUpdatedAt *httpx.Time        `json:"expectedUpdatedAt"`
 	Offerings         []offerings.Change `json:"offerings"` // on create only
+	// AcknowledgedChanges are the scheduled changes the merchant was shown.
+	AcknowledgedChanges []string `json:"acknowledgedChanges"`
 
 	price int
 }
 
 var fields = []string{"name", "description", "portionSize", "ingredients", "prepTimeMinutes", "basePriceMinor", "typeId", "sectionId", "allergens",
-	"cuisineIds", "dietaryTagIds", "groupIds", "images"}
+	"cuisineIds", "dietaryTagIds", "groupIds", "slots", "images"}
 
 // clean checks what needs no database.
 func (b *body) clean() (err error) {
@@ -243,6 +263,9 @@ func (b *body) clean() (err error) {
 	}
 	if b.GroupIDs = rules.Unique(b.GroupIDs); len(b.GroupIDs) > rules.MaxGroupsPerItem {
 		return refuse(http.StatusBadRequest, "TOO_MANY_GROUPS", "An item can use up to "+strconv.Itoa(rules.MaxGroupsPerItem)+" groups.")
+	}
+	if err = b.cleanSlots(); err != nil {
+		return err
 	}
 	if len(b.Images) > rules.MaxImages {
 		return errImages
@@ -321,7 +344,7 @@ func (h *Handlers) save(ctx context.Context, m core.Member, id string, b *body) 
 		if _, _, err := h.write(ctx, m, country, id, b, pending, true); !errors.Is(err, core.ErrPreview) && !errors.Is(err, core.ErrSame) {
 			return "", err
 		}
-		if published, err = h.Images.Publish(ctx, m.MerchantID, uploads); err != nil {
+		if published, err = h.Images.Publish(ctx, m.MerchantID, uploads, images.ItemEdge); err != nil {
 			return "", err
 		}
 	}
@@ -348,7 +371,7 @@ func (h *Handlers) write(ctx context.Context, m core.Member, country, id string,
 		var before map[string]any
 		var err error
 		if creating {
-			if item, err = c.Q.InsertItem(ctx, sqlc.InsertItemParams{MerchantID: m.MerchantID, Name: b.Name, BasePriceMinor: int32(b.price), Now: store.TS(c.Now)}); err != nil { //nolint:gosec // bounded
+			if item, err = c.Q.InsertItem(ctx, sqlc.InsertItemParams{MerchantID: m.MerchantID, Name: b.Name, BasePriceMinor: int32(b.price), IsCombo: b.IsCombo, Now: store.TS(c.Now)}); err != nil { //nolint:gosec // bounded
 				return err
 			}
 			id = item.ID
@@ -358,13 +381,16 @@ func (h *Handlers) write(ctx context.Context, m core.Member, country, id string,
 				}
 			}()
 		} else {
-			if item, err = lock(ctx, c, id); err != nil {
+			if item, err = Lock(ctx, c, id); err != nil {
 				return err
 			}
 			if err = core.Same(b.ExpectedUpdatedAt, item.UpdatedAt.Time); err != nil {
 				return err
 			}
 			if before, err = h.snapshot(ctx, c.Q, id); err != nil {
+				return err
+			}
+			if err = unscheduled(ctx, c, item, b.price, b.AcknowledgedChanges); err != nil {
 				return err
 			}
 		}
@@ -386,10 +412,8 @@ func (h *Handlers) write(ctx context.Context, m core.Member, country, id string,
 		if err = c.Recheck(ctx, []string{id}, false); err != nil {
 			return err
 		}
-		if item.Status == rules.Active {
-			if err = ready(ctx, c, id); err != nil {
-				return err
-			}
+		if err = holds(ctx, c, item); err != nil {
+			return err
 		}
 		after, err := h.snapshot(ctx, c.Q, id)
 		if err != nil {
@@ -406,7 +430,7 @@ func (h *Handlers) write(ctx context.Context, m core.Member, country, id string,
 			return err
 		}
 		if creating && len(b.Offerings) > 0 {
-			if err := (&offerings.Handlers{Env: h.Env}).Apply(ctx, c, m, item, b.Offerings); err != nil {
+			if err := (&offerings.Handlers{Env: h.Env}).Apply(ctx, c, m, item, b.Offerings, nil); err != nil {
 				return err
 			}
 		}
@@ -418,8 +442,8 @@ func (h *Handlers) write(ctx context.Context, m core.Member, country, id string,
 	return id, dropped, err
 }
 
-// lock reads the merchant's item for a change; a banned one takes none.
-func lock(ctx context.Context, c *core.Change, id string) (sqlc.MenuItem, error) {
+// Lock reads the merchant's item for a change; a banned one takes none.
+func Lock(ctx context.Context, c *core.Change, id string) (sqlc.MenuItem, error) {
 	item, err := c.Q.ItemForUpdate(ctx, sqlc.ItemForUpdateParams{ID: id, MerchantID: c.MerchantID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return item, core.ErrItemNotFound
@@ -428,6 +452,56 @@ func lock(ctx context.Context, c *core.Change, id string) (sqlc.MenuItem, error)
 		return item, errBanned
 	}
 	return item, err
+}
+
+// unscheduled refuses another price while one the merchant was not shown is
+// scheduled.
+func unscheduled(ctx context.Context, c *core.Change, item sqlc.MenuItem, price int, acknowledged []string) error {
+	if price == int(item.BasePriceMinor) {
+		return nil
+	}
+	waiting, err := c.Q.PendingOfItems(ctx, []string{item.ID})
+	if err != nil {
+		return err
+	}
+	return c.Seen(slices.DeleteFunc(waiting, func(x sqlc.CatalogueScheduledChange) bool { return x.OutletId.Valid }), acknowledged)
+}
+
+// holds checks an item as it now is: a price at every outlet; and on the menu
+// all it needs there, as do the combos it is a part of.
+func holds(ctx context.Context, c *core.Change, item sqlc.MenuItem) error {
+	now, err := core.Load(ctx, c.Q, []string{item.ID})
+	if err != nil {
+		return err
+	}
+	if len(now) == 0 {
+		return core.ErrItemNotFound
+	}
+	if item.Status != rules.Active {
+		err = now[0].Prices()
+	} else {
+		err = now[0].Ready()
+	}
+	if err != nil || item.IsCombo {
+		return err
+	}
+	return c.CombosHold(ctx, item.ID)
+}
+
+// Price gives an item its caller holds another price: a scheduled change.
+// core.ErrSame when it has that price already.
+func Price(ctx context.Context, c *core.Change, item sqlc.MenuItem, price int) error {
+	if price == int(item.BasePriceMinor) {
+		return core.ErrSame
+	}
+	if err := c.Q.SetItemPrice(ctx, sqlc.SetItemPriceParams{ID: item.ID, BasePriceMinor: int32(price), Now: store.TS(c.Now)}); err != nil { //nolint:gosec // bounded by the rules
+		return err
+	}
+	if err := holds(ctx, c, item); err != nil {
+		return err
+	}
+	return c.Log(ctx, "menu_item.updated", "MenuItem", item.ID,
+		map[string]any{"before": map[string]any{"basePriceMinor": item.BasePriceMinor}, "after": map[string]any{"basePriceMinor": price}}, nil)
 }
 
 // references checks everything the item points at.
@@ -498,7 +572,7 @@ func (h *Handlers) references(ctx context.Context, c *core.Change, country strin
 	if len(own) != len(b.GroupIDs) {
 		return core.ErrGroupNotFound
 	}
-	return nil
+	return parts(ctx, c, *item, b)
 }
 
 func when(is bool, err error) error {
@@ -531,9 +605,17 @@ func (h *Handlers) fields(ctx context.Context, c *core.Change, item *sqlc.MenuIt
 	if err := c.Q.UpdateItem(ctx, p); err != nil {
 		return err
 	}
-	if creating || p.Name != item.Name || p.Description != item.Description || p.PortionSize != item.PortionSize || p.Ingredients != item.Ingredients {
-		flags := core.Screen(moderation.Field{Name: rules.FlagName, Value: b.Name}, field(rules.FlagDescription, b.Description),
-			field(rules.FlagPortion, b.PortionSize), field(rules.FlagIngredients, b.Ingredients))
+	renamed, err := saveSlots(ctx, c, *item, b)
+	if err != nil {
+		return err
+	}
+	if creating || renamed || p.Name != item.Name || p.Description != item.Description || p.PortionSize != item.PortionSize || p.Ingredients != item.Ingredients {
+		words := []moderation.Field{{Name: rules.FlagName, Value: b.Name}, field(rules.FlagDescription, b.Description),
+			field(rules.FlagPortion, b.PortionSize), field(rules.FlagIngredients, b.Ingredients)}
+		for _, s := range b.Slots {
+			words = append(words, moderation.Field{Name: rules.FlagOption, Value: s.Name})
+		}
+		flags := core.Screen(words...)
 		status, at := core.Held(flags, c.Now)
 		if item.Status == rules.Draft {
 			at = nil // it enters the queue when it is put on the menu
@@ -607,22 +689,6 @@ func gallery(ctx context.Context, c *core.Change, id string, want []photo, uploa
 	return c.Q.DropParkedImages(ctx, id)
 }
 
-// ready is whether the item may be on the menu as it is now.
-func ready(ctx context.Context, c *core.Change, id string) error {
-	now, err := core.Load(ctx, c.Q, []string{id})
-	if err != nil {
-		return err
-	}
-	if len(now) == 0 {
-		return core.ErrItemNotFound
-	}
-	i := now[0]
-	if err := rules.Activation(i.Row.Name, int(i.Row.BasePriceMinor), i.Row.TypeId.Valid); err != nil {
-		return err
-	}
-	return i.Check()
-}
-
 // snapshot is what the audit compares: the item as the merchant defines it.
 func (h *Handlers) snapshot(ctx context.Context, q *sqlc.Queries, id string) (map[string]any, error) {
 	vs, err := h.Views(ctx, q, []string{id}, nil)
@@ -643,6 +709,9 @@ func (h *Handlers) snapshot(ctx context.Context, q *sqlc.Queries, id string) (ma
 	out := map[string]any{"name": v.Name, "description": text(v.Description), "portionSize": text(v.PortionSize), "ingredients": text(v.Ingredients),
 		"prepTimeMinutes": number(v.PrepTimeMinutes), "basePriceMinor": v.BasePriceMinor, "type": nil, "section": nil,
 		"allergens": nil, "cuisines": v.Cuisines, "dietaryTags": v.DietaryTags, "groups": groups, "images": photos}
+	if v.IsCombo {
+		out["slots"] = v.Slots
+	}
 	if v.Type != nil {
 		out["type"] = v.Type.Name
 	}
@@ -683,7 +752,7 @@ func (h *Handlers) SetStatus(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, id := r.Context(), r.PathValue("itemId")
 	err := h.Author(ctx, h.Merchants.Member(r), func(c *core.Change) error {
-		item, err := lock(ctx, c, id)
+		item, err := Lock(ctx, c, id)
 		if err != nil {
 			return err
 		}
@@ -694,7 +763,11 @@ func (h *Handlers) SetStatus(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if b.Status == rules.Active {
-			if err := ready(ctx, c, id); err != nil {
+			now, err := core.Load(ctx, c.Q, []string{id})
+			if err != nil {
+				return err
+			}
+			if err := now[0].Ready(); err != nil {
 				return err
 			}
 		}
@@ -723,9 +796,16 @@ func (h *Handlers) SetStatus(w http.ResponseWriter, r *http.Request) error {
 func (h *Handlers) Delete(w http.ResponseWriter, r *http.Request) error {
 	ctx, id := r.Context(), r.PathValue("itemId")
 	err := h.Author(ctx, h.Merchants.Member(r), func(c *core.Change) error {
-		item, err := lock(ctx, c, id)
+		item, err := Lock(ctx, c, id)
 		if err != nil {
 			return err
+		}
+		combos, err := c.Q.CombosWith(ctx, []string{id})
+		if err != nil {
+			return err
+		}
+		if len(combos) > 0 {
+			return refuse(http.StatusConflict, "ITEM_IN_COMBO", "This is part of \""+combos[0].Name+"\". Take it out of that combo first, or archive it instead.")
 		}
 		if err := c.Q.DeleteItem(ctx, sqlc.DeleteItemParams{ID: id, Now: store.TS(c.Now)}); err != nil {
 			return err

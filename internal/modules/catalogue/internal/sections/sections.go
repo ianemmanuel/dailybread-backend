@@ -128,7 +128,8 @@ func (h *Handlers) Rename(w http.ResponseWriter, r *http.Request) error {
 }
 
 // Delete: DELETE /api/merchant/v1/catalogue/sections/{sectionId}. Its items
-// stay on the menu, without a section.
+// stay on the menu, without a section, and an outlet that had moved one into it,
+// or placed it, no longer does.
 func (h *Handlers) Delete(w http.ResponseWriter, r *http.Request) error {
 	ctx, id, freed := r.Context(), r.PathValue("sectionId"), int64(0)
 	err := h.Author(ctx, h.Merchants.Member(r), func(c *core.Change) error {
@@ -137,6 +138,12 @@ func (h *Handlers) Delete(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if freed, err = c.Q.EmptySection(ctx, sqlc.EmptySectionParams{ID: id, Now: store.TS(c.Now)}); err != nil {
+			return err
+		}
+		if err := c.Q.ClearSectionAtOutlets(ctx, sqlc.ClearSectionAtOutletsParams{ID: id, Now: store.TS(c.Now)}); err != nil {
+			return err
+		}
+		if err := c.Q.DropOutletSections(ctx, id); err != nil {
 			return err
 		}
 		if err := c.Q.DeleteSection(ctx, sqlc.DeleteSectionParams{ID: id, Now: store.TS(c.Now)}); err != nil {

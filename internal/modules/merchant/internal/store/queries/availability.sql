@@ -47,8 +47,8 @@ SET "endedAt" = GREATEST("startsAt", LEAST(@now::timestamp, "endsAt")), "endedBy
 WHERE "outletId" = @outlet_id AND "endedAt" IS NULL;
 
 -- name: InsertOverride :exec
-INSERT INTO "OutletAvailabilityOverride" ("outletId", "merchantId", "mode", "startsAt", "endsAt", "untilBoundary", "createdByMerchantUserId", "createdAt", "updatedAt")
-VALUES (@outlet_id, @merchant_id, @mode, @now, @ends_at, @until_boundary, @merchant_user_id, @now, @now);
+INSERT INTO "OutletAvailabilityOverride" ("outletId", "merchantId", "mode", "startsAt", "endsAt", "untilBoundary", "reason", "createdByMerchantUserId", "createdAt", "updatedAt")
+VALUES (@outlet_id, @merchant_id, @mode, @now, @ends_at, @until_boundary, sqlc.narg(reason), @merchant_user_id, @now, @now);
 
 -- name: MoveOverrideEnd :execrows
 -- A changed schedule moves the boundary an override runs to.

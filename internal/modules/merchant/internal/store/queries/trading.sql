@@ -10,12 +10,17 @@ SELECT o."id", o."merchantId", o."name", o."status"::text AS "status", o."review
        m."status"::text AS "merchantStatus", m."countryId", m."merchantTypeId", COALESCE(p."reviewStatus"::text, '')::text AS "profileReview",
        EXISTS (SELECT 1 FROM "OutletSuspension" s WHERE s."outletId" = o."id" AND s."liftedAt" IS NULL AND s."source" = 'PLATFORM') AS "platformSuspended",
        EXISTS (SELECT 1 FROM "OutletSuspension" s WHERE s."outletId" = o."id" AND s."liftedAt" IS NULL AND s."source" = 'COMPLIANCE') AS "complianceSuspended",
-       COALESCE(v."mode"::text, '')::text AS "overrideMode", v."startsAt" AS "overrideStartsAt", v."endsAt" AS "overrideEndsAt", COALESCE(v."untilBoundary", false)::bool AS "overrideUntilBoundary"
+       COALESCE(v."mode"::text, '')::text AS "overrideMode", v."startsAt" AS "overrideStartsAt", v."endsAt" AS "overrideEndsAt", COALESCE(v."untilBoundary", false)::bool AS "overrideUntilBoundary", v."reason" AS "overrideReason"
 FROM "Outlet" o
 JOIN "MerchantAccount" m ON m."id" = o."merchantId"
 LEFT JOIN "MerchantProfile" p ON p."merchantAccountId" = m."id"
 LEFT JOIN "OutletAvailabilityOverride" v ON v."outletId" = o."id" AND v."endedAt" IS NULL
 WHERE o."id" = ANY(@ids::text[]) AND o."deletedAt" IS NULL AND m."deletedAt" IS NULL;
+
+-- name: OutletPlaces :many
+-- Where a merchant's outlets are, to find the clock of each.
+SELECT o."id", o."latitude", o."longitude", m."countryId" FROM "Outlet" o JOIN "MerchantAccount" m ON m."id" = o."merchantId"
+WHERE o."merchantId" = @merchant_id AND o."deletedAt" IS NULL AND m."deletedAt" IS NULL ORDER BY o."id";
 
 -- name: SellableCandidates :many
 -- The outlets that may be sellable by what is stored here: of one country, or

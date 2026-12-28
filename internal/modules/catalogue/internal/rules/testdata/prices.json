@@ -1,0 +1,23 @@
+[
+  {"name": "the item's own price", "basePriceMinor": 1050, "rule": {"mode": "INHERITED", "amountMinor": null, "bps": null}, "listPriceMinor": 1050},
+  {"name": "an exact price ignores the item's", "basePriceMinor": 1050, "rule": {"mode": "EXACT", "amountMinor": 999, "bps": null}, "listPriceMinor": 999},
+  {"name": "a fixed amount more", "basePriceMinor": 1050, "rule": {"mode": "FIXED", "amountMinor": 50, "bps": null}, "listPriceMinor": 1100},
+  {"name": "a fixed amount less", "basePriceMinor": 1050, "rule": {"mode": "FIXED", "amountMinor": -50, "bps": null}, "listPriceMinor": 1000},
+  {"name": "down to the smallest unit", "basePriceMinor": 1050, "rule": {"mode": "FIXED", "amountMinor": -1049, "bps": null}, "listPriceMinor": 1},
+  {"name": "nothing is no price", "basePriceMinor": 1050, "rule": {"mode": "FIXED", "amountMinor": -1050, "bps": null}, "listPriceMinor": null},
+  {"name": "below nothing is no price", "basePriceMinor": 1050, "rule": {"mode": "FIXED", "amountMinor": -2000, "bps": null}, "listPriceMinor": null},
+  {"name": "ten percent more", "basePriceMinor": 1050, "rule": {"mode": "PERCENTAGE", "amountMinor": null, "bps": 1000}, "listPriceMinor": 1155},
+  {"name": "ten percent less", "basePriceMinor": 1050, "rule": {"mode": "PERCENTAGE", "amountMinor": null, "bps": -1000}, "listPriceMinor": 945},
+  {"name": "exactly half rounds up, above", "basePriceMinor": 50, "rule": {"mode": "PERCENTAGE", "amountMinor": null, "bps": 100}, "listPriceMinor": 51},
+  {"name": "exactly half rounds up, below", "basePriceMinor": 50, "rule": {"mode": "PERCENTAGE", "amountMinor": null, "bps": -100}, "listPriceMinor": 50},
+  {"name": "just under half rounds down", "basePriceMinor": 49, "rule": {"mode": "PERCENTAGE", "amountMinor": null, "bps": 100}, "listPriceMinor": 49},
+  {"name": "a quarter of a percent", "basePriceMinor": 999, "rule": {"mode": "PERCENTAGE", "amountMinor": null, "bps": 25}, "listPriceMinor": 1001},
+  {"name": "half a unit is one", "basePriceMinor": 1, "rule": {"mode": "PERCENTAGE", "amountMinor": null, "bps": -5000}, "listPriceMinor": 1},
+  {"name": "less than half a unit is no price", "basePriceMinor": 1, "rule": {"mode": "PERCENTAGE", "amountMinor": null, "bps": -5001}, "listPriceMinor": null},
+  {"name": "a currency without decimals is no different", "basePriceMinor": 35000, "rule": {"mode": "PERCENTAGE", "amountMinor": null, "bps": 1250}, "listPriceMinor": 39375},
+  {"name": "the ceiling", "basePriceMinor": 100000000, "rule": {"mode": "INHERITED", "amountMinor": null, "bps": null}, "listPriceMinor": 100000000},
+  {"name": "a price at the ceiling", "basePriceMinor": 80000000, "rule": {"mode": "PERCENTAGE", "amountMinor": null, "bps": 2500}, "listPriceMinor": 100000000},
+  {"name": "above the ceiling", "basePriceMinor": 80000000, "rule": {"mode": "PERCENTAGE", "amountMinor": null, "bps": 2501}, "listPriceMinor": null},
+  {"name": "one unit above the ceiling", "basePriceMinor": 100000000, "rule": {"mode": "FIXED", "amountMinor": 1, "bps": null}, "listPriceMinor": null},
+  {"name": "large enough to lose a unit in floating point", "basePriceMinor": 99999999, "rule": {"mode": "PERCENTAGE", "amountMinor": null, "bps": -1}, "listPriceMinor": 99989999}
+]

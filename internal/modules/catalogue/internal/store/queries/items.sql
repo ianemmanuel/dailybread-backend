@@ -33,8 +33,8 @@ WHERE "merchantId" = @merchant_id AND "deletedAt" IS NULL AND "sectionId" IS NOT
 
 -- name: InsertItem :one
 -- A draft with what every item has; UpdateItem writes the rest.
-INSERT INTO "MenuItem" ("merchantId", "name", "basePriceMinor", "merchantUpdatedAt", "createdAt", "updatedAt")
-VALUES (@merchant_id, @name, @base_price_minor, @now, @now, @now)
+INSERT INTO "MenuItem" ("merchantId", "name", "basePriceMinor", "isCombo", "merchantUpdatedAt", "createdAt", "updatedAt")
+VALUES (@merchant_id, @name, @base_price_minor, @is_combo, @now, @now, @now)
 RETURNING *;
 
 -- name: UpdateItem :exec
@@ -43,6 +43,9 @@ UPDATE "MenuItem" SET "sectionId" = sqlc.narg(section_id), "typeId" = sqlc.narg(
   "basePriceMinor" = @base_price_minor, "allergensDeclaredAt" = sqlc.narg(allergens_declared_at), "position" = @position,
   "merchantUpdatedAt" = @now, "updatedAt" = GREATEST(@now, "updatedAt" + interval '1 millisecond')
 WHERE "id" = @id;
+
+-- name: SetItemPrice :exec
+UPDATE "MenuItem" SET "basePriceMinor" = @base_price_minor, "merchantUpdatedAt" = @now, "updatedAt" = GREATEST(@now, "updatedAt" + interval '1 millisecond') WHERE "id" = @id;
 
 -- name: SetItemReview :exec
 -- An item's content review. A version goes up with it: what an admin or the

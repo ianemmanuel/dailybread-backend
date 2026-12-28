@@ -106,27 +106,6 @@ func LowestPrice(price int, groups []Group) int {
 	return price
 }
 
-// ListPrice is what an item is listed at, at an outlet that may have its own price.
-func ListPrice(base int, override *int) int {
-	if override != nil {
-		return *override
-	}
-	return base
-}
-
-// LowestListPrice is the lowest an item is listed at where it is offered, or its
-// base price where it is offered nowhere: what the floor must hold at.
-func LowestListPrice(base int, overrides []*int) int {
-	if len(overrides) == 0 {
-		return base
-	}
-	low := ListPrice(base, overrides[0])
-	for _, o := range overrides[1:] {
-		low = min(low, ListPrice(base, o))
-	}
-	return low
-}
-
 // Groups checks the groups of one item together: how many, their names, one
 // add-on once, each possible to satisfy, and that no legal selection brings the
 // item, listed at lowest, to zero or below.

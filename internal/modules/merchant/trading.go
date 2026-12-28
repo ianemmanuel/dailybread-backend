@@ -68,6 +68,13 @@ func (m *Module) OutletTrading(ctx context.Context, db DB, ids []string, at time
 	return m.trading.Outlets(ctx, db, ids, at)
 }
 
+// OutletClocks are the time zones of a merchant's outlets, by outlet id: the
+// clock its hours, and what its menus do at a time, are read on. An outlet whose
+// zone nobody has set is absent.
+func (m *Module) OutletClocks(ctx context.Context, db DB, merchantID string, at time.Time) (map[string]string, error) {
+	return m.trading.Clocks(ctx, db, merchantID, at)
+}
+
 // SellableOutlets are the outlets that may operate there, open or not.
 // truncated: the area holds more than one answer weighs.
 func (m *Module) SellableOutlets(ctx context.Context, db DB, w SellableWhere, at time.Time) (found []OutletTrading, truncated bool, err error) {

@@ -60,8 +60,8 @@ func isHealthProbe(r *http.Request) bool { return r.URL.Path == "/health" || r.U
 func isWebhook(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/webhooks/") }
 
 var (
-	itemWrite      = regexp.MustCompile(`^/api/merchant/v1/catalogue/(items|images/uploads)$`)
-	itemUpdate     = regexp.MustCompile(`^/api/merchant/v1/catalogue/items/[^/]+$`)
+	itemWrite      = regexp.MustCompile(`^/api/merchant/v1/catalogue/(items|menus|images/uploads)$`)
+	itemUpdate     = regexp.MustCompile(`^/api/merchant/v1/catalogue/(items|menus)/[^/]+$`)
 	cuisineImage   = regexp.MustCompile(`^/api/admin/v1/food-tags/cuisines/[^/]+/image$`)
 	heroPromotions = regexp.MustCompile(`^/api/admin/v1/marketing/hero-promotions(/[^/]+)?$`)
 	clerkAction    = regexp.MustCompile(`^/api/admin/v1/users/[^/]+/(invite|suspend|reinstate|deactivate)$`)

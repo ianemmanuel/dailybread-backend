@@ -385,9 +385,8 @@ func (*Module) MemberOf(r *http.Request) Member { return access.From(r) }
 
 // CatalogueRights is what the policies below admit the member to, for an app to
 // show or hide its controls. The policies decide.
-func (*Module) CatalogueRights(m Member) (author, soldOut, soldOutEverywhere bool) {
-	soldOut = m.Can(access.ListingAvailability)
-	return m.Can(access.MenuManage), soldOut, soldOut && m.CoversEveryOutlet()
+func (*Module) CatalogueRights(m Member) (author, soldOut bool) {
+	return m.Can(access.MenuManage), m.Can(access.ListingAvailability)
 }
 
 // UserEmails are the emails of merchant users, by id; an unknown one is absent.
@@ -395,10 +394,15 @@ func (*Module) UserEmails(ctx context.Context, db DB, ids []string) (map[string]
 	return subjects.UserEmails(ctx, db, ids)
 }
 
-// CatalogueReadPolicy, CatalogueAuthorPolicy, OutletSoldOutPolicy and
-// EveryOutletSoldOutPolicy gate Catalogue's merchant routes by this module's
+// CatalogueReadPolicy, OutletCatalogueReadPolicy, CatalogueAuthorPolicy and
+// OutletSoldOutPolicy gate Catalogue's merchant routes by this module's
 // roles. The merchant must be ACTIVE.
 func (m *Module) CatalogueReadPolicy() auth.Policy { return m.gate.Permission(access.OutletsRead) }
+
+// OutletCatalogueReadPolicy admits who reads the catalogue of the outlet named in the path.
+func (m *Module) OutletCatalogueReadPolicy(pathKey string) auth.Policy {
+	return m.gate.OutletPermission(access.OutletsRead, pathKey)
+}
 
 // CatalogueAuthorPolicy admits who writes the menu.
 func (m *Module) CatalogueAuthorPolicy() auth.Policy { return m.gate.Permission(access.MenuManage) }
@@ -406,11 +410,6 @@ func (m *Module) CatalogueAuthorPolicy() auth.Policy { return m.gate.Permission(
 // OutletSoldOutPolicy admits who marks things sold out at the outlet named in the path.
 func (m *Module) OutletSoldOutPolicy(pathKey string) auth.Policy {
 	return m.gate.OutletPermission(access.ListingAvailability, pathKey)
-}
-
-// EveryOutletSoldOutPolicy admits who marks things sold out at every outlet at once: never STAFF.
-func (m *Module) EveryOutletSoldOutPolicy() auth.Policy {
-	return m.gate.EveryOutlet(access.ListingAvailability)
 }
 
 // Name implements app.Module.
@@ -641,6 +640,12 @@ func (m *Module) CountriesOfferingMerchantTypes(ctx context.Context) ([]string, 
 // OutletLocation is an outlet that is not deleted, with its point (geography
 // slice 9).
 type OutletLocation = store.OutletLocation
+
+// MerchantActive is whether a merchant may trade at a time: its account is active,
+// or its suspension has ended.
+func (*Module) MerchantActive(ctx context.Context, db DB, merchantID string, at time.Time) (bool, error) {
+	return access.Active(ctx, db, merchantID, at)
+}
 
 // MerchantCountry is the merchant's registration country; database.ErrNotFound
 // when the merchant has no account. Geography reads it to answer a merchant

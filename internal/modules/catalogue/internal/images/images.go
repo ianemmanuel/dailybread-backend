@@ -110,11 +110,12 @@ type Published struct {
 	Width, Height                         int
 }
 
-// Publish turns staged uploads into public photos, all or none.
-func (s *Service) Publish(ctx context.Context, merchantID string, uploadIDs []string) ([]Published, error) {
+// Publish turns staged uploads into public photos, all or none. Each must be at
+// least minEdge pixels on its shorter side.
+func (s *Service) Publish(ctx context.Context, merchantID string, uploadIDs []string, minEdge int) ([]Published, error) {
 	out := []Published{}
 	for _, id := range uploadIDs {
-		p, err := s.publish(ctx, merchantID, id)
+		p, err := s.publish(ctx, merchantID, id, minEdge)
 		if err != nil {
 			s.Withdraw(ctx, out)
 			return nil, err
@@ -124,7 +125,7 @@ func (s *Service) Publish(ctx context.Context, merchantID string, uploadIDs []st
 	return out, nil
 }
 
-func (s *Service) publish(ctx context.Context, merchantID, uploadID string) (Published, error) {
+func (s *Service) publish(ctx context.Context, merchantID, uploadID string, minEdge int) (Published, error) {
 	if !objectstore.IsUploadID(uploadID) {
 		return Published{}, errMissing
 	}
@@ -139,7 +140,7 @@ func (s *Service) publish(ctx context.Context, merchantID, uploadID string) (Pub
 	if err != nil {
 		return Published{}, err
 	}
-	m, err := s.encode(ctx, from, is)
+	m, err := s.encode(ctx, from, is, minEdge)
 	if err != nil {
 		var refused *httpx.Error
 		if errors.As(err, &refused) { // useless as it is: nothing to try again with
@@ -164,7 +165,7 @@ func (s *Service) publish(ctx context.Context, merchantID, uploadID string) (Pub
 }
 
 // encode reads one upload and makes its public form.
-func (s *Service) encode(ctx context.Context, key string, is objectstore.Object) (master, error) {
+func (s *Service) encode(ctx context.Context, key string, is objectstore.Object, minEdge int) (master, error) {
 	switch {
 	case is.Size == 0:
 		return master{}, errEmpty
@@ -186,7 +187,7 @@ func (s *Service) encode(ctx context.Context, key string, is objectstore.Object)
 	case err != nil:
 		return master{}, err
 	}
-	return transform(b)
+	return transform(b, minEdge)
 }
 
 // Withdraw takes published photos down again: the save they were for failed.
@@ -224,11 +225,22 @@ type View struct {
 
 // View renders a photo; its URL is null while no public bucket is configured.
 func (s *Service) View(i sqlc.MenuItemImage) View {
-	v := View{ID: i.ID, Width: int(i.Width), Height: int(i.Height), BlurDataURL: i.BlurDataUrl}
+	return View{ID: i.ID, URL: s.url(i.ImageKey), Width: int(i.Width), Height: int(i.Height), BlurDataURL: i.BlurDataUrl}
+}
+
+func (s *Service) url(key string) *string {
 	if s.Public != nil {
-		if u := s.Public.URL(i.ImageKey); u != "" {
-			v.URL = &u
+		if u := s.Public.URL(key); u != "" {
+			return &u
 		}
 	}
-	return v
+	return nil
+}
+
+// MenuView renders a menu's picture, nil when it has none. It has no id of its own.
+func (s *Service) MenuView(m sqlc.CatalogueMenu) *View {
+	if !m.ImageKey.Valid {
+		return nil
+	}
+	return &View{ID: m.ID, URL: s.url(m.ImageKey.String), Width: int(m.ImageWidth.Int32), Height: int(m.ImageHeight.Int32), BlurDataURL: m.ImageBlurDataUrl.String}
 }

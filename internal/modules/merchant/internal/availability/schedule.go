@@ -1,3 +1,8 @@
+// Package availability is when an outlet trades (architecture §7; merchant
+// PLAN 4.6–4.8): its weekly schedule, the merchant's override of it, and the
+// one calculation of both. It is not the lifecycle: nothing here suspends,
+// activates or decommissions, and nothing here opens an outlet that may not
+// operate.
 package availability
 
 import (
@@ -9,7 +14,32 @@ import (
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/schedule"
 )
+
+// Day is one day of a schedule as it is stored and shown: a closed one keeps
+// the times 00:00.
+type Day struct {
+	DayOfWeek string `json:"dayOfWeek"`
+	OpenTime  string `json:"openTime"`
+	CloseTime string `json:"closeTime"`
+	IsClosed  bool   `json:"isClosed"`
+}
+
+// WeekOf is the week the days describe. A day that is absent, closed or not
+// readable is closed.
+func WeekOf(days []Day) schedule.Week {
+	var out schedule.Week
+	for _, d := range days {
+		wd, ok := schedule.Weekday(d.DayOfWeek)
+		open, okOpen := schedule.Minutes(d.OpenTime)
+		shut, okClose := schedule.Minutes(d.CloseTime)
+		if ok && okOpen && okClose && !d.IsClosed && open != shut {
+			out = append(out, schedule.Window{Day: wd, Open: open, Close: shut})
+		}
+	}
+	return out
+}
 
 // Schedule is an outlet's weekly hours and where they come from. Inheriting is
 // a choice the merchant makes for the outlet, never a fallback: an outlet
@@ -29,7 +59,7 @@ func (s Schedule) Days() []Day {
 }
 
 // Week is the schedule in force.
-func (s Schedule) Week() Week { return WeekOf(s.Days()) }
+func (s Schedule) Week() schedule.Week { return WeekOf(s.Days()) }
 
 // Subject is an outlet whose schedule is asked for.
 type Subject struct {
@@ -71,7 +101,9 @@ func Schedules(ctx context.Context, db store.DB, of []Subject) (map[string]Sched
 
 func sorted(days []Day) []Day {
 	out := slices.Clone(days)
-	slices.SortFunc(out, func(a, b Day) int { return slices.Index(Days, a.DayOfWeek) - slices.Index(Days, b.DayOfWeek) })
+	slices.SortFunc(out, func(a, b Day) int {
+		return slices.Index(schedule.Days, a.DayOfWeek) - slices.Index(schedule.Days, b.DayOfWeek)
+	})
 	if out == nil {
 		out = []Day{}
 	}
@@ -79,11 +111,11 @@ func sorted(days []Day) []Day {
 }
 
 // OverrideOf is a stored override; nil without one.
-func OverrideOf(mode string, starts, ends pgtype.Timestamp, untilBoundary bool) *Override {
+func OverrideOf(mode string, starts, ends pgtype.Timestamp, untilBoundary bool, reason string) *Override {
 	if mode == "" {
 		return nil
 	}
-	return &Override{Mode: Mode(mode), StartsAt: starts.Time.UTC(), EndsAt: ends.Time.UTC(), UntilBoundary: untilBoundary}
+	return &Override{Mode: Mode(mode), StartsAt: starts.Time.UTC(), EndsAt: ends.Time.UTC(), UntilBoundary: untilBoundary, Reason: reason}
 }
 
 // Instant is a nullable timestamp.

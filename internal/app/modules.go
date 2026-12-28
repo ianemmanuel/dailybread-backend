@@ -115,7 +115,7 @@ func newModules(d Deps) modules {
 	m.catalogue.UseGeography(catalogueGeography{m.geography, m.merchant})
 	m.catalogue.UseAdmins(catalogueAdmins{m.iam})
 	m.catalogue.UsePolicies(catalogue.Policies{Read: m.merchant.CatalogueReadPolicy(), Author: m.merchant.CatalogueAuthorPolicy(),
-		OutletSoldOut: m.merchant.OutletSoldOutPolicy, EveryOutletSoldOut: m.merchant.EveryOutletSoldOutPolicy()})
+		OutletRead: m.merchant.OutletCatalogueReadPolicy, OutletSoldOut: m.merchant.OutletSoldOutPolicy})
 	// The platform's private bucket holds the evidence and the profile's images; disabled
 	// (R2_* unset) it answers 503 STORAGE_NOT_CONFIGURED on upload only.
 	if o := d.Config.ObjectStore; o.Enabled {

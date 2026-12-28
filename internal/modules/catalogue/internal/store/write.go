@@ -81,6 +81,19 @@ func (s *Store) Write(ctx context.Context, fn func(tx *Tx) error) error {
 	return nil
 }
 
+// Try runs fn so that what it did can be given up without ending the write: an
+// error from fn undoes fn alone.
+func (t *Tx) Try(ctx context.Context, fn func(tx *Tx) error) error {
+	return database.WithTx(ctx, t.Tx, func(tx pgx.Tx) error {
+		n := &Tx{Tx: tx, Q: sqlc.New(tx)}
+		if err := fn(n); err != nil {
+			return err
+		}
+		t.sent = append(t.sent, n.sent...)
+		return nil
+	})
+}
+
 // Actor is who made a write: an admin, a merchant user, or neither (a
 // system action). At most one is set (CHECK "AuditLog_one_actor_check").
 type Actor struct {

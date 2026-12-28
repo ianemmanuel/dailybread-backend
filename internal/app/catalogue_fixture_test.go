@@ -128,11 +128,31 @@ func with(base obj, more obj) obj {
 
 func (m *menu) itemBody(name string, price int, groups ...string) obj {
 	return obj{"name": name, "description": nil, "portionSize": nil, "ingredients": nil, "prepTimeMinutes": nil, "basePriceMinor": price, "typeId": m.itemType, "sectionId": nil,
-		"allergens": nil, "cuisineIds": []string{}, "dietaryTagIds": []string{}, "groupIds": append([]string{}, groups...), "images": []any{}}
+		"allergens": nil, "cuisineIds": []string{}, "dietaryTagIds": []string{}, "groupIds": append([]string{}, groups...), "slots": []any{}, "images": []any{}}
 }
 
+// priced is a price rule: nil is the item's own price, a number a price of the
+// outlet's own.
+func priced(price any) obj {
+	if v, ok := price.(int); ok {
+		return obj{"mode": "EXACT", "amountMinor": v}
+	}
+	return obj{"mode": "INHERITED"}
+}
+
+func fixed(v int) obj   { return obj{"mode": "FIXED", "amountMinor": v} }
+func percent(v int) obj { return obj{"mode": "PERCENTAGE", "bps": v} }
+
 func at(outlet string, price any) obj {
-	return obj{"outletId": outlet, "offered": true, "priceMinorOverride": price}
+	if o, ok := price.(obj); ok {
+		return obj{"outletId": outlet, "offered": true, "price": o}
+	}
+	return obj{"outletId": outlet, "offered": true, "price": priced(price)}
+}
+
+// seen is an offering as the merchant saw it.
+func seen(price any) obj {
+	return obj{"expected": obj{"offered": true, "price": at("", price)["price"]}}
 }
 
 // item is an item on the menu, offered at both outlets at its own price.

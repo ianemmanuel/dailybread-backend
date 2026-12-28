@@ -44,7 +44,7 @@ func TestCatalogueAuthoring(t *testing.T) {
 	})
 	m.logged(func() { item = m.status(item, "ACTIVE") }, "menu_item.status_changed")
 
-	unseen := obj{"offered": false, "priceMinorOverride": nil}
+	unseen := obj{"offered": false}
 	m.logged(func() {
 		item = m.ok(m.owner, "PUT", path+"/offerings", obj{"offerings": []any{with(at(m.outlets[0], nil), obj{"expected": unseen}), with(at(m.outlets[1], 650), obj{"expected": unseen})}})
 	}, "meal.offered", "meal.offered")
@@ -57,11 +57,11 @@ func TestCatalogueAuthoring(t *testing.T) {
 	}
 	// Seen before the other tab's save: refused, whole.
 	m.logged(func() {
-		m.want(m.call(m.owner, "PUT", path+"/offerings", obj{"offerings": []any{with(at(m.outlets[1], 700), obj{"expected": obj{"offered": true, "priceMinorOverride": nil}})}}), 409, "OFFERING_CHANGED")
+		m.want(m.call(m.owner, "PUT", path+"/offerings", obj{"offerings": []any{with(at(m.outlets[1], 700), seen(nil))}}), 409, "OFFERING_CHANGED")
 	})
 	// Withdrawn and offered again: the same row, so its history and controls stay.
 	was := list(item, "offerings")[0]
-	seen := obj{"offered": true, "priceMinorOverride": was["priceMinorOverride"]}
+	seen := obj{"offered": true, "price": was["price"]}
 	outlet := was["outletId"].(string)
 	m.logged(func() {
 		m.ok(m.owner, "PUT", path+"/offerings", obj{"offerings": []any{obj{"outletId": outlet, "offered": false, "expected": seen}}})
@@ -165,7 +165,7 @@ func TestCatalogueNoFreeItem(t *testing.T) {
 	size := m.group("ZZ Size", "VARIANT", 1, 1, own("Small", -200), own("Large", 100))
 	item := m.item("ZZ Soup", 300, id(size))
 	path := catM + "/items/" + id(item)
-	cheap := m.call(m.owner, "PUT", path+"/offerings", obj{"offerings": []any{with(at(m.outlets[0], 200), obj{"expected": obj{"offered": true, "priceMinorOverride": nil}})}})
+	cheap := m.call(m.owner, "PUT", path+"/offerings", obj{"offerings": []any{with(at(m.outlets[0], 200), seen(nil))}})
 	m.want(cheap, 400, "OPTIONS_ZERO_OUT_DISH")
 	m.want(m.call(m.owner, "PUT", path, with(m.itemBody("ZZ Soup", 150, id(size)), obj{"expectedUpdatedAt": item["updatedAt"]})), 400, "OPTIONS_ZERO_OUT_DISH")
 	gpath := catM + "/modifier-groups/" + id(size)
@@ -188,7 +188,7 @@ func TestCatalogueNoFreeItem(t *testing.T) {
 			obj{"expectedUpdatedAt": g["updatedAt"]})
 		go func() {
 			defer wg.Done()
-			a = m.call(m.owner, "PUT", path+"/offerings", obj{"offerings": []any{with(at(m.outlets[0], 250), obj{"expected": obj{"offered": true, "priceMinorOverride": nil}})}})
+			a = m.call(m.owner, "PUT", path+"/offerings", obj{"offerings": []any{with(at(m.outlets[0], 250), seen(nil))}})
 		}()
 		go func() { defer wg.Done(); b = m.call(m.owner, "PUT", gpath, body) }()
 		wg.Wait()
@@ -216,7 +216,7 @@ func TestCatalogueSoldOut(t *testing.T) {
 		offering[o["outletId"].(string)] = id(o)
 	}
 	here, there := m.outlets[0], m.outlets[1]
-	at := func(outlet, offering string) string {
+	avail := func(outlet, offering string) string {
 		return catM + "/outlets/" + outlet + "/offerings/" + offering + "/availability"
 	}
 	off, on := obj{"isAvailable": false}, obj{"isAvailable": true}
@@ -225,14 +225,14 @@ func TestCatalogueSoldOut(t *testing.T) {
 
 	for _, role := range []string{"STAFF", "OUTLET_MANAGER"} {
 		w := m.member(role, here)
-		m.logged(func() { m.ok(w, "PATCH", at(here, offering[here]), off) }, "meal.availability_changed")
+		m.logged(func() { m.ok(w, "PATCH", avail(here, offering[here]), off) }, "meal.availability_changed")
 		if m.one(`SELECT "merchantUserId" FROM "AuditLog" WHERE "entityType"='Meal' AND "entityId"=$1`, offering[here]) != w.id {
 			t.Fatal("not audited as the person who did it")
 		}
-		m.logged(func() { m.ok(w, "PATCH", at(here, offering[here]), off) }) // a double tap
-		m.logged(func() { m.ok(w, "PATCH", at(here, offering[here]), on) }, "meal.availability_changed")
-		m.want(m.call(w, "PATCH", at(there, offering[there]), off), 404, "NOT_FOUND")
-		m.want(m.call(w, "PATCH", at(here, offering[there]), off), 404, "NOT_FOUND") // the other outlet's, through their own
+		m.logged(func() { m.ok(w, "PATCH", avail(here, offering[here]), off) }) // a double tap
+		m.logged(func() { m.ok(w, "PATCH", avail(here, offering[here]), on) }, "meal.availability_changed")
+		m.want(m.call(w, "PATCH", avail(there, offering[there]), off), 404, "NOT_FOUND")
+		m.want(m.call(w, "PATCH", avail(here, offering[there]), off), 404, "NOT_FOUND") // the other outlet's, through their own
 		// Nothing wider: not everywhere at once, no price, no menu, no outlet pause.
 		for _, c := range [][3]any{{"PATCH", choice, off}, {"PATCH", extra, off}, {"PUT", catM + "/items/" + id(item) + "/offerings", obj{"offerings": []any{}}},
 			{"POST", catM + "/items", m.itemBody("ZZ No", 1)}, {"DELETE", catM + "/items/" + id(item), nil}, {"POST", catM + "/items/" + id(item) + "/status", obj{"status": "ARCHIVED"}}} {
@@ -245,11 +245,11 @@ func TestCatalogueSoldOut(t *testing.T) {
 		}
 	}
 	everywhere := m.member("STAFF") // every outlet, one at a time
-	m.ok(everywhere, "PATCH", at(there, offering[there]), off)
+	m.ok(everywhere, "PATCH", avail(there, offering[there]), off)
 	m.want(m.call(everywhere, "PATCH", choice, off), 403, "MERCHANT_PERMISSION_DENIED")
 
 	// An edit of the menu never undoes a sold-out mark, nor is it refused for one.
-	m.ok(m.owner, "PUT", catM+"/items/"+id(item)+"/offerings", obj{"offerings": []any{obj{"outletId": there, "offered": true, "priceMinorOverride": 550, "expected": obj{"offered": true, "priceMinorOverride": nil}}}})
+	m.ok(m.owner, "PUT", catM+"/items/"+id(item)+"/offerings", obj{"offerings": []any{with(at(there, 550), seen(nil))}})
 	if m.count(`SELECT count(*)::int FROM "Meal" WHERE "id"=$1 AND NOT "isAvailable" AND "priceMinorOverride"=550`, offering[there]) != 1 {
 		t.Fatal("a price change touched the sold-out mark")
 	}

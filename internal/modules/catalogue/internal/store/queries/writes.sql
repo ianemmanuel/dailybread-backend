@@ -5,6 +5,9 @@
 -- price floor and break it together. Held to the end of the transaction.
 SELECT pg_advisory_xact_lock(hashtext('catalogue:' || @merchant_id::text));
 
+-- name: TryJobLock :one
+SELECT pg_try_advisory_xact_lock(hashtext(@name::text));
+
 -- name: InsertAudit :exec
 -- At most one actor (CHECK "AuditLog_one_actor_check").
 INSERT INTO "AuditLog" ("adminUserId", "merchantUserId", "action", "entityType", "entityId", "changes", "metadata", "createdAt")

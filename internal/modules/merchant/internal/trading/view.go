@@ -21,15 +21,20 @@ type View struct {
 	// Mode is the merchant's setting now, until ModeUntil (null: AUTO).
 	Mode      string      `json:"mode"`
 	ModeUntil *httpx.Time `json:"modeUntil"`
-	OpensAt   *httpx.Time `json:"opensAt"`
-	ClosesAt  *httpx.Time `json:"closesAt"`
-	Timezone  string      `json:"timezone"`
+	// ModeReason is why the merchant closed it by hand; null otherwise.
+	ModeReason *string     `json:"modeReason"`
+	OpensAt    *httpx.Time `json:"opensAt"`
+	ClosesAt   *httpx.Time `json:"closesAt"`
+	Timezone   string      `json:"timezone"`
 }
 
 // ViewOf renders an outlet's trading.
 func ViewOf(o Outlet) View {
 	v := View{Operational: o.Operational(), Reasons: o.Reasons, AcceptingOrders: o.AcceptingOrders, Open: o.Open, Mode: string(o.Mode),
 		ModeUntil: Instant(o.ModeUntil), OpensAt: Instant(o.OpensAt), ClosesAt: Instant(o.ClosesAt), Timezone: o.Timezone}
+	if o.ModeReason != "" {
+		v.ModeReason = &o.ModeReason
+	}
 	if o.ClosedBecause != "" {
 		v.ClosedBecause = &o.ClosedBecause
 	}

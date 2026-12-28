@@ -120,21 +120,6 @@ func TestGateRefusals(t *testing.T) {
 		{"staff may not write the menu", merchanttest.WithMember(bg, "u", "m_active", Staff, nil), MenuManage, "", 403, "MERCHANT_PERMISSION_DENIED"},
 		{"admin covers every outlet", merchanttest.WithMember(bg, "u", "m_active", MerchantAdmin, nil), OutletsManage, "o9", 0, ""},
 	}
-	// What reaches every outlet at once: a member covering them all, never staff.
-	for name, c := range map[string]struct {
-		role    Role
-		outlets []string
-		ok      bool
-	}{
-		"admin": {MerchantAdmin, nil, true}, "manager of all": {OutletManager, nil, true}, "manager of one": {OutletManager, []string{"o1"}, false},
-		"staff of one": {Staff, []string{"o1"}, false}, "staff of all": {Staff, nil, false},
-	} {
-		ctx := merchanttest.WithMember(bg, "u", "m_active", c.role, c.outlets)
-		e := run(ctx, "", func() error { return g.EveryOutlet(ListingAvailability).Gate()(req(ctx, "")) })
-		if (e == nil) != c.ok || (e != nil && e.Code != "MERCHANT_PERMISSION_DENIED") {
-			t.Errorf("every outlet, %s: %+v", name, e)
-		}
-	}
 	for _, c := range cases {
 		pol := g.Permission(c.perm)
 		if c.outlet != "" {

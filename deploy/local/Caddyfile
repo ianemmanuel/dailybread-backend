@@ -183,10 +183,10 @@
 		reverse_proxy {$GO_UPSTREAM}
 	}
 
-	# The catalogue (docs/menu/PLAN.md Part 1): items, option groups, add-ons,
-	# sections, photos, sold out, and the ERP's moderation of them, every method
-	# and sub-path in both apps. Express has no catalogue route left; it keeps
-	# the meal-plan menus (/menu/menus), their logos and /menu-pricing.
+	# The catalogue (docs/menu/PLAN.md Parts 1 and 2): items, option groups,
+	# add-ons, sections, photos, sold out, menus, scheduled changes, and the ERP's
+	# moderation, every method and sub-path in both apps. Express has no
+	# catalogue route left; it keeps /menu-pricing.
 	@goCatalogue {
 		path_regexp ^/api/(merchant|admin)/v1/catalogue(/.*)?$
 	}

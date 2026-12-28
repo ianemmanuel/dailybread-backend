@@ -1,8 +1,8 @@
 // Package catalogue is Menu & Catalogue (docs/menu, docs/catalogue.md): what a
-// merchant sells (menu items, their groups and add-ons), at which outlets and for
-// which price, and the platform's review of it. It is the only writer of the
+// merchant sells (menu items, combos, their groups and add-ons), at which outlets
+// and for which price, on which menus and when, and the platform's review of it. It is the only writer of the
 // catalogue tables (docs/table-ownership.md); the Express backend reads them for
-// the storefront, carts, menus and offers until those move.
+// the storefront, carts and offers until those move.
 //
 // This root package is the module's contract and wiring only (Go ADR-0001 rule
 // 1); the implementation is in internal/.
@@ -10,14 +10,19 @@ package catalogue
 
 import (
 	"context"
+	"log/slog"
+	"time"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/addons"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/core"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/groups"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/images"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/items"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/menus"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/moderation"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/offerings"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/outletmenu"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/scheduled"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/sections"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/storefront"
@@ -51,9 +56,9 @@ var ErrNoCountry = core.ErrNoCountry
 // Policies gate the merchant app's routes by Merchant Management's roles. The
 // zero value refuses every caller.
 type Policies struct {
-	Read, Author, EveryOutletSoldOut auth.Policy
-	// OutletSoldOut admits by the outlet named in the path.
-	OutletSoldOut func(pathKey string) auth.Policy
+	Read, Author auth.Policy
+	// OutletRead and OutletSoldOut admit by the outlet named in the path.
+	OutletRead, OutletSoldOut func(pathKey string) auth.Policy
 }
 
 // Deps is the module's configuration.
@@ -112,6 +117,7 @@ func (m *Module) merchantRoutes(r httpx.Routes) {
 	const p = " /api/merchant/v1/catalogue"
 	read, author := m.policies.Read, m.policies.Author
 	i, o, g, a, s := items.Handlers{Env: m.env}, offerings.Handlers{Env: m.env}, groups.Handlers{Env: m.env}, addons.Handlers{Env: m.env}, sections.Handlers{Env: m.env}
+	n, x, c := menus.Handlers{Env: m.env}, outletmenu.Handlers{Env: m.env}, scheduled.Handlers{Env: m.env}
 
 	r.Merchant.Handle("GET"+p+"/context", read, i.Context)
 	r.Merchant.Handle("GET"+p+"/items", read, i.List)
@@ -146,14 +152,33 @@ func (m *Module) merchantRoutes(r httpx.Routes) {
 	r.Merchant.Handle("PATCH"+p+"/sections/{sectionId}", author, s.Rename)
 	r.Merchant.Handle("DELETE"+p+"/sections/{sectionId}", author, s.Delete)
 
-	// Sold out: at one outlet by whoever covers it, everywhere by whoever covers all.
-	var outlet auth.Policy
+	r.Merchant.Handle("GET"+p+"/menus", read, n.List)
+	r.Merchant.Handle("POST"+p+"/menus", author, n.Create)
+	r.Merchant.Handle("GET"+p+"/menus/{menuId}", read, n.Get)
+	r.Merchant.Handle("PUT"+p+"/menus/{menuId}", author, n.Update)
+	r.Merchant.Handle("POST"+p+"/menus/{menuId}/status", author, n.SetStatus)
+
+	r.Merchant.Handle("GET"+p+"/scheduled-changes", read, c.List)
+	r.Merchant.Handle("POST"+p+"/scheduled-changes", author, c.Create)
+	r.Merchant.Handle("DELETE"+p+"/scheduled-changes/{changeId}", author, c.Cancel)
+
+	// One outlet. Sold out there is for whoever covers it; what it looks like, and
+	// sold out everywhere, for who writes the menu.
+	var see, outlet auth.Policy
+	if m.policies.OutletRead != nil {
+		see = m.policies.OutletRead("outletId")
+	}
 	if m.policies.OutletSoldOut != nil {
 		outlet = m.policies.OutletSoldOut("outletId")
 	}
+	r.Merchant.Handle("GET"+p+"/outlets/{outletId}/menu", see, x.Get)
+	r.Merchant.Handle("PUT"+p+"/outlets/{outletId}/sections", author, x.Arrange)
+	r.Merchant.Handle("PUT"+p+"/outlets/{outletId}/offerings/{offeringId}/section", author, x.Move)
+	r.Merchant.Handle("PATCH"+p+"/outlets/{outletId}/modifier-options/{optionId}/availability", outlet, x.SetChoice)
+	r.Merchant.Handle("PATCH"+p+"/outlets/{outletId}/add-ons/{addOnId}/availability", outlet, x.SetAddOn)
 	r.Merchant.Handle("PATCH"+p+"/outlets/{outletId}/offerings/{offeringId}/availability", outlet, o.SetAvailability)
-	r.Merchant.Handle("PATCH"+p+"/modifier-options/{optionId}/availability", m.policies.EveryOutletSoldOut, g.SetChoiceAvailability)
-	r.Merchant.Handle("PATCH"+p+"/add-ons/{addOnId}/availability", m.policies.EveryOutletSoldOut, a.SetAvailability)
+	r.Merchant.Handle("PATCH"+p+"/modifier-options/{optionId}/availability", author, g.SetChoiceAvailability)
+	r.Merchant.Handle("PATCH"+p+"/add-ons/{addOnId}/availability", author, a.SetAvailability)
 }
 
 func (m *Module) adminRoutes(r httpx.Routes) {
@@ -185,6 +210,9 @@ func (m *Module) adminRoutes(r httpx.Routes) {
 	r.Admin.Handle("POST"+p+"/offerings/{offeringId}/reinstate", enforce, h.Control("reinstate"))
 	r.Admin.Handle("GET"+p+"/offerings/{offeringId}/escalation-recipients", moderate, h.Recipients)
 	r.Admin.Handle("POST"+p+"/offerings/{offeringId}/escalate", moderate, h.Escalate)
+	r.Admin.Handle("GET"+p+"/menus", read, h.Menus)
+	r.Admin.Handle("GET"+p+"/menus/{menuId}", read, h.Menu)
+	r.Admin.Handle("GET"+p+"/scheduled-changes", read, h.ScheduledChanges)
 	r.Admin.Handle("GET"+p+"/escalations", read, h.Escalations)
 	r.Admin.Handle("POST"+p+"/escalations/{id}/resolve", moderate, h.Resolve)
 
@@ -200,6 +228,17 @@ func (m *Module) adminRoutes(r httpx.Routes) {
 	r.Admin.Handle("POST"+p+"/countries/{countryId}/allergens/approve", iam.Permission(iam.PermSettingsAllergensApprove), t.ApproveCountryAllergens)
 }
 
+// RunJobs runs the module's scheduled work until ctx ends: the changes
+// merchants set for later.
+func (m *Module) RunJobs(ctx context.Context, log *slog.Logger) {
+	(&scheduled.Handlers{Env: m.env}).Every(ctx, 30*time.Second, log)
+}
+
+// RunScheduledChanges makes the changes that are due, once.
+func (m *Module) RunScheduledChanges(ctx context.Context) (made, failed int, err error) {
+	return (&scheduled.Handlers{Env: m.env}).Run(ctx)
+}
+
 // HasFlaggedMeals implements iam.MealNavFlags.
 func (m *Module) HasFlaggedMeals(ctx context.Context, countryIDs []string) (bool, error) {
 	return m.flags.HasFlaggedMeals(ctx, countryIDs)
@@ -207,7 +246,8 @@ func (m *Module) HasFlaggedMeals(ctx context.Context, countryIDs []string) (bool
 
 // SellableListings counts the offerings a customer could be shown at each
 // outlet, by outlet id (menu architecture §11.2); one with none is absent. One
-// sold out for today still counts, and every offering has a price. Read on db.
+// sold out for today still counts, a combo does not yet, and every offering has a
+// price. Read on db.
 func (*Module) SellableListings(ctx context.Context, db DB, outletIDs []string) (map[string]int, error) {
 	return store.SellableListings(ctx, db, outletIDs)
 }

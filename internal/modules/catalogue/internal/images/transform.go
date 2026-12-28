@@ -15,7 +15,11 @@ import (
 )
 
 const (
-	minEdge   = 600
+	// An item is sold by its photo. A menu may be shown by a small logo, as it
+	// could be when Express kept them.
+	ItemEdge = 600
+	MenuEdge = 256
+
 	maxEdge   = 1600
 	maxPixels = 40_000_000
 	quality   = 85
@@ -31,9 +35,9 @@ type master struct {
 }
 
 // transform makes the master of a photo: turned the way it was taken, on white,
-// at most maxEdge long, as a JPEG with nothing of the original but its pixels.
+// at least minEdge on its shorter side and at most maxEdge long, as a JPEG with nothing of the original but its pixels.
 // Its header is read first, so a file that claims to be enormous is never decoded.
-func transform(b []byte) (master, error) {
+func transform(b []byte, minEdge int) (master, error) {
 	head, format, err := image.DecodeConfig(bytes.NewReader(b))
 	if err != nil {
 		return master{}, errKind

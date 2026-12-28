@@ -81,3 +81,14 @@ func (q *Queries) LockMerchant(ctx context.Context, merchantID string) error {
 	_, err := q.db.Exec(ctx, lockMerchant, merchantID)
 	return err
 }
+
+const tryJobLock = `-- name: TryJobLock :one
+SELECT pg_try_advisory_xact_lock(hashtext($1::text))
+`
+
+func (q *Queries) TryJobLock(ctx context.Context, name string) (bool, error) {
+	row := q.db.QueryRow(ctx, tryJobLock, name)
+	var pg_try_advisory_xact_lock bool
+	err := row.Scan(&pg_try_advisory_xact_lock)
+	return pg_try_advisory_xact_lock, err
+}

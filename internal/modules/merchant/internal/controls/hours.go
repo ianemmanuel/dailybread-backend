@@ -25,6 +25,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/trading"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/schedule"
 )
 
 var (
@@ -66,12 +67,12 @@ func clean(in []availability.Day) ([]availability.Day, error) {
 	if len(in) == 0 {
 		return nil, badHours("Provide at least one day.")
 	}
-	if len(in) > len(availability.Days) {
+	if len(in) > len(schedule.Days) {
 		return nil, badHours("A week has seven days — send at most one entry per day.")
 	}
 	seen, out := map[string]bool{}, make([]availability.Day, 0, len(in))
 	for _, d := range in {
-		if !slices.Contains(availability.Days, d.DayOfWeek) {
+		if !slices.Contains(schedule.Days, d.DayOfWeek) {
 			return nil, badHours(`"` + d.DayOfWeek + `" is not a day of the week.`)
 		}
 		if seen[d.DayOfWeek] {
@@ -84,7 +85,7 @@ func clean(in []availability.Day) ([]availability.Day, error) {
 			continue
 		}
 		for _, t := range []struct{ name, value string }{{"opening", d.OpenTime}, {"closing", d.CloseTime}} {
-			if !availability.IsTime(t.value) {
+			if !schedule.IsTime(t.value) {
 				return nil, badHours(title(d.DayOfWeek) + " needs a valid " + t.name + " time in HH:mm format.")
 			}
 		}
@@ -94,7 +95,7 @@ func clean(in []availability.Day) ([]availability.Day, error) {
 		out = append(out, d)
 	}
 	slices.SortFunc(out, func(a, b availability.Day) int {
-		return slices.Index(availability.Days, a.DayOfWeek) - slices.Index(availability.Days, b.DayOfWeek)
+		return slices.Index(schedule.Days, a.DayOfWeek) - slices.Index(schedule.Days, b.DayOfWeek)
 	})
 	return out, nil
 }
@@ -236,7 +237,7 @@ func (h *Handlers) rescheduled(ctx context.Context, tx *store.Tx, merchantID, id
 		return o, err
 	}
 	if o.Mode != availability.Auto && o.Override.UntilBoundary {
-		loc, err := availability.Location(o.Timezone)
+		loc, err := schedule.Location(o.Timezone)
 		if err != nil {
 			return o, err
 		}

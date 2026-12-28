@@ -360,6 +360,7 @@ const (
 	MerchantNotificationTypeDOCUMENTINVALIDATED          MerchantNotificationType = "DOCUMENT_INVALIDATED"
 	MerchantNotificationTypeMERCHANTSUSPENDEDCOMPLIANCE  MerchantNotificationType = "MERCHANT_SUSPENDED_COMPLIANCE"
 	MerchantNotificationTypeCOMPLIANCEREQUIREMENTCHANGED MerchantNotificationType = "COMPLIANCE_REQUIREMENT_CHANGED"
+	MerchantNotificationTypeCATALOGUECHANGEFAILED        MerchantNotificationType = "CATALOGUE_CHANGE_FAILED"
 )
 
 func (e *MerchantNotificationType) Scan(src interface{}) error {

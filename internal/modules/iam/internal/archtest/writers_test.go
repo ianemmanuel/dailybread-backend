@@ -35,7 +35,9 @@ var soleWriters = []struct {
 	{[]string{"DocumentTypeConfig", "DocumentRequirement", "ApplicationRequirementSet", "MerchantDocument", "OutletDocument", "DocumentDecision",
 		"MerchantComplianceCase", "MerchantComplianceWaiver", "OutletInspection", "InspectionEvidence"}, "modules/compliance/internal/store/"},
 	{[]string{"MenuItem", "MenuItemImage", "MenuItemCuisine", "MenuItemDietaryTag", "MenuItemAllergen", "MenuItemModifierGroup", "ModifierGroup", "ModifierOption",
-		"AddOn", "AddOnAllergen", "MenuSection", "Meal", "MealEscalation", "MenuItemType", "Allergen", "AllergenCountry", "CountryAllergenReview"}, "modules/catalogue/internal/store/"},
+		"AddOn", "AddOnAllergen", "MenuSection", "Meal", "MealEscalation", "MenuItemType", "Allergen", "AllergenCountry", "CountryAllergenReview",
+		"OutletSection", "OutletChoiceSoldOut", "OutletAddOnSoldOut", "ComboSlot", "ComboSlotItem",
+		"CatalogueMenu", "CatalogueMenuItem", "CatalogueMenuOutlet", "CatalogueMenuWindow", "CatalogueMenuDate", "CatalogueScheduledChange"}, "modules/catalogue/internal/store/"},
 }
 
 // testFixtures are the shared fixture packages that are not _test.go files;

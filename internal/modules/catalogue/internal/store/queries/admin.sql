@@ -10,7 +10,7 @@ WHERE ("id" = @ref::text OR "slug" = @ref::text) AND (sqlc.narg(countries)::text
 -- name: AdminItems :many
 -- Drafts are the merchant's unfinished work: listed only when asked for.
 SELECT i."id", i."name", i."description", i."basePriceMinor", i."status"::text AS "status", i."reviewStatus", i."flagReasons", i."flaggedAt", i."rejectionReason",
-  i."adminStatus"::text AS "adminStatus", i."createdAt", i."updatedAt", i."sectionId", COALESCE(s."name", '')::text AS "sectionName",
+  i."adminStatus"::text AS "adminStatus", i."isCombo", i."createdAt", i."updatedAt", i."sectionId", COALESCE(s."name", '')::text AS "sectionName",
   m."id" AS "merchantId", m."legalBusinessName", m."countryId"::text AS "countryId",
   COALESCE((SELECT p."imageKey" FROM "MenuItemImage" p WHERE p."menuItemId" = i."id" ORDER BY p."position" LIMIT 1), '')::text AS "imageKey",
   (SELECT count(*) FROM "Meal" l WHERE l."menuItemId" = i."id" AND l."deletedAt" IS NULL)::int AS "outlets",
@@ -48,9 +48,9 @@ WHERE i."id" = @id AND i."deletedAt" IS NULL AND m."deletedAt" IS NULL
 
 -- name: AdminItemOutlets :many
 SELECT l."id", l."outletId", o."name" AS "outletName", o."addressLine1", COALESCE(c."name", '')::text AS "cityName", o."status"::text AS "outletStatus",
-  o."reviewStatus"::text AS "outletReviewStatus", o."clearanceStatus"::text AS "outletClearance", l."isAvailable", l."priceMinorOverride",
-  l."adminStatus"::text AS "adminStatus", l."adminHiddenAt"
-FROM "Meal" l JOIN "Outlet" o ON o."id" = l."outletId" LEFT JOIN "City" c ON c."id" = o."cityId"
+  o."reviewStatus"::text AS "outletReviewStatus", o."clearanceStatus"::text AS "outletClearance", l."isAvailable", l."soldOutUntil", i."basePriceMinor",
+  l."priceMinorOverride", l."priceAdjustmentMinor", l."priceAdjustmentBps", l."adminStatus"::text AS "adminStatus", l."adminHiddenAt"
+FROM "Meal" l JOIN "MenuItem" i ON i."id" = l."menuItemId" JOIN "Outlet" o ON o."id" = l."outletId" LEFT JOIN "City" c ON c."id" = o."cityId"
 WHERE l."menuItemId" = @item_id AND l."deletedAt" IS NULL ORDER BY o."name", l."id";
 
 -- name: AdminGroups :many
@@ -105,7 +105,7 @@ WHERE m."deletedAt" IS NULL AND a."archivedAt" IS NULL
 
 -- name: AdminOfferings :many
 SELECT sqlc.embed(l), i."name" AS "itemName", i."basePriceMinor", i."status"::text AS "itemStatus", i."deletedAt" AS "itemDeletedAt", i."adminStatus"::text AS "itemAdminStatus",
-  i."reviewStatus" AS "itemReview",
+  i."reviewStatus" AS "itemReview", i."isCombo",
   COALESCE((SELECT p."imageKey" FROM "MenuItemImage" p WHERE p."menuItemId" = i."id" ORDER BY p."position" LIMIT 1), '')::text AS "imageKey",
   EXISTS (SELECT 1 FROM "MenuItemModifierGroup" x JOIN "ModifierGroup" g ON g."id" = x."groupId"
     WHERE x."menuItemId" = i."id" AND g."deletedAt" IS NULL AND g."reviewStatus" NOT IN ('AUTO_APPROVED', 'MANUALLY_APPROVED')) AS "groupUnsolved",
@@ -126,8 +126,8 @@ WHERE m."deletedAt" IS NULL
     WHEN 'all' THEN true
     WHEN 'removed' THEN l."deletedAt" IS NOT NULL OR i."deletedAt" IS NOT NULL OR o."deletedAt" IS NOT NULL
     ELSE l."deletedAt" IS NULL AND i."deletedAt" IS NULL AND o."deletedAt" IS NULL AND CASE @state::text
-      WHEN 'available' THEN l."isAvailable" AND i."status" = 'ACTIVE'
-      WHEN 'unavailable' THEN NOT l."isAvailable"
+      WHEN 'available' THEN (l."isAvailable" OR l."soldOutUntil" <= @now::timestamp) AND i."status" = 'ACTIVE'
+      WHEN 'unavailable' THEN NOT l."isAvailable" AND (l."soldOutUntil" IS NULL OR l."soldOutUntil" > @now::timestamp)
       WHEN 'draft' THEN i."status" = 'DRAFT'
       WHEN 'archived' THEN i."status" = 'ARCHIVED'
       ELSE true END
@@ -143,7 +143,7 @@ ORDER BY l."updatedAt" DESC, l."id"
 LIMIT @page_size OFFSET @page_offset;
 
 -- name: AdminOfferingCounts :one
-SELECT count(*)::int AS "current", count(*) FILTER (WHERE NOT l."isAvailable")::int AS "unavailable",
+SELECT count(*)::int AS "current", count(*) FILTER (WHERE NOT l."isAvailable" AND (l."soldOutUntil" IS NULL OR l."soldOutUntil" > @now::timestamp))::int AS "unavailable",
   count(*) FILTER (WHERE l."adminHiddenAt" IS NOT NULL)::int AS "hidden", count(*) FILTER (WHERE l."adminStatus" = 'SUSPENDED')::int AS "suspended"
 FROM "Meal" l JOIN "MenuItem" i ON i."id" = l."menuItemId" JOIN "Outlet" o ON o."id" = l."outletId" JOIN "MerchantAccount" m ON m."id" = o."merchantId"
 WHERE m."deletedAt" IS NULL AND l."deletedAt" IS NULL AND i."deletedAt" IS NULL AND o."deletedAt" IS NULL

@@ -25,6 +25,7 @@ type offeringItem struct {
 	Status       string      `json:"status"`
 	DeletedAt    *httpx.Time `json:"deletedAt"`
 	AdminStatus  string      `json:"adminStatus"`
+	IsCombo      bool        `json:"isCombo"`
 	ReviewStatus string      `json:"reviewStatus"`
 	MainImageURL *string     `json:"mainImageUrl"`
 }
@@ -51,9 +52,10 @@ type offeringRow struct {
 	Merchant         offeringMerchant `json:"merchant"`
 	Country          core.Ref         `json:"country"`
 	ListPriceMinor   int              `json:"listPriceMinor"`
-	PriceSource      string           `json:"priceSource"` // outlet or item
+	Price            rules.PriceRule  `json:"price"` // how the outlet prices it
 	Currency         core.Currency    `json:"currency"`
 	IsAvailable      bool             `json:"isAvailable"`
+	SoldOutUntil     *httpx.Time      `json:"soldOutUntil"`
 	AdminStatus      string           `json:"adminStatus"`
 	AdminSuspendedAt *httpx.Time      `json:"adminSuspendedAt"`
 	AdminHiddenAt    *httpx.Time      `json:"adminHiddenAt"`
@@ -86,24 +88,20 @@ func first(ts ...pgtype.Timestamp) *httpx.Time {
 }
 
 func (h *Handlers) offeringRow(x sqlc.AdminOfferingsRow, money core.Currency) offeringRow {
-	l := x.Meal
-	out := offeringRow{ID: l.ID, MenuItemID: l.MenuItemId,
-		Item: offeringItem{ID: l.MenuItemId, Name: x.ItemName, Status: x.ItemStatus, DeletedAt: core.Time(x.ItemDeletedAt), AdminStatus: x.ItemAdminStatus,
+	l, now := x.Meal, h.Now()
+	return offeringRow{ID: l.ID, MenuItemID: l.MenuItemId,
+		Item: offeringItem{ID: l.MenuItemId, Name: x.ItemName, Status: x.ItemStatus, DeletedAt: core.Time(x.ItemDeletedAt), AdminStatus: x.ItemAdminStatus, IsCombo: x.IsCombo,
 			ReviewStatus: string(x.ItemReview), MainImageURL: h.photo(x.ImageKey)},
 		Outlet:         offeringOutlet{ID: l.OutletId, Name: x.OutletName, DeletedAt: core.Time(x.OutletDeletedAt), CityID: x.CityId, CityName: optional(x.CityName)},
 		Merchant:       offeringMerchant{ID: x.MerchantId, LegalBusinessName: x.LegalBusinessName, DisplayName: optional(x.DisplayName)},
 		Country:        core.Ref{ID: x.CountryId, Name: x.CountryName},
-		ListPriceMinor: rules.ListPrice(int(x.BasePriceMinor), core.Int(l.PriceMinorOverride)), PriceSource: "item", Currency: money, IsAvailable: l.IsAvailable,
+		ListPriceMinor: core.RuleOf(l).List(int(x.BasePriceMinor)), Price: core.RuleOf(l), Currency: money, IsAvailable: core.Has(l, now), SoldOutUntil: until(l, now),
 		AdminStatus: string(l.AdminStatus), AdminSuspendedAt: core.Time(l.AdminSuspendedAt), AdminHiddenAt: core.Time(l.AdminHiddenAt),
 		RemovedAt: first(l.DeletedAt, x.ItemDeletedAt, x.OutletDeletedAt),
 		// Of the offering's own removal only: a deleted outlet is a fact of the outlet.
 		Blockers: control(l, l.DeletedAt.Valid).Blockers(rules.Item{Deleted: x.ItemDeletedAt.Valid, Status: x.ItemStatus, AdminStatus: x.ItemAdminStatus,
-			Review: string(x.ItemReview), GroupUnsolved: x.GroupUnsolved}),
+			Review: string(x.ItemReview), GroupUnsolved: x.GroupUnsolved, Combo: x.IsCombo}),
 		MerchantUpdatedAt: core.Time(l.MerchantUpdatedAt), CreatedAt: httpx.Time(l.CreatedAt.Time), UpdatedAt: httpx.Time(l.UpdatedAt.Time)}
-	if l.PriceMinorOverride.Valid {
-		out.PriceSource = "outlet"
-	}
-	return out
 }
 
 // Offerings: GET /api/admin/v1/catalogue/offerings
@@ -113,7 +111,7 @@ func (h *Handlers) Offerings(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	p := sqlc.AdminOfferingsParams{Countries: a.countries, Reach: a.reach, MerchantID: core.Query(r, "merchant"), OutletID: core.Query(r, "outlet"), Search: core.Query(r, "search")}
+	p := sqlc.AdminOfferingsParams{Countries: a.countries, Reach: a.reach, MerchantID: core.Query(r, "merchant"), OutletID: core.Query(r, "outlet"), Search: core.Query(r, "search"), Now: store.TS(h.Now())}
 	if p.CountryID, err = h.country(ctx, a, core.Query(r, "country")); err != nil {
 		return err
 	}
@@ -132,7 +130,7 @@ func (h *Handlers) Offerings(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	counts, err := h.Store.Q.AdminOfferingCounts(ctx, sqlc.AdminOfferingCountsParams{Countries: a.countries, Reach: a.reach, CountryID: p.CountryID})
+	counts, err := h.Store.Q.AdminOfferingCounts(ctx, sqlc.AdminOfferingCountsParams{Countries: a.countries, Reach: a.reach, CountryID: p.CountryID, Now: p.Now})
 	if err != nil {
 		return err
 	}
