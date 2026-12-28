@@ -1,6 +1,6 @@
 # Menu & Catalogue Management: plan and progress record
 
-**Status: Part 2 (Outlet Catalogue Management) implemented 29 December 2026 on the branch `catalogue-part-2` of both repositories; not merged, released or deployed (§19).** Part 1 implemented and merged 27 December 2026 (Go #62, DailyBread #96). Not released or deployed; a real photo upload is still to be verified (§18). What runs: `../catalogue.md`. What the implementation changed from this plan: §18.
+**Status: Part 2 (Outlet Catalogue Management) implemented 29 December 2026 on the branch `catalogue-part-2` of both repositories; not merged, released or deployed (§19).** Part 1 implemented and merged 27 December 2026 (Go #62, DailyBread #96). Not released or deployed; a real photo upload was verified on 29 December 2026 (§19). What runs: `../catalogue.md`. What the implementation changed from this plan: §18.
 
 - **Architecture:** [`DailyBread_Menu_and_Catalogue_Management_Architecture_v0.2.md`](DailyBread_Menu_and_Catalogue_Management_Architecture_v0.2.md), cited as "arch §n". Decisions `D-n` are in arch §20.
 - **Checked against:** Go `2ffe611`, DailyBread `464a9be`.
@@ -710,7 +710,7 @@ In a browser, against a disposable database, with real development sign-ins. No 
 - **Not walked:** photo upload, option groups and add-ons, the Outlet Manager and `STAFF` roles, and ERP decisions. Automated tests cover them, photo upload with a fake store.
 - **The build was the one before `offering_merchant` (§4.4)**, on a database without it. That change rests on its own tests (`TestOfferingMerchantMigration`, `TestCatalogueConstraints`) and the rehearsal above.
 
-**To verify before release: a real photo upload.** Go needs the five `R2_PUBLIC_*` values of §7.4, for a bucket confirmed to be development-only, and the private bucket must let the Portal's origin `PUT` with a `Content-Type`. Until then adding a photo answers 503 `STORAGE_NOT_CONFIGURED`.
+**A real photo upload: verified 29 December 2026 (§19).** Go needs the five `R2_PUBLIC_*` values of §7.4, for a bucket confirmed to be development-only, and the private bucket must let the Portal's origin `PUT` with a `Content-Type`. Without them adding a photo answers 503 `STORAGE_NOT_CONFIGURED`.
 
 ## 19. Part 2 record: Outlet Catalogue Management (29 December 2026)
 
@@ -721,7 +721,7 @@ What runs: `../catalogue.md`. The product owner's decisions of 28 December 2026 
 - **Outlet prices:** the item's price, the outlet's own, or an amount or a percentage more or less. Half-up to the smallest unit; refused below one unit or above the ceiling.
 - **Sold out at one outlet** for a choice or an add-on, as well as an item, and until a time if wanted. The time is read from the clock, so nothing has to run for the item to come back.
 - **Sections in one outlet's own order**, shared by its menus.
-- **Menus** that belong to the merchant and are assigned to outlets, with weekly and special-date hours, and draft, published and archived states.
+- **Menus** that belong to the merchant and are assigned to outlets, with weekly and special-date hours, and draft, published and retired states.
 - **Combos** with slots: a fixed price, and upcharges for choices.
 - **Scheduled changes** of a price or of a menu's publication: one pending per value, carried out by a job, checked again when due. One that no longer works changes nothing, and the merchant is told.
 - **A reason for closing an outlet**, in the Merchant module.
@@ -742,11 +742,13 @@ Real development sign-ins in a browser set to Tokyo time, a disposable database,
 - **Outlet Manager and `STAFF`, at one outlet:** a choice sold out, then until 17:00 the next day on the outlet's clock, then back. The other outlet answered 404. Writing menus, scheduling and arranging answered 403, and so did closing the outlet for `STAFF`.
 - **ERP, with read permissions only:** menus, scheduled changes, an item, a combo, outlet prices and an outlet's menus.
 - **Found and fixed:** the Portal's menus page crashed once a menu existed; its availability route dropped the closing reason; and a failed scheduled change could be missed, because the Portal has no notifications page yet. Meals and Scheduled changes now show it for a week.
-- **Not walked, covered by automated tests only:** a scheduled publication being carried out, add-ons sold out at an outlet, special-date hours, the closing reason in the ERP, and customer pages (Express's smoke scripts ran against the new schema).
+- **Real uploads, to the development buckets:** an item photo and a menu picture, from the browser through Go to the public address. Both were there after a reload, and the ERP and the storefront route served the item's. The files hold no metadata (the photo sent had a location in it). A picture too small was refused. Taking both off deleted the public files.
+- **Also walked:** a scheduled publication, carried out 8 seconds after its time; special-date hours; the closing reason in the ERP; and the storefront route, which shows no menu, combo or closing reason.
+- **Not walked, covered by automated tests only:** add-ons sold out at an outlet, and the customer app's own pages (Express's smoke scripts ran against the new schema).
 
 ### Before release
 
-- **A real upload of an item photo and of a menu picture.** Both need the five `R2_PUBLIC_*` values (§18). Until then an upload answers 503 `STORAGE_NOT_CONFIGURED`; everything else about a menu works without a picture.
+- **The five `R2_PUBLIC_*` values** (§18) in the environment it is released to. Without them an upload answers 503 `STORAGE_NOT_CONFIGURED`; everything else about a menu works without a picture.
 - **If a production database exists:** a rehearsal on a copy of it. Whether one exists is still open (D-14).
 - **Express and Go are released together with the migration**, because Express's menu writers are gone.
 
