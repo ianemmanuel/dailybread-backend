@@ -95,6 +95,44 @@ func (q *Queries) OutletDays(ctx context.Context, outletIds []string) ([]OutletD
 	return items, nil
 }
 
+const outletPlaces = `-- name: OutletPlaces :many
+SELECT o."id", o."latitude", o."longitude", m."countryId" FROM "Outlet" o JOIN "MerchantAccount" m ON m."id" = o."merchantId"
+WHERE o."merchantId" = $1 AND o."deletedAt" IS NULL AND m."deletedAt" IS NULL ORDER BY o."id"
+`
+
+type OutletPlacesRow struct {
+	ID        string
+	Latitude  float64
+	Longitude float64
+	CountryId string
+}
+
+// Where a merchant's outlets are, to find the clock of each.
+func (q *Queries) OutletPlaces(ctx context.Context, merchantID string) ([]OutletPlacesRow, error) {
+	rows, err := q.db.Query(ctx, outletPlaces, merchantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OutletPlacesRow
+	for rows.Next() {
+		var i OutletPlacesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Latitude,
+			&i.Longitude,
+			&i.CountryId,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const outletStatusOf = `-- name: OutletStatusOf :one
 SELECT "status"::text FROM "Outlet" WHERE "id" = $1 AND "deletedAt" IS NULL
 `
@@ -218,7 +256,7 @@ SELECT o."id", o."merchantId", o."name", o."status"::text AS "status", o."review
        m."status"::text AS "merchantStatus", m."countryId", m."merchantTypeId", COALESCE(p."reviewStatus"::text, '')::text AS "profileReview",
        EXISTS (SELECT 1 FROM "OutletSuspension" s WHERE s."outletId" = o."id" AND s."liftedAt" IS NULL AND s."source" = 'PLATFORM') AS "platformSuspended",
        EXISTS (SELECT 1 FROM "OutletSuspension" s WHERE s."outletId" = o."id" AND s."liftedAt" IS NULL AND s."source" = 'COMPLIANCE') AS "complianceSuspended",
-       COALESCE(v."mode"::text, '')::text AS "overrideMode", v."startsAt" AS "overrideStartsAt", v."endsAt" AS "overrideEndsAt", COALESCE(v."untilBoundary", false)::bool AS "overrideUntilBoundary"
+       COALESCE(v."mode"::text, '')::text AS "overrideMode", v."startsAt" AS "overrideStartsAt", v."endsAt" AS "overrideEndsAt", COALESCE(v."untilBoundary", false)::bool AS "overrideUntilBoundary", v."reason" AS "overrideReason"
 FROM "Outlet" o
 JOIN "MerchantAccount" m ON m."id" = o."merchantId"
 LEFT JOIN "MerchantProfile" p ON p."merchantAccountId" = m."id"
@@ -250,6 +288,7 @@ type TradingOutletsRow struct {
 	OverrideStartsAt       pgtype.Timestamp
 	OverrideEndsAt         pgtype.Timestamp
 	OverrideUntilBoundary  bool
+	OverrideReason         pgtype.Text
 }
 
 // What an outlet trades on that is Merchant Management's own (packages trading
@@ -290,6 +329,7 @@ func (q *Queries) TradingOutlets(ctx context.Context, ids []string) ([]TradingOu
 			&i.OverrideStartsAt,
 			&i.OverrideEndsAt,
 			&i.OverrideUntilBoundary,
+			&i.OverrideReason,
 		); err != nil {
 			return nil, err
 		}

@@ -166,8 +166,8 @@ func (q *Queries) InsertOutletDays(ctx context.Context, arg InsertOutletDaysPara
 }
 
 const insertOverride = `-- name: InsertOverride :exec
-INSERT INTO "OutletAvailabilityOverride" ("outletId", "merchantId", "mode", "startsAt", "endsAt", "untilBoundary", "createdByMerchantUserId", "createdAt", "updatedAt")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $4, $4)
+INSERT INTO "OutletAvailabilityOverride" ("outletId", "merchantId", "mode", "startsAt", "endsAt", "untilBoundary", "reason", "createdByMerchantUserId", "createdAt", "updatedAt")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $4, $4)
 `
 
 type InsertOverrideParams struct {
@@ -177,6 +177,7 @@ type InsertOverrideParams struct {
 	Now            pgtype.Timestamp
 	EndsAt         pgtype.Timestamp
 	UntilBoundary  bool
+	Reason         pgtype.Text
 	MerchantUserID pgtype.Text
 }
 
@@ -188,6 +189,7 @@ func (q *Queries) InsertOverride(ctx context.Context, arg InsertOverrideParams) 
 		arg.Now,
 		arg.EndsAt,
 		arg.UntilBoundary,
+		arg.Reason,
 		arg.MerchantUserID,
 	)
 	return err

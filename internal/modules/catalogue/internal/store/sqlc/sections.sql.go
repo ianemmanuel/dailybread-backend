@@ -11,6 +11,21 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const clearSectionAtOutlets = `-- name: ClearSectionAtOutlets :exec
+UPDATE "Meal" SET "sectionId" = NULL, "updatedAt" = $1 WHERE "sectionId" = $2::text
+`
+
+type ClearSectionAtOutletsParams struct {
+	Now pgtype.Timestamp
+	ID  string
+}
+
+// Items an outlet had moved into it follow the merchant's arrangement again.
+func (q *Queries) ClearSectionAtOutlets(ctx context.Context, arg ClearSectionAtOutletsParams) error {
+	_, err := q.db.Exec(ctx, clearSectionAtOutlets, arg.Now, arg.ID)
+	return err
+}
+
 const deleteSection = `-- name: DeleteSection :exec
 UPDATE "MenuSection" SET "deletedAt" = $1, "updatedAt" = $1 WHERE "id" = $2
 `
@@ -22,6 +37,15 @@ type DeleteSectionParams struct {
 
 func (q *Queries) DeleteSection(ctx context.Context, arg DeleteSectionParams) error {
 	_, err := q.db.Exec(ctx, deleteSection, arg.Now, arg.ID)
+	return err
+}
+
+const dropOutletSections = `-- name: DropOutletSections :exec
+DELETE FROM "OutletSection" WHERE "sectionId" = $1
+`
+
+func (q *Queries) DropOutletSections(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, dropOutletSections, id)
 	return err
 }
 

@@ -207,15 +207,16 @@ func (q *Queries) DietaryTagsOfItems(ctx context.Context, ids []string) ([]Dieta
 }
 
 const insertItem = `-- name: InsertItem :one
-INSERT INTO "MenuItem" ("merchantId", "name", "basePriceMinor", "merchantUpdatedAt", "createdAt", "updatedAt")
-VALUES ($1, $2, $3, $4, $4, $4)
-RETURNING id, "merchantId", "sectionId", name, description, "basePriceMinor", "portionSize", "isArchived", "reviewStatus", "flagReasons", "flaggedAt", "reviewedAt", "reviewedByAdminId", "rejectionReason", "adminStatus", "adminSuspendedAt", "adminBannedAt", "deletedAt", "merchantUpdatedAt", "createdAt", "updatedAt", "taxCategoryId", position, "prepTimeMinutes", status, "typeId", ingredients, "allergensDeclaredAt"
+INSERT INTO "MenuItem" ("merchantId", "name", "basePriceMinor", "isCombo", "merchantUpdatedAt", "createdAt", "updatedAt")
+VALUES ($1, $2, $3, $4, $5, $5, $5)
+RETURNING id, "merchantId", "sectionId", name, description, "basePriceMinor", "portionSize", "isArchived", "reviewStatus", "flagReasons", "flaggedAt", "reviewedAt", "reviewedByAdminId", "rejectionReason", "adminStatus", "adminSuspendedAt", "adminBannedAt", "deletedAt", "merchantUpdatedAt", "createdAt", "updatedAt", "taxCategoryId", position, "prepTimeMinutes", status, "typeId", ingredients, "allergensDeclaredAt", "isCombo"
 `
 
 type InsertItemParams struct {
 	MerchantID     string
 	Name           string
 	BasePriceMinor int32
+	IsCombo        bool
 	Now            pgtype.Timestamp
 }
 
@@ -225,6 +226,7 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) (MenuIte
 		arg.MerchantID,
 		arg.Name,
 		arg.BasePriceMinor,
+		arg.IsCombo,
 		arg.Now,
 	)
 	var i MenuItem
@@ -257,12 +259,13 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) (MenuIte
 		&i.TypeId,
 		&i.Ingredients,
 		&i.AllergensDeclaredAt,
+		&i.IsCombo,
 	)
 	return i, err
 }
 
 const itemForUpdate = `-- name: ItemForUpdate :one
-SELECT id, "merchantId", "sectionId", name, description, "basePriceMinor", "portionSize", "isArchived", "reviewStatus", "flagReasons", "flaggedAt", "reviewedAt", "reviewedByAdminId", "rejectionReason", "adminStatus", "adminSuspendedAt", "adminBannedAt", "deletedAt", "merchantUpdatedAt", "createdAt", "updatedAt", "taxCategoryId", position, "prepTimeMinutes", status, "typeId", ingredients, "allergensDeclaredAt" FROM "MenuItem" WHERE "id" = $1 AND "merchantId" = $2 AND "deletedAt" IS NULL FOR UPDATE
+SELECT id, "merchantId", "sectionId", name, description, "basePriceMinor", "portionSize", "isArchived", "reviewStatus", "flagReasons", "flaggedAt", "reviewedAt", "reviewedByAdminId", "rejectionReason", "adminStatus", "adminSuspendedAt", "adminBannedAt", "deletedAt", "merchantUpdatedAt", "createdAt", "updatedAt", "taxCategoryId", position, "prepTimeMinutes", status, "typeId", ingredients, "allergensDeclaredAt", "isCombo" FROM "MenuItem" WHERE "id" = $1 AND "merchantId" = $2 AND "deletedAt" IS NULL FOR UPDATE
 `
 
 type ItemForUpdateParams struct {
@@ -302,6 +305,7 @@ func (q *Queries) ItemForUpdate(ctx context.Context, arg ItemForUpdateParams) (M
 		&i.TypeId,
 		&i.Ingredients,
 		&i.AllergensDeclaredAt,
+		&i.IsCombo,
 	)
 	return i, err
 }
@@ -413,7 +417,7 @@ func (q *Queries) ItemPage(ctx context.Context, arg ItemPageParams) ([]ItemPageR
 }
 
 const itemsByID = `-- name: ItemsByID :many
-SELECT i.id, i."merchantId", i."sectionId", i.name, i.description, i."basePriceMinor", i."portionSize", i."isArchived", i."reviewStatus", i."flagReasons", i."flaggedAt", i."reviewedAt", i."reviewedByAdminId", i."rejectionReason", i."adminStatus", i."adminSuspendedAt", i."adminBannedAt", i."deletedAt", i."merchantUpdatedAt", i."createdAt", i."updatedAt", i."taxCategoryId", i.position, i."prepTimeMinutes", i.status, i."typeId", i.ingredients, i."allergensDeclaredAt", COALESCE(t."name", '')::text AS "typeName", COALESCE(t."status" = 'ACTIVE', false)::boolean AS "typeActive",
+SELECT i.id, i."merchantId", i."sectionId", i.name, i.description, i."basePriceMinor", i."portionSize", i."isArchived", i."reviewStatus", i."flagReasons", i."flaggedAt", i."reviewedAt", i."reviewedByAdminId", i."rejectionReason", i."adminStatus", i."adminSuspendedAt", i."adminBannedAt", i."deletedAt", i."merchantUpdatedAt", i."createdAt", i."updatedAt", i."taxCategoryId", i.position, i."prepTimeMinutes", i.status, i."typeId", i.ingredients, i."allergensDeclaredAt", i."isCombo", COALESCE(t."name", '')::text AS "typeName", COALESCE(t."status" = 'ACTIVE', false)::boolean AS "typeActive",
   COALESCE(s."name", '')::text AS "sectionName"
 FROM "MenuItem" i
 LEFT JOIN "MenuItemType" t ON t."id" = i."typeId"
@@ -467,6 +471,7 @@ func (q *Queries) ItemsByID(ctx context.Context, ids []string) ([]ItemsByIDRow, 
 			&i.MenuItem.TypeId,
 			&i.MenuItem.Ingredients,
 			&i.MenuItem.AllergensDeclaredAt,
+			&i.MenuItem.IsCombo,
 			&i.TypeName,
 			&i.TypeActive,
 			&i.SectionName,
@@ -513,6 +518,21 @@ type ReorderItemsParams struct {
 // A place in a list is no version of an item: "merchantUpdatedAt" is left.
 func (q *Queries) ReorderItems(ctx context.Context, arg ReorderItemsParams) error {
 	_, err := q.db.Exec(ctx, reorderItems, arg.Now, arg.MerchantID, arg.Ids)
+	return err
+}
+
+const setItemPrice = `-- name: SetItemPrice :exec
+UPDATE "MenuItem" SET "basePriceMinor" = $1, "merchantUpdatedAt" = $2, "updatedAt" = GREATEST($2, "updatedAt" + interval '1 millisecond') WHERE "id" = $3
+`
+
+type SetItemPriceParams struct {
+	BasePriceMinor int32
+	Now            pgtype.Timestamp
+	ID             string
+}
+
+func (q *Queries) SetItemPrice(ctx context.Context, arg SetItemPriceParams) error {
+	_, err := q.db.Exec(ctx, setItemPrice, arg.BasePriceMinor, arg.Now, arg.ID)
 	return err
 }
 

@@ -23,7 +23,7 @@ type Member struct {
 	AllOutlets bool
 	Outlets    []string
 	// What they may do; the routes' policies decide, this only tells the client.
-	Author, SoldOut, SoldOutEverywhere bool
+	Author, SoldOut bool
 }
 
 // Covers reports whether the member may see and act at an outlet.
@@ -37,6 +37,8 @@ type Outlet struct {
 	Name    string `json:"name"`
 	Address string `json:"address"`
 	Status  string `json:"status"`
+	// Timezone is the clock what is timed here is read on; null: nobody has set it.
+	Timezone *string `json:"timezone"`
 }
 
 // Decommissioned is the status of an outlet that is closed for good.
@@ -46,7 +48,12 @@ const Decommissioned = "DECOMMISSIONED"
 type Merchants interface {
 	Member(r *http.Request) Member
 	Outlets(ctx context.Context, db store.DB, merchantID string) ([]Outlet, error)
+	// Clocks are the time zones of the merchant's outlets, by outlet id; one that
+	// has none is absent.
+	Clocks(ctx context.Context, db store.DB, merchantID string, at time.Time) (map[string]string, error)
 	Country(ctx context.Context, merchantID string) (string, error)
+	// Active is whether the merchant may trade: its scheduled changes happen.
+	Active(ctx context.Context, db store.DB, merchantID string) (bool, error)
 	// Trading is whether customers can be offered the outlet, and order from it now.
 	Trading(ctx context.Context, db store.DB, outletID string, at time.Time) (trading, open bool, err error)
 	// UserNames names the merchant's people; an unknown one is absent.

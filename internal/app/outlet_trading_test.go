@@ -158,7 +158,7 @@ func TestAnOutletFromWaitingToTrading(t *testing.T) {
 	}
 
 	// Closed by hand: still shown, taking no orders; its lifecycle is untouched.
-	f.want(f.call(owner, "PUT", mer+"/outlets/"+o+"/availability", map[string]any{"mode": "FORCE_CLOSED"}), 200, "")
+	f.want(f.call(owner, "PUT", mer+"/outlets/"+o+"/availability", map[string]any{"mode": "FORCE_CLOSED", "reason": "No gas"}), 200, "")
 	if x := f.offered(byID, o); x == nil || x["acceptingOrders"] != false {
 		t.Fatalf("closed by hand: %+v", x)
 	}

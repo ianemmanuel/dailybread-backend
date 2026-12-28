@@ -71,7 +71,7 @@ CREATE TYPE "ComplianceIssueKind" AS ENUM ('MISSING', 'EXPIRED', 'EXPIRING_SOON'
 -- Create enum type "ComplianceCaseStatus"
 CREATE TYPE "ComplianceCaseStatus" AS ENUM ('OPEN', 'CLAIMED', 'ESCALATED', 'RESOLVED', 'WAIVED');
 -- Create enum type "MerchantNotificationType"
-CREATE TYPE "MerchantNotificationType" AS ENUM ('COMPLIANCE_MISSING_DOCUMENT', 'COMPLIANCE_EXPIRING_DOCUMENT', 'COMPLIANCE_EXPIRED_DOCUMENT', 'COMPLIANCE_CASE_RESOLVED', 'PROFILE_REJECTED', 'PAYOUT_ACCOUNT_MISSING', 'ZONE_STATUS_CHANGED', 'ZONE_CAPABILITY_CHANGED', 'OUTLET_DOCUMENT_REJECTED', 'OUTLET_DOCUMENT_APPROVED', 'OUTLET_DOCUMENT_EXPIRING', 'OUTLET_SUSPENDED_COMPLIANCE', 'OUTLET_COMPLIANCE_RESOLVED', 'OUTLET_INSPECTION_SCHEDULED', 'OUTLET_INSPECTION_PASSED', 'OUTLET_INSPECTION_FAILED', 'OUTLET_INSPECTION_CANCELLED', 'PAYOUT_VERIFICATION_FAILED', 'PAYOUT_REVIEW_REQUIRED', 'MEAL_REJECTED', 'MEAL_APPROVED', 'MEAL_SUSPENDED', 'MEAL_BANNED', 'MEAL_REINSTATED', 'MEAL_OPTIONS_APPROVED', 'MEAL_OPTIONS_REJECTED', 'DOCUMENT_APPROVED', 'DOCUMENT_SENT_BACK', 'DOCUMENT_INVALIDATED', 'MERCHANT_SUSPENDED_COMPLIANCE', 'COMPLIANCE_REQUIREMENT_CHANGED');
+CREATE TYPE "MerchantNotificationType" AS ENUM ('COMPLIANCE_MISSING_DOCUMENT', 'COMPLIANCE_EXPIRING_DOCUMENT', 'COMPLIANCE_EXPIRED_DOCUMENT', 'COMPLIANCE_CASE_RESOLVED', 'PROFILE_REJECTED', 'PAYOUT_ACCOUNT_MISSING', 'ZONE_STATUS_CHANGED', 'ZONE_CAPABILITY_CHANGED', 'OUTLET_DOCUMENT_REJECTED', 'OUTLET_DOCUMENT_APPROVED', 'OUTLET_DOCUMENT_EXPIRING', 'OUTLET_SUSPENDED_COMPLIANCE', 'OUTLET_COMPLIANCE_RESOLVED', 'OUTLET_INSPECTION_SCHEDULED', 'OUTLET_INSPECTION_PASSED', 'OUTLET_INSPECTION_FAILED', 'OUTLET_INSPECTION_CANCELLED', 'PAYOUT_VERIFICATION_FAILED', 'PAYOUT_REVIEW_REQUIRED', 'MEAL_REJECTED', 'MEAL_APPROVED', 'MEAL_SUSPENDED', 'MEAL_BANNED', 'MEAL_REINSTATED', 'MEAL_OPTIONS_APPROVED', 'MEAL_OPTIONS_REJECTED', 'DOCUMENT_APPROVED', 'DOCUMENT_SENT_BACK', 'DOCUMENT_INVALIDATED', 'MERCHANT_SUSPENDED_COMPLIANCE', 'COMPLIANCE_REQUIREMENT_CHANGED', 'CATALOGUE_CHANGE_FAILED');
 -- Create enum type "AppealSubjectType"
 CREATE TYPE "AppealSubjectType" AS ENUM ('APPLICATION_REJECTION', 'ACCOUNT_SUSPENSION', 'ACCOUNT_BAN');
 -- Create enum type "AppealStatus"
@@ -1153,6 +1153,8 @@ CREATE TABLE "MenuSection" (
 );
 -- Create index "MenuSection_deletedAt_idx" to table: "MenuSection"
 CREATE INDEX "MenuSection_deletedAt_idx" ON "MenuSection" ("deletedAt");
+-- The target of the composite foreign keys that hold a section to its merchant.
+CREATE UNIQUE INDEX "MenuSection_id_merchantId_key" ON "MenuSection" ("id", "merchantId");
 -- Create index "MenuSection_merchantId_idx" to table: "MenuSection"
 CREATE INDEX "MenuSection_merchantId_idx" ON "MenuSection" ("merchantId");
 -- Create index "MenuSection_merchantId_name_live_key" to table: "MenuSection"
@@ -1203,10 +1205,12 @@ CREATE TABLE "MenuItem" (
   "ingredients" text NULL,
   -- NULL is "not declared"; set with no "MenuItemAllergen" row is "declared: none".
   "allergensDeclaredAt" timestamp(3) NULL,
+  -- A combo is made of "ComboSlot"s. Set when the item is made, never changed.
+  "isCombo" boolean NOT NULL DEFAULT false,
   PRIMARY KEY ("id"),
   CONSTRAINT "MenuItem_typeId_fkey" FOREIGN KEY ("typeId") REFERENCES "MenuItemType" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "MenuItem_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "MenuItem_sectionId_fkey" FOREIGN KEY ("sectionId") REFERENCES "MenuSection" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "MenuItem_sectionId_merchantId_fkey" FOREIGN KEY ("sectionId", "merchantId") REFERENCES "MenuSection" ("id", "merchantId") ON UPDATE CASCADE ON DELETE NO ACTION,
   CONSTRAINT "MenuItem_taxCategoryId_fkey" FOREIGN KEY ("taxCategoryId") REFERENCES "TaxCategory" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MenuItem_adminStatus_idx" to table: "MenuItem"
@@ -1454,7 +1458,22 @@ CREATE TABLE "Meal" (
   "isAvailable" boolean NOT NULL DEFAULT true,
   "adminHiddenAt" timestamp(3) NULL,
   "merchantId" text NOT NULL,
+  -- The outlet's price rule: "priceMinorOverride" is its own price, these two
+  -- change the item's by an amount or by basis points. All NULL: the item's price.
+  "priceAdjustmentMinor" integer NULL,
+  "priceAdjustmentBps" integer NULL,
+  -- With "isAvailable" false: sold out until then. NULL: until somebody says so.
+  "soldOutUntil" timestamp(3) NULL,
+  -- The section it is shown in at this outlet. NULL: the item's.
+  "sectionId" text NULL,
   PRIMARY KEY ("id"),
+  CONSTRAINT "Meal_sectionId_merchantId_fkey" FOREIGN KEY ("sectionId", "merchantId") REFERENCES "MenuSection" ("id", "merchantId") ON UPDATE CASCADE ON DELETE NO ACTION,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "Meal_price_rule_check" CHECK (
+    num_nonnulls("priceMinorOverride", "priceAdjustmentMinor", "priceAdjustmentBps") <= 1
+    AND ("priceAdjustmentMinor" IS NULL OR "priceAdjustmentMinor" <> 0)
+    AND ("priceAdjustmentBps" IS NULL OR ("priceAdjustmentBps" <> 0 AND "priceAdjustmentBps" > -10000))),
+  CONSTRAINT "Meal_soldOutUntil_check" CHECK ("soldOutUntil" IS NULL OR NOT "isAvailable"),
   CONSTRAINT "Meal_menuItemId_merchantId_fkey" FOREIGN KEY ("menuItemId", "merchantId") REFERENCES "MenuItem" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT "Meal_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
 );
@@ -1470,6 +1489,8 @@ CREATE UNIQUE INDEX "Meal_id_outletId_key" ON "Meal" ("id", "outletId");
 CREATE INDEX "Meal_menuItemId_idx" ON "Meal" ("menuItemId");
 -- Create index "Meal_outletId_idx" to table: "Meal"
 CREATE INDEX "Meal_outletId_idx" ON "Meal" ("outletId");
+-- Create index "Meal_sectionId_idx" to table: "Meal"
+CREATE INDEX "Meal_sectionId_idx" ON "Meal" ("sectionId");
 -- Create index "Meal_outletId_menuItemId_key" to table: "Meal"
 CREATE UNIQUE INDEX "Meal_outletId_menuItemId_key" ON "Meal" ("outletId", "menuItemId");
 -- Create "MealEscalation" table
@@ -2190,6 +2211,8 @@ CREATE INDEX "ModifierOption_addOnId_idx" ON "ModifierOption" ("addOnId");
 CREATE INDEX "ModifierOption_deletedAt_idx" ON "ModifierOption" ("deletedAt");
 -- Create index "ModifierOption_groupId_idx" to table: "ModifierOption"
 CREATE INDEX "ModifierOption_groupId_idx" ON "ModifierOption" ("groupId");
+-- Create index "ModifierOption_id_merchantId_key" to table: "ModifierOption"
+CREATE UNIQUE INDEX "ModifierOption_id_merchantId_key" ON "ModifierOption" ("id", "merchantId");
 -- Hand-written (ADR-0006 §6): a deleted choice gives up its name, and its add-on.
 CREATE UNIQUE INDEX "ModifierOption_groupId_name_live_key" ON "ModifierOption" ("groupId", "name") WHERE ("deletedAt" IS NULL);
 CREATE UNIQUE INDEX "ModifierOption_groupId_addOnId_live_key" ON "ModifierOption" ("groupId", "addOnId") WHERE ("deletedAt" IS NULL);
@@ -3357,6 +3380,8 @@ CREATE TABLE "OutletAvailabilityOverride" (
   "endsAt" timestamp(3) NOT NULL,
   -- true: "endsAt" was the schedule's next boundary, not a time the merchant chose.
   "untilBoundary" boolean NOT NULL,
+  -- Why the outlet was closed by hand. NULL on an opening, and on rows older than it.
+  "reason" text NULL,
   "createdByMerchantUserId" text NULL,
   -- Ended before "endsAt": back to AUTO, or replaced by another override.
   "endedAt" timestamp(3) NULL,
@@ -3414,3 +3439,236 @@ CREATE TABLE "OutletReadinessPolicy" (
 -- Hand-written (ADR-0006 §6): one policy in force per scope.
 -- Create index "OutletReadinessPolicy_scope_open_key" to table: "OutletReadinessPolicy"
 CREATE UNIQUE INDEX "OutletReadinessPolicy_scope_open_key" ON "OutletReadinessPolicy" ("countryId", (COALESCE("cityId", ''::text)), (COALESCE("merchantTypeId", ''::text)), (COALESCE("operatingFormatId", ''::text))) WHERE ("endedAt" IS NULL);
+-- ─── Outlet Catalogue Management (Menu & Catalogue Part 2) ───────────────────
+-- Create enum type "CatalogueMenuStatus"
+CREATE TYPE "CatalogueMenuStatus" AS ENUM ('DRAFT', 'PUBLISHED', 'RETIRED');
+-- Create enum type "CatalogueChangeKind"
+CREATE TYPE "CatalogueChangeKind" AS ENUM ('MENU_PUBLISH', 'MENU_RETIRE', 'ITEM_PRICE', 'OFFERING_PRICE');
+-- Create enum type "CatalogueChangeStatus"
+CREATE TYPE "CatalogueChangeStatus" AS ENUM ('PENDING', 'APPLIED', 'CANCELLED', 'FAILED');
+-- Create "OutletSection" table
+-- How an outlet arranges its merchant's sections, for all its menus. No row, or
+-- a NULL place: as the merchant has it.
+CREATE TABLE "OutletSection" (
+  "outletId" text NOT NULL,
+  "sectionId" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "isHidden" boolean NOT NULL DEFAULT false,
+  "position" integer NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("outletId", "sectionId"),
+  CONSTRAINT "OutletSection_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "OutletSection_sectionId_merchantId_fkey" FOREIGN KEY ("sectionId", "merchantId") REFERENCES "MenuSection" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "OutletSection_sectionId_idx" to table: "OutletSection"
+CREATE INDEX "OutletSection_sectionId_idx" ON "OutletSection" ("sectionId");
+-- Create "OutletChoiceSoldOut" table
+-- A row: the choice cannot be had at this outlet, until then or (NULL) until
+-- somebody says so. Beside "ModifierOption"."isAvailable", which is for every outlet.
+CREATE TABLE "OutletChoiceSoldOut" (
+  "outletId" text NOT NULL,
+  "optionId" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "until" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("outletId", "optionId"),
+  CONSTRAINT "OutletChoiceSoldOut_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "OutletChoiceSoldOut_optionId_merchantId_fkey" FOREIGN KEY ("optionId", "merchantId") REFERENCES "ModifierOption" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "OutletChoiceSoldOut_optionId_idx" to table: "OutletChoiceSoldOut"
+CREATE INDEX "OutletChoiceSoldOut_optionId_idx" ON "OutletChoiceSoldOut" ("optionId");
+-- Create "OutletAddOnSoldOut" table
+CREATE TABLE "OutletAddOnSoldOut" (
+  "outletId" text NOT NULL,
+  "addOnId" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "until" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("outletId", "addOnId"),
+  CONSTRAINT "OutletAddOnSoldOut_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "OutletAddOnSoldOut_addOnId_merchantId_fkey" FOREIGN KEY ("addOnId", "merchantId") REFERENCES "AddOn" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "OutletAddOnSoldOut_addOnId_idx" to table: "OutletAddOnSoldOut"
+CREATE INDEX "OutletAddOnSoldOut_addOnId_idx" ON "OutletAddOnSoldOut" ("addOnId");
+-- Create "ComboSlot" table
+-- One place in a combo: the customer takes one of its items.
+CREATE TABLE "ComboSlot" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "comboId" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "name" text NOT NULL,
+  "isRequired" boolean NOT NULL,
+  "position" integer NOT NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "ComboSlot_comboId_merchantId_fkey" FOREIGN KEY ("comboId", "merchantId") REFERENCES "MenuItem" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "ComboSlot_comboId_idx" to table: "ComboSlot"
+CREATE INDEX "ComboSlot_comboId_idx" ON "ComboSlot" ("comboId");
+-- Create index "ComboSlot_id_merchantId_key" to table: "ComboSlot"
+CREATE UNIQUE INDEX "ComboSlot_id_merchantId_key" ON "ComboSlot" ("id", "merchantId");
+-- Create "ComboSlotItem" table
+CREATE TABLE "ComboSlotItem" (
+  "slotId" text NOT NULL,
+  "menuItemId" text NOT NULL,
+  "merchantId" text NOT NULL,
+  -- What taking this one adds to the combo's price.
+  "upchargeMinor" integer NOT NULL,
+  "position" integer NOT NULL,
+  PRIMARY KEY ("slotId", "menuItemId"),
+  CONSTRAINT "ComboSlotItem_slotId_merchantId_fkey" FOREIGN KEY ("slotId", "merchantId") REFERENCES "ComboSlot" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "ComboSlotItem_menuItemId_merchantId_fkey" FOREIGN KEY ("menuItemId", "merchantId") REFERENCES "MenuItem" ("id", "merchantId") ON UPDATE CASCADE ON DELETE NO ACTION,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "ComboSlotItem_upchargeMinor_check" CHECK ("upchargeMinor" >= 0 AND "upchargeMinor" <= 100000000)
+);
+-- Create index "ComboSlotItem_menuItemId_idx" to table: "ComboSlotItem"
+CREATE INDEX "ComboSlotItem_menuItemId_idx" ON "ComboSlotItem" ("menuItemId");
+-- Create "CatalogueMenu" table
+-- A merchant's reusable menu. It replaces "Menu" and "MenuMeal", which were one
+-- outlet's, are written by nothing any more and are dropped later (Part 4).
+CREATE TABLE "CatalogueMenu" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "merchantId" text NOT NULL,
+  "name" text NOT NULL,
+  "description" text NULL,
+  "status" "CatalogueMenuStatus" NOT NULL DEFAULT 'DRAFT',
+  -- Served all day, every day, but for its special dates; false: its windows.
+  "alwaysOn" boolean NOT NULL DEFAULT true,
+  "imageOriginalKey" text NULL,
+  "imageKey" text NULL,
+  "imageWidth" integer NULL,
+  "imageHeight" integer NULL,
+  "imageBlurDataUrl" text NULL,
+  "merchantUpdatedAt" timestamp(3) NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "CatalogueMenu_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  -- Hand-written (ADR-0006 §6): a picture is whole, or there is none.
+  CONSTRAINT "CatalogueMenu_image_check" CHECK (num_nonnulls("imageOriginalKey", "imageKey", "imageWidth", "imageHeight", "imageBlurDataUrl") IN (0, 5))
+);
+-- Create index "CatalogueMenu_id_merchantId_key" to table: "CatalogueMenu"
+CREATE UNIQUE INDEX "CatalogueMenu_id_merchantId_key" ON "CatalogueMenu" ("id", "merchantId");
+-- Create index "CatalogueMenu_imageKey_key" to table: "CatalogueMenu"
+CREATE UNIQUE INDEX "CatalogueMenu_imageKey_key" ON "CatalogueMenu" ("imageKey");
+-- Create index "CatalogueMenu_imageOriginalKey_key" to table: "CatalogueMenu"
+CREATE UNIQUE INDEX "CatalogueMenu_imageOriginalKey_key" ON "CatalogueMenu" ("imageOriginalKey");
+-- Create index "CatalogueMenu_merchantId_idx" to table: "CatalogueMenu"
+CREATE INDEX "CatalogueMenu_merchantId_idx" ON "CatalogueMenu" ("merchantId");
+-- Create "CatalogueMenuItem" table
+CREATE TABLE "CatalogueMenuItem" (
+  "menuId" text NOT NULL,
+  "menuItemId" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("menuId", "menuItemId"),
+  CONSTRAINT "CatalogueMenuItem_menuId_merchantId_fkey" FOREIGN KEY ("menuId", "merchantId") REFERENCES "CatalogueMenu" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "CatalogueMenuItem_menuItemId_merchantId_fkey" FOREIGN KEY ("menuItemId", "merchantId") REFERENCES "MenuItem" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "CatalogueMenuItem_menuItemId_idx" to table: "CatalogueMenuItem"
+CREATE INDEX "CatalogueMenuItem_menuItemId_idx" ON "CatalogueMenuItem" ("menuItemId");
+-- Create "CatalogueMenuOutlet" table
+CREATE TABLE "CatalogueMenuOutlet" (
+  "menuId" text NOT NULL,
+  "outletId" text NOT NULL,
+  "merchantId" text NOT NULL,
+  -- NULL: the menu's own schedule. Set: this outlet has a schedule of its own.
+  "alwaysOn" boolean NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("menuId", "outletId"),
+  CONSTRAINT "CatalogueMenuOutlet_menuId_merchantId_fkey" FOREIGN KEY ("menuId", "merchantId") REFERENCES "CatalogueMenu" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "CatalogueMenuOutlet_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
+);
+-- Create index "CatalogueMenuOutlet_outletId_idx" to table: "CatalogueMenuOutlet"
+CREATE INDEX "CatalogueMenuOutlet_outletId_idx" ON "CatalogueMenuOutlet" ("outletId");
+-- Create "CatalogueMenuWindow" table
+-- When a menu is served each week, on the clock of the outlet serving it. One
+-- that closes at or before it opens closes the next day.
+CREATE TABLE "CatalogueMenuWindow" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "menuId" text NOT NULL,
+  -- NULL: of the menu's own schedule.
+  "outletId" text NULL,
+  "dayOfWeek" "DayOfWeek" NOT NULL,
+  "openTime" text NOT NULL,
+  "closeTime" text NOT NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "CatalogueMenuWindow_menuId_fkey" FOREIGN KEY ("menuId") REFERENCES "CatalogueMenu" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "CatalogueMenuWindow_menuId_outletId_fkey" FOREIGN KEY ("menuId", "outletId") REFERENCES "CatalogueMenuOutlet" ("menuId", "outletId") ON UPDATE CASCADE ON DELETE CASCADE,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "CatalogueMenuWindow_time_check" CHECK ("openTime" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' AND "closeTime" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$')
+);
+-- Create index "CatalogueMenuWindow_menuId_outletId_idx" to table: "CatalogueMenuWindow"
+CREATE INDEX "CatalogueMenuWindow_menuId_outletId_idx" ON "CatalogueMenuWindow" ("menuId", "outletId");
+-- Create "CatalogueMenuDate" table
+-- A date served otherwise: these windows replace the week's that open that day.
+-- One row without times: not served.
+CREATE TABLE "CatalogueMenuDate" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "menuId" text NOT NULL,
+  -- NULL: of the menu's own schedule.
+  "outletId" text NULL,
+  "date" date NOT NULL,
+  "openTime" text NULL,
+  "closeTime" text NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "CatalogueMenuDate_menuId_fkey" FOREIGN KEY ("menuId") REFERENCES "CatalogueMenu" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "CatalogueMenuDate_menuId_outletId_fkey" FOREIGN KEY ("menuId", "outletId") REFERENCES "CatalogueMenuOutlet" ("menuId", "outletId") ON UPDATE CASCADE ON DELETE CASCADE,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "CatalogueMenuDate_time_check" CHECK (
+    ("openTime" IS NULL AND "closeTime" IS NULL)
+    OR ("openTime" IS NOT NULL AND "closeTime" IS NOT NULL
+        AND "openTime" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' AND "closeTime" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'))
+);
+-- Create index "CatalogueMenuDate_menuId_outletId_idx" to table: "CatalogueMenuDate"
+CREATE INDEX "CatalogueMenuDate_menuId_outletId_idx" ON "CatalogueMenuDate" ("menuId", "outletId");
+-- Create "CatalogueScheduledChange" table
+-- A change a merchant decided on for later. It is checked again when it is due;
+-- one that cannot be made any more is FAILED, with why, and changes nothing.
+CREATE TABLE "CatalogueScheduledChange" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "merchantId" text NOT NULL,
+  "kind" "CatalogueChangeKind" NOT NULL,
+  "menuId" text NULL,
+  "menuItemId" text NULL,
+  "outletId" text NULL,
+  -- The price rule, as the API writes one; NULL for a menu.
+  "price" jsonb NULL,
+  "effectiveAt" timestamp(3) NOT NULL,
+  -- The clock the merchant named the time on.
+  "timezone" text NOT NULL,
+  "status" "CatalogueChangeStatus" NOT NULL DEFAULT 'PENDING',
+  "createdByMerchantUserId" text NULL,
+  -- When it was applied, cancelled or failed.
+  "endedAt" timestamp(3) NULL,
+  "cancelledByMerchantUserId" text NULL,
+  "failureCode" text NULL,
+  "failureMessage" text NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "CatalogueScheduledChange_menuId_merchantId_fkey" FOREIGN KEY ("menuId", "merchantId") REFERENCES "CatalogueMenu" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "CatalogueScheduledChange_menuItemId_merchantId_fkey" FOREIGN KEY ("menuItemId", "merchantId") REFERENCES "MenuItem" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "CatalogueScheduledChange_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "CatalogueScheduledChange_createdByMerchantUserId_fkey" FOREIGN KEY ("createdByMerchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  CONSTRAINT "CatalogueScheduledChange_cancelledByMerchantUserId_fkey" FOREIGN KEY ("cancelledByMerchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  -- Hand-written (ADR-0006 §6): what each kind names, and what each end records.
+  CONSTRAINT "CatalogueScheduledChange_target_check" CHECK (CASE
+    WHEN "kind" IN ('MENU_PUBLISH', 'MENU_RETIRE') THEN "menuId" IS NOT NULL AND "menuItemId" IS NULL AND "outletId" IS NULL AND "price" IS NULL
+    WHEN "kind" = 'ITEM_PRICE' THEN "menuId" IS NULL AND "menuItemId" IS NOT NULL AND "outletId" IS NULL AND "price" IS NOT NULL
+    ELSE "menuId" IS NULL AND "menuItemId" IS NOT NULL AND "outletId" IS NOT NULL AND "price" IS NOT NULL END),
+  CONSTRAINT "CatalogueScheduledChange_end_check" CHECK (
+    ("status" = 'PENDING') = ("endedAt" IS NULL) AND ("status" = 'FAILED') = ("failureCode" IS NOT NULL) AND ("failureCode" IS NULL) = ("failureMessage" IS NULL))
+);
+-- Create index "CatalogueScheduledChange_merchantId_status_idx" to table: "CatalogueScheduledChange"
+CREATE INDEX "CatalogueScheduledChange_merchantId_status_idx" ON "CatalogueScheduledChange" ("merchantId", "status");
+-- Hand-written (ADR-0006 §6): what is due, and one pending change for one value.
+CREATE INDEX "CatalogueScheduledChange_due_idx" ON "CatalogueScheduledChange" ("effectiveAt") WHERE ("status" = 'PENDING');
+CREATE UNIQUE INDEX "CatalogueScheduledChange_menu_pending_key" ON "CatalogueScheduledChange" ("menuId") WHERE ("status" = 'PENDING');
+CREATE UNIQUE INDEX "CatalogueScheduledChange_item_pending_key" ON "CatalogueScheduledChange" ("menuItemId") WHERE ("status" = 'PENDING' AND "outletId" IS NULL);
+CREATE UNIQUE INDEX "CatalogueScheduledChange_offering_pending_key" ON "CatalogueScheduledChange" ("menuItemId", "outletId") WHERE ("status" = 'PENDING' AND "outletId" IS NOT NULL);

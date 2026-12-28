@@ -3,7 +3,10 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
+	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -41,9 +44,17 @@ type ChoiceView struct {
 	// PriceMinor is what choosing it adds.
 	PriceMinor int `json:"priceMinor"`
 	// GroupPriceMinor is what this group asks for an add-on; nil: the add-on's own price.
-	GroupPriceMinor *int       `json:"groupPriceMinor"`
-	IsAvailable     bool       `json:"isAvailable"`
-	AddOn           *AddOnPart `json:"addOn"`
+	GroupPriceMinor *int `json:"groupPriceMinor"`
+	// IsAvailable: not sold out everywhere. SoldOutAt are the outlets that are out of it.
+	IsAvailable bool        `json:"isAvailable"`
+	SoldOutAt   []SoldOutAt `json:"soldOutAt"`
+	AddOn       *AddOnPart  `json:"addOn"`
+}
+
+// SoldOutAt is an outlet that is out of a choice, until then; null: until someone says.
+type SoldOutAt struct {
+	OutletID string      `json:"outletId"`
+	Until    *httpx.Time `json:"until"`
 }
 
 // AddOnPart is the add-on behind a choice.
@@ -72,13 +83,21 @@ type GroupView struct {
 }
 
 // View renders a group.
-func (g Group) View() GroupView {
+func (g Group) View() GroupView { return g.at(nil, time.Time{}) }
+
+// at renders a group with what the named outlets are out of now.
+func (g Group) at(outlets map[string]string, now time.Time) GroupView {
 	r := g.Row
 	out := GroupView{ID: r.ID, Name: r.Name, Description: Str(r.Description), Kind: string(r.Kind), MinSelect: int(r.MinSelect), MaxSelect: int(r.MaxSelect),
 		Required: r.MinSelect > 0, ReviewView: ReviewOf(r.ReviewStatus, r.FlagReasons, r.RejectionReason), Choices: []ChoiceView{},
 		CreatedAt: httpx.Time(r.CreatedAt.Time), UpdatedAt: httpx.Time(r.UpdatedAt.Time)}
 	for _, c := range g.Choices {
-		v := ChoiceView{ID: c.ID, Name: c.Name, PriceMinor: int(c.PriceMinor), IsAvailable: c.IsAvailable && c.AddOnAvailable}
+		v := ChoiceView{ID: c.ID, Name: c.Name, PriceMinor: int(c.PriceMinor), IsAvailable: c.IsAvailable && c.AddOnAvailable, SoldOutAt: []SoldOutAt{}}
+		for _, o := range slices.Sorted(maps.Keys(c.OffAt)) {
+			if _, shown := outlets[o]; shown && Off(c.OffAt[o], now) {
+				v.SoldOutAt = append(v.SoldOutAt, SoldOutAt{o, Time(c.OffAt[o])})
+			}
+		}
 		if c.AddOnId != "" {
 			v.GroupPriceMinor = Int(c.PriceDeltaMinor)
 			v.AddOn = &AddOnPart{ID: c.AddOnId, PriceMinor: int(c.AddOnPriceMinor), Archived: c.AddOnArchived, ReviewStatus: c.AddOnReview,
@@ -94,11 +113,35 @@ type OfferingView struct {
 	ID         string `json:"id"`
 	OutletID   string `json:"outletId"`
 	OutletName string `json:"outletName"`
-	// PriceMinorOverride is the outlet's own price; nil: the item's.
-	PriceMinorOverride *int   `json:"priceMinorOverride"`
-	ListPriceMinor     int    `json:"listPriceMinor"`
-	IsAvailable        bool   `json:"isAvailable"`
-	AdminStatus        string `json:"adminStatus"`
+	// Price is how the outlet prices it, ListPriceMinor what that comes to.
+	Price          rules.PriceRule `json:"price"`
+	ListPriceMinor int             `json:"listPriceMinor"`
+	// IsAvailable: not sold out now. SoldOutUntil: when it is back by itself.
+	IsAvailable  bool        `json:"isAvailable"`
+	SoldOutUntil *httpx.Time `json:"soldOutUntil"`
+	// Missing are the compulsory choices, or parts of a combo, this outlet has too
+	// little of now: nobody can order the item here until it has.
+	Missing []string `json:"missing"`
+	// SectionID is the section this outlet moved it to; null: the item's own.
+	SectionID     *string      `json:"sectionId"`
+	AdminStatus   string       `json:"adminStatus"`
+	PendingChange *PendingView `json:"pendingChange"`
+}
+
+// SlotView is one part of a combo.
+type SlotView struct {
+	ID       string     `json:"id"`
+	Name     string     `json:"name"`
+	Required bool       `json:"required"`
+	Items    []SlotItem `json:"items"`
+}
+
+// SlotItem is an item a part offers, and what it adds to the combo's price.
+type SlotItem struct {
+	ItemID        string `json:"itemId"`
+	Name          string `json:"name"`
+	Status        string `json:"status"`
+	UpchargeMinor int    `json:"upchargeMinor"`
 }
 
 // ItemView is an item as its merchant reads it.
@@ -114,6 +157,8 @@ type ItemView struct {
 	Status          string  `json:"status"`
 	AdminStatus     string  `json:"adminStatus"`
 	ReviewView
+	IsCombo      bool           `json:"isCombo"`
+	Slots        []SlotView     `json:"slots"` // of a combo
 	Type         *TypeRef       `json:"type"`
 	Section      *Ref           `json:"section"`
 	Allergens    []DeclaredView `json:"allergens"` // null: not declared; []: declared none
@@ -123,8 +168,10 @@ type ItemView struct {
 	MainImageURL *string        `json:"mainImageUrl"`
 	Groups       []GroupView    `json:"groups"`
 	Offerings    []OfferingView `json:"offerings"`
-	CreatedAt    httpx.Time     `json:"createdAt"`
-	UpdatedAt    httpx.Time     `json:"updatedAt"`
+	// PendingChange is a new price of the item that is waiting for its time.
+	PendingChange *PendingView `json:"pendingChange"`
+	CreatedAt     httpx.Time   `json:"createdAt"`
+	UpdatedAt     httpx.Time   `json:"updatedAt"`
 }
 
 // TypeRef is an item's type. A withdrawn one stays until the item is edited.
@@ -168,13 +215,23 @@ func (e *Env) Views(ctx context.Context, q *sqlc.Queries, ids []string, outlets 
 	if err != nil {
 		return nil, err
 	}
-	by := map[string]*ItemView{}
+	pending, err := q.PendingOfItems(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	waiting := map[[2]string]*PendingView{} // by item and outlet, "" for the item's own price
+	for _, p := range pending {
+		v := PendingOf(p)
+		waiting[[2]string{p.MenuItemId.String, p.OutletId.String}] = &v
+	}
+	by, now := map[string]*ItemView{}, e.Now()
 	for _, i := range items {
 		r := i.Row
 		v := &ItemView{ID: r.ID, Name: r.Name, Description: Str(r.Description), PortionSize: Str(r.PortionSize), Ingredients: Str(r.Ingredients),
 			PrepTimeMinutes: Int(r.PrepTimeMinutes), BasePriceMinor: int(r.BasePriceMinor), Position: int(r.Position), Status: string(r.Status),
 			AdminStatus: string(r.AdminStatus), ReviewView: ReviewOf(r.ReviewStatus, r.FlagReasons, r.RejectionReason),
 			Cuisines: []Ref{}, DietaryTags: []Ref{}, Images: []images.View{}, Groups: []GroupView{}, Offerings: []OfferingView{},
+			IsCombo: r.IsCombo, Slots: []SlotView{}, PendingChange: waiting[[2]string{r.ID}],
 			CreatedAt: httpx.Time(r.CreatedAt.Time), UpdatedAt: httpx.Time(r.UpdatedAt.Time)}
 		if r.TypeId.Valid {
 			v.Type = &TypeRef{r.TypeId.String, i.TypeName, !i.TypeActive}
@@ -186,12 +243,24 @@ func (e *Env) Views(ctx context.Context, q *sqlc.Queries, ids []string, outlets 
 			v.Allergens = []DeclaredView{}
 		}
 		for _, g := range i.Groups {
-			v.Groups = append(v.Groups, g.View())
+			v.Groups = append(v.Groups, g.at(names, now))
+		}
+		for _, s := range i.Slots {
+			x := SlotView{ID: s.Row.ID, Name: s.Row.Name, Required: s.Row.IsRequired, Items: []SlotItem{}}
+			for _, p := range s.Picks {
+				x.Items = append(x.Items, SlotItem{p.Item.Row.ID, p.Item.Row.Name, string(p.Item.Row.Status), p.UpchargeMinor})
+			}
+			v.Slots = append(v.Slots, x)
 		}
 		for _, o := range i.Offerings {
 			if name, shown := names[o.OutletId]; shown {
-				v.Offerings = append(v.Offerings, OfferingView{ID: o.ID, OutletID: o.OutletId, OutletName: name, PriceMinorOverride: Int(o.PriceMinorOverride),
-					ListPriceMinor: rules.ListPrice(int(r.BasePriceMinor), Int(o.PriceMinorOverride)), IsAvailable: o.IsAvailable, AdminStatus: string(o.AdminStatus)})
+				x := OfferingView{ID: o.ID, OutletID: o.OutletId, OutletName: name, Price: RuleOf(o), ListPriceMinor: RuleOf(o).List(int(r.BasePriceMinor)),
+					IsAvailable: Has(o, now), Missing: i.Missing(o.OutletId, now), SectionID: Str(o.SectionId), AdminStatus: string(o.AdminStatus),
+					PendingChange: waiting[[2]string{r.ID, o.OutletId}]}
+				if !x.IsAvailable {
+					x.SoldOutUntil = Time(o.SoldOutUntil)
+				}
+				v.Offerings = append(v.Offerings, x)
 			}
 		}
 		by[r.ID] = v

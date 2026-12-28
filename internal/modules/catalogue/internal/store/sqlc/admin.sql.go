@@ -253,7 +253,7 @@ func (q *Queries) AdminItemCounts(ctx context.Context, arg AdminItemCountsParams
 }
 
 const adminItemInScope = `-- name: AdminItemInScope :one
-SELECT i.id, i."merchantId", i."sectionId", i.name, i.description, i."basePriceMinor", i."portionSize", i."isArchived", i."reviewStatus", i."flagReasons", i."flaggedAt", i."reviewedAt", i."reviewedByAdminId", i."rejectionReason", i."adminStatus", i."adminSuspendedAt", i."adminBannedAt", i."deletedAt", i."merchantUpdatedAt", i."createdAt", i."updatedAt", i."taxCategoryId", i.position, i."prepTimeMinutes", i.status, i."typeId", i.ingredients, i."allergensDeclaredAt", m."legalBusinessName", m."countryId"::text AS "countryId"
+SELECT i.id, i."merchantId", i."sectionId", i.name, i.description, i."basePriceMinor", i."portionSize", i."isArchived", i."reviewStatus", i."flagReasons", i."flaggedAt", i."reviewedAt", i."reviewedByAdminId", i."rejectionReason", i."adminStatus", i."adminSuspendedAt", i."adminBannedAt", i."deletedAt", i."merchantUpdatedAt", i."createdAt", i."updatedAt", i."taxCategoryId", i.position, i."prepTimeMinutes", i.status, i."typeId", i.ingredients, i."allergensDeclaredAt", i."isCombo", m."legalBusinessName", m."countryId"::text AS "countryId"
 FROM "MenuItem" i JOIN "MerchantAccount" m ON m."id" = i."merchantId"
 WHERE i."id" = $1 AND i."deletedAt" IS NULL AND m."deletedAt" IS NULL
   AND ($2::text[] IS NULL OR m."countryId" = ANY($2::text[]))
@@ -304,6 +304,7 @@ func (q *Queries) AdminItemInScope(ctx context.Context, arg AdminItemInScopePara
 		&i.MenuItem.TypeId,
 		&i.MenuItem.Ingredients,
 		&i.MenuItem.AllergensDeclaredAt,
+		&i.MenuItem.IsCombo,
 		&i.LegalBusinessName,
 		&i.CountryId,
 	)
@@ -312,25 +313,29 @@ func (q *Queries) AdminItemInScope(ctx context.Context, arg AdminItemInScopePara
 
 const adminItemOutlets = `-- name: AdminItemOutlets :many
 SELECT l."id", l."outletId", o."name" AS "outletName", o."addressLine1", COALESCE(c."name", '')::text AS "cityName", o."status"::text AS "outletStatus",
-  o."reviewStatus"::text AS "outletReviewStatus", o."clearanceStatus"::text AS "outletClearance", l."isAvailable", l."priceMinorOverride",
-  l."adminStatus"::text AS "adminStatus", l."adminHiddenAt"
-FROM "Meal" l JOIN "Outlet" o ON o."id" = l."outletId" LEFT JOIN "City" c ON c."id" = o."cityId"
+  o."reviewStatus"::text AS "outletReviewStatus", o."clearanceStatus"::text AS "outletClearance", l."isAvailable", l."soldOutUntil", i."basePriceMinor",
+  l."priceMinorOverride", l."priceAdjustmentMinor", l."priceAdjustmentBps", l."adminStatus"::text AS "adminStatus", l."adminHiddenAt"
+FROM "Meal" l JOIN "MenuItem" i ON i."id" = l."menuItemId" JOIN "Outlet" o ON o."id" = l."outletId" LEFT JOIN "City" c ON c."id" = o."cityId"
 WHERE l."menuItemId" = $1 AND l."deletedAt" IS NULL ORDER BY o."name", l."id"
 `
 
 type AdminItemOutletsRow struct {
-	ID                 string
-	OutletId           string
-	OutletName         string
-	AddressLine1       string
-	CityName           string
-	OutletStatus       string
-	OutletReviewStatus string
-	OutletClearance    string
-	IsAvailable        bool
-	PriceMinorOverride pgtype.Int4
-	AdminStatus        string
-	AdminHiddenAt      pgtype.Timestamp
+	ID                   string
+	OutletId             string
+	OutletName           string
+	AddressLine1         string
+	CityName             string
+	OutletStatus         string
+	OutletReviewStatus   string
+	OutletClearance      string
+	IsAvailable          bool
+	SoldOutUntil         pgtype.Timestamp
+	BasePriceMinor       int32
+	PriceMinorOverride   pgtype.Int4
+	PriceAdjustmentMinor pgtype.Int4
+	PriceAdjustmentBps   pgtype.Int4
+	AdminStatus          string
+	AdminHiddenAt        pgtype.Timestamp
 }
 
 func (q *Queries) AdminItemOutlets(ctx context.Context, itemID string) ([]AdminItemOutletsRow, error) {
@@ -352,7 +357,11 @@ func (q *Queries) AdminItemOutlets(ctx context.Context, itemID string) ([]AdminI
 			&i.OutletReviewStatus,
 			&i.OutletClearance,
 			&i.IsAvailable,
+			&i.SoldOutUntil,
+			&i.BasePriceMinor,
 			&i.PriceMinorOverride,
+			&i.PriceAdjustmentMinor,
+			&i.PriceAdjustmentBps,
 			&i.AdminStatus,
 			&i.AdminHiddenAt,
 		); err != nil {
@@ -368,7 +377,7 @@ func (q *Queries) AdminItemOutlets(ctx context.Context, itemID string) ([]AdminI
 
 const adminItems = `-- name: AdminItems :many
 SELECT i."id", i."name", i."description", i."basePriceMinor", i."status"::text AS "status", i."reviewStatus", i."flagReasons", i."flaggedAt", i."rejectionReason",
-  i."adminStatus"::text AS "adminStatus", i."createdAt", i."updatedAt", i."sectionId", COALESCE(s."name", '')::text AS "sectionName",
+  i."adminStatus"::text AS "adminStatus", i."isCombo", i."createdAt", i."updatedAt", i."sectionId", COALESCE(s."name", '')::text AS "sectionName",
   m."id" AS "merchantId", m."legalBusinessName", m."countryId"::text AS "countryId",
   COALESCE((SELECT p."imageKey" FROM "MenuItemImage" p WHERE p."menuItemId" = i."id" ORDER BY p."position" LIMIT 1), '')::text AS "imageKey",
   (SELECT count(*) FROM "Meal" l WHERE l."menuItemId" = i."id" AND l."deletedAt" IS NULL)::int AS "outlets",
@@ -415,6 +424,7 @@ type AdminItemsRow struct {
 	FlaggedAt         pgtype.Timestamp
 	RejectionReason   pgtype.Text
 	AdminStatus       string
+	IsCombo           bool
 	CreatedAt         pgtype.Timestamp
 	UpdatedAt         pgtype.Timestamp
 	SectionId         pgtype.Text
@@ -461,6 +471,7 @@ func (q *Queries) AdminItems(ctx context.Context, arg AdminItemsParams) ([]Admin
 			&i.FlaggedAt,
 			&i.RejectionReason,
 			&i.AdminStatus,
+			&i.IsCombo,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.SectionId,
@@ -483,16 +494,17 @@ func (q *Queries) AdminItems(ctx context.Context, arg AdminItemsParams) ([]Admin
 }
 
 const adminOfferingCounts = `-- name: AdminOfferingCounts :one
-SELECT count(*)::int AS "current", count(*) FILTER (WHERE NOT l."isAvailable")::int AS "unavailable",
+SELECT count(*)::int AS "current", count(*) FILTER (WHERE NOT l."isAvailable" AND (l."soldOutUntil" IS NULL OR l."soldOutUntil" > $1::timestamp))::int AS "unavailable",
   count(*) FILTER (WHERE l."adminHiddenAt" IS NOT NULL)::int AS "hidden", count(*) FILTER (WHERE l."adminStatus" = 'SUSPENDED')::int AS "suspended"
 FROM "Meal" l JOIN "MenuItem" i ON i."id" = l."menuItemId" JOIN "Outlet" o ON o."id" = l."outletId" JOIN "MerchantAccount" m ON m."id" = o."merchantId"
 WHERE m."deletedAt" IS NULL AND l."deletedAt" IS NULL AND i."deletedAt" IS NULL AND o."deletedAt" IS NULL
-  AND ($1::text[] IS NULL OR m."countryId" = ANY($1::text[]))
-  AND ($2::text[] IS NULL OR l."outletId" = ANY($2::text[]))
-  AND ($3::text = '' OR m."countryId" = $3)
+  AND ($2::text[] IS NULL OR m."countryId" = ANY($2::text[]))
+  AND ($3::text[] IS NULL OR l."outletId" = ANY($3::text[]))
+  AND ($4::text = '' OR m."countryId" = $4)
 `
 
 type AdminOfferingCountsParams struct {
+	Now       pgtype.Timestamp
 	Countries []string
 	Reach     []string
 	CountryID string
@@ -506,7 +518,12 @@ type AdminOfferingCountsRow struct {
 }
 
 func (q *Queries) AdminOfferingCounts(ctx context.Context, arg AdminOfferingCountsParams) (AdminOfferingCountsRow, error) {
-	row := q.db.QueryRow(ctx, adminOfferingCounts, arg.Countries, arg.Reach, arg.CountryID)
+	row := q.db.QueryRow(ctx, adminOfferingCounts,
+		arg.Now,
+		arg.Countries,
+		arg.Reach,
+		arg.CountryID,
+	)
 	var i AdminOfferingCountsRow
 	err := row.Scan(
 		&i.Current,
@@ -518,8 +535,8 @@ func (q *Queries) AdminOfferingCounts(ctx context.Context, arg AdminOfferingCoun
 }
 
 const adminOfferings = `-- name: AdminOfferings :many
-SELECT l.id, l."outletId", l."adminStatus", l."adminSuspendedAt", l."adminBannedAt", l."deletedAt", l."merchantUpdatedAt", l."createdAt", l."updatedAt", l."menuItemId", l."priceMinorOverride", l."isAvailable", l."adminHiddenAt", l."merchantId", i."name" AS "itemName", i."basePriceMinor", i."status"::text AS "itemStatus", i."deletedAt" AS "itemDeletedAt", i."adminStatus"::text AS "itemAdminStatus",
-  i."reviewStatus" AS "itemReview",
+SELECT l.id, l."outletId", l."adminStatus", l."adminSuspendedAt", l."adminBannedAt", l."deletedAt", l."merchantUpdatedAt", l."createdAt", l."updatedAt", l."menuItemId", l."priceMinorOverride", l."isAvailable", l."adminHiddenAt", l."merchantId", l."priceAdjustmentMinor", l."priceAdjustmentBps", l."soldOutUntil", l."sectionId", i."name" AS "itemName", i."basePriceMinor", i."status"::text AS "itemStatus", i."deletedAt" AS "itemDeletedAt", i."adminStatus"::text AS "itemAdminStatus",
+  i."reviewStatus" AS "itemReview", i."isCombo",
   COALESCE((SELECT p."imageKey" FROM "MenuItemImage" p WHERE p."menuItemId" = i."id" ORDER BY p."position" LIMIT 1), '')::text AS "imageKey",
   EXISTS (SELECT 1 FROM "MenuItemModifierGroup" x JOIN "ModifierGroup" g ON g."id" = x."groupId"
     WHERE x."menuItemId" = i."id" AND g."deletedAt" IS NULL AND g."reviewStatus" NOT IN ('AUTO_APPROVED', 'MANUALLY_APPROVED')) AS "groupUnsolved",
@@ -540,21 +557,21 @@ WHERE m."deletedAt" IS NULL
     WHEN 'all' THEN true
     WHEN 'removed' THEN l."deletedAt" IS NOT NULL OR i."deletedAt" IS NOT NULL OR o."deletedAt" IS NOT NULL
     ELSE l."deletedAt" IS NULL AND i."deletedAt" IS NULL AND o."deletedAt" IS NULL AND CASE $7::text
-      WHEN 'available' THEN l."isAvailable" AND i."status" = 'ACTIVE'
-      WHEN 'unavailable' THEN NOT l."isAvailable"
+      WHEN 'available' THEN (l."isAvailable" OR l."soldOutUntil" <= $8::timestamp) AND i."status" = 'ACTIVE'
+      WHEN 'unavailable' THEN NOT l."isAvailable" AND (l."soldOutUntil" IS NULL OR l."soldOutUntil" > $8::timestamp)
       WHEN 'draft' THEN i."status" = 'DRAFT'
       WHEN 'archived' THEN i."status" = 'ARCHIVED'
       ELSE true END
     END
-  AND CASE $8::text
+  AND CASE $9::text
     WHEN 'none' THEN l."adminStatus" = 'ACTIVE' AND l."adminHiddenAt" IS NULL
     WHEN 'hidden' THEN l."adminHiddenAt" IS NOT NULL
     WHEN 'suspended' THEN l."adminStatus" = 'SUSPENDED'
     ELSE true END
-  AND ($9::text = '' OR i."name" ILIKE '%' || $9 || '%' OR o."name" ILIKE '%' || $9 || '%' OR m."legalBusinessName" ILIKE '%' || $9 || '%'
-    OR p."displayName" ILIKE '%' || $9 || '%')
+  AND ($10::text = '' OR i."name" ILIKE '%' || $10 || '%' OR o."name" ILIKE '%' || $10 || '%' OR m."legalBusinessName" ILIKE '%' || $10 || '%'
+    OR p."displayName" ILIKE '%' || $10 || '%')
 ORDER BY l."updatedAt" DESC, l."id"
-LIMIT $11 OFFSET $10
+LIMIT $12 OFFSET $11
 `
 
 type AdminOfferingsParams struct {
@@ -565,6 +582,7 @@ type AdminOfferingsParams struct {
 	MerchantID string
 	OutletID   string
 	State      string
+	Now        pgtype.Timestamp
 	Control    string
 	Search     string
 	PageOffset int32
@@ -579,6 +597,7 @@ type AdminOfferingsRow struct {
 	ItemDeletedAt      pgtype.Timestamp
 	ItemAdminStatus    string
 	ItemReview         ProfileReviewStatus
+	IsCombo            bool
 	ImageKey           string
 	GroupUnsolved      bool
 	OutletName         string
@@ -607,6 +626,7 @@ func (q *Queries) AdminOfferings(ctx context.Context, arg AdminOfferingsParams) 
 		arg.MerchantID,
 		arg.OutletID,
 		arg.State,
+		arg.Now,
 		arg.Control,
 		arg.Search,
 		arg.PageOffset,
@@ -634,12 +654,17 @@ func (q *Queries) AdminOfferings(ctx context.Context, arg AdminOfferingsParams) 
 			&i.Meal.IsAvailable,
 			&i.Meal.AdminHiddenAt,
 			&i.Meal.MerchantId,
+			&i.Meal.PriceAdjustmentMinor,
+			&i.Meal.PriceAdjustmentBps,
+			&i.Meal.SoldOutUntil,
+			&i.Meal.SectionId,
 			&i.ItemName,
 			&i.BasePriceMinor,
 			&i.ItemStatus,
 			&i.ItemDeletedAt,
 			&i.ItemAdminStatus,
 			&i.ItemReview,
+			&i.IsCombo,
 			&i.ImageKey,
 			&i.GroupUnsolved,
 			&i.OutletName,

@@ -38,6 +38,7 @@ type answer struct {
 	Data   struct {
 		Mode            string
 		ModeUntil       *time.Time
+		ModeReason      *string
 		Open            bool
 		AcceptingOrders bool
 		ClosedBecause   *string
@@ -75,10 +76,14 @@ func (f *fx) want(a answer, status int, code string) answer {
 }
 
 func (f *fx) mode(mode string, until ...string) string {
+	b := `{"mode":"` + mode + `"`
 	if len(until) > 0 {
-		return `{"mode":"` + mode + `","until":"` + until[0] + `"}`
+		b += `,"until":"` + until[0] + `"`
 	}
-	return `{"mode":"` + mode + `"}`
+	if mode == "FORCE_CLOSED" {
+		b += `,"reason":" No gas "`
+	}
+	return b + `}`
 }
 
 func at(s string) time.Time {
@@ -106,6 +111,10 @@ func TestOverrides(t *testing.T) {
 	if a.Data.AcceptingOrders || a.Data.LongestOverride != nil {
 		t.Fatalf("%+v", a.Data)
 	}
+	if a.Data.ModeReason == nil || *a.Data.ModeReason != "No gas" ||
+		f.One(`SELECT "changes"->'after'->>'reason' FROM "AuditLog" WHERE "action" = 'outlet.availability_changed' AND "entityId" = $1`, f.o) != "No gas" {
+		t.Fatalf("the reason is not kept: %+v", a.Data)
+	}
 	// It lapses on its own: nothing has to run.
 	f.clock = at("2026-12-22T04:59:59Z")
 	f.runs(f.call(f.h.GetAvailability, f.o, ""), "FORCE_CLOSED", "2026-12-22T05:00:00Z", false)
@@ -129,6 +138,10 @@ func TestOverrideRefusals(t *testing.T) {
 	later := "2026-12-21T12:00:00Z"
 	f.want(f.call(f.h.PutAvailability, f.o, `{"mode":"OPEN"}`), 400, "VALIDATION_ERROR")
 	f.want(f.call(f.h.PutAvailability, f.o, f.mode("AUTO", later)), 400, "VALIDATION_ERROR")
+	for _, b := range []string{`{"mode":"FORCE_CLOSED"}`, `{"mode":"FORCE_CLOSED","reason":"  "}`, `{"mode":"FORCE_OPEN","reason":"Why not"}`,
+		`{"mode":"FORCE_CLOSED","reason":"` + strings.Repeat("é", 201) + `"}`} {
+		f.want(f.call(f.h.PutAvailability, f.o, b), 400, "VALIDATION_ERROR")
+	}
 	f.want(f.call(f.h.PutAvailability, f.o, f.mode("FORCE_CLOSED", "2026-12-21T10:00:00Z")), 400, "VALIDATION_ERROR")
 	// No maximum has been decided: no period can be chosen.
 	f.want(f.call(f.h.PutAvailability, f.o, f.mode("FORCE_CLOSED", later)), 422, "OVERRIDE_PERIOD_NOT_AVAILABLE")

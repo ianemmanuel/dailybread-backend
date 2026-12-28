@@ -1,13 +1,20 @@
 # Catalogue (`internal/modules/catalogue`)
 
-Module reference: what runs today. Why it is so, and what comes next: `docs/menu/` (architecture v0.2, and `PLAN.md` for Parts 1 to 4). Go is the **only writer** of the catalogue tables (`docs/table-ownership.md`); the Express backend reads them for the storefront, carts, meal-plan menus and offers until those move.
+Module reference: what runs today. Why it is so, and what comes next: `docs/menu/` (architecture v0.2, and `PLAN.md` for Parts 1 to 4). Go is the **only writer** of the catalogue tables (`docs/table-ownership.md`); the Express backend reads them for the storefront, carts and offers until those move.
 
 | Word | What | Table |
 |---|---|---|
 | Menu item | What a merchant sells, defined once | `MenuItem` |
-| Outlet offering | One item at one outlet: offered or not, own price, sold out | `Meal` |
+| Outlet offering | One item at one outlet: offered or not, price rule, sold out, its section there | `Meal` |
 | Option group | Choices, shared by any of the merchant's items: `VARIANT`, `MODIFIER` or `ADD_ON` | `ModifierGroup`, `ModifierOption` |
 | Add-on | An extra with its own price, allergens and review, shared by groups | `AddOn` |
+| Combo | A menu item (`isCombo`) made of slots; one item is picked for each. Its own price plus what a pick adds | `ComboSlot`, `ComboSlotItem` |
+| Menu | A merchant's selection of items, served at the outlets it is given to, always or at set times | `CatalogueMenu`, `CatalogueMenuItem`, `…Outlet`, `…Window`, `…Date` |
+| Outlet arrangement | The order of the sections at one outlet, and which are hidden: one for all its menus | `OutletSection` |
+| Sold out here | A choice or an add-on one outlet is out of. No row: it has it | `OutletChoiceSoldOut`, `OutletAddOnSoldOut` |
+| Scheduled change | A price, or a menu published or retired, at a set time | `CatalogueScheduledChange` |
+
+**Customers see none of menus, schedules, arrangements or combos before Part 3.** What they do see from Part 2: adjusted prices, timed sold out, and choices and add-ons one outlet is out of.
 
 ## Packages (`internal/`)
 
@@ -16,6 +23,9 @@ Module reference: what runs today. Why it is so, and what comes next: `docs/menu
 | `rules` | The pure rules: limits, prices, selections, the price floor, transitions, how a review follows an edit, what blocks an offering |
 | `core` | What the others share: the merchant's lock, the shared-change engine (`Change.Shared`), the views, the ports to other modules |
 | `items`, `offerings`, `groups`, `addons`, `sections` | The merchant app's routes |
+| `outletmenu` | One outlet's menu: sections, choices and add-ons sold out there |
+| `menus` | Menus, their status and schedules, and whether one is served at a moment |
+| `scheduled` | Scheduled changes and the job that makes them (`job:catalogue-scheduled-changes`, every 30 seconds) |
 | `moderation` | The ERP's queues, verdicts, sanctions, offering controls and escalations |
 | `taxonomy` | Item types, allergens, and each country's allergen list with its approval |
 | `images` | Photos: staged privately, re-encoded, then public (Go ADR-0007) |
@@ -30,11 +40,18 @@ Routes: `catalogue.go`, under `/api/merchant/v1/catalogue` and `/api/admin/v1/ca
 - **A shared change is confirmed.** Saving a group or an add-on that more than one item uses needs the `impactKey` of exactly that change with exactly that effect. The preview runs the save and rolls it back, so the two cannot disagree. `IMPACT_CONFIRMATION_REQUIRED`, `IMPACT_CHANGED`.
 - **Versions.** A definition is saved with `expectedUpdatedAt` (`CATALOGUE_CHANGED`); an offering with the state that was seen (`OFFERING_CHANGED`); a verdict with the version the admin read, so nobody approves words they did not see. `updatedAt` always moves forward.
 - **Sold out is not an edit.** It has its own routes, no save touches it, and repeating it succeeds.
+- **"Until" is read from the clock.** An item, choice or add-on is back once its time has passed, with no job to run and nothing to clear. `until` is a time on the outlet's clock (`2027-01-02T09:00`), which Go turns into an instant.
+- **One price rule per offering:** the item's price, its own (`EXACT`), an amount more or less (`FIXED`), or a percentage (`PERCENTAGE`, in basis points). `rules.PriceRule.List` rounds half up to the smallest unit, as Finance's rates do, and nothing below one unit or above the ceiling is accepted, now or when the item's price changes later. Express's `lib/menu.rules.ts` and the Portal's preview are held to it by one fixture (`testdata/prices.json`, the same file in both repositories).
+- **An outlet cannot run out of a compulsory group:** the last choice it needs is refused with "mark the item sold out". When a shared edit leaves too little at an outlet, the edit is allowed and the offering says what is `missing`.
+- **A combo is never inside a combo**, has no groups of its own, and is not on sale at an outlet where a compulsory slot has nothing available. Its price floor uses the cheapest pick of each compulsory slot. `isCombo` is set at creation only.
+- **A menu's clock is each outlet's own** (from Geography). Special dates replace the week on their day; hours may run past midnight; clock changes follow `internal/platform/schedule`. A country without a time zone cannot serve or schedule at set times (`OUTLET_TIME_UNKNOWN`).
+- **One waiting change per value.** Saving by hand over a waiting change needs its id in `acknowledgedChanges` (`409 PENDING_CHANGE` with what is coming); the waiting change still happens. When due it goes through the same checks as a save. If they refuse, it is `FAILED` with the reason, nothing is written, and the merchant gets a `CATALOGUE_CHANGE_FAILED` notification. A change of every outlet has one instant, on the clock of one of the merchant's outlets.
 - **Moderation never refuses a save.** Flagged words are held: a flagged item or group takes its items off sale, a flagged add-on only that choice. A draft is in no queue until it is put on the menu.
 - **Three allergen answers.** `null` is not declared, `[]` is none, a list is a declaration. They are never merged.
 - **What was withdrawn since may stay.** An item keeps an allergen, cuisine or dietary tag it already has; it cannot be newly chosen. A withdrawn item type must be replaced at the next save.
 - **Nothing crosses merchants.** The groups of an item, the add-ons of a group and the outlet of an offering are held by composite foreign keys on `merchantId`, so the database refuses what a service would get wrong. An item's section is checked by the service.
 - **Nothing is removed that history points at.** Items, groups, choices and offerings are marked deleted, add-ons are archived. Offering an item again brings the same `Meal` row back, with the platform's controls still on it.
+- **A combo is not sellable before Part 3**: it counts for no outlet's readiness and no customer sees it (`COMBO_NOT_ON_SALE`).
 - **"Can be shown to a customer" has three copies that must agree:** `store/queries/sellable.sql`, `rules.Blockers` and Express's `modules/meals/lib/visibility.ts`. `TestCatalogueBlockersAgree` holds the first two together.
 
 ## Who may do what
@@ -42,9 +59,10 @@ Routes: `catalogue.go`, under `/api/merchant/v1/catalogue` and `/api/admin/v1/ca
 | Action | Admits |
 |---|---|
 | Read | Every member (`outlets.read`); offerings only at the outlets they cover |
-| Write the menu | Merchant Admin (`menu.manage`) |
-| Sold out at one outlet | Whoever covers it (`listings.availability.manage`): Merchant Admin, Outlet Manager and **Staff**. Another outlet is 404 |
-| A choice or an add-on sold out everywhere | Whoever covers every outlet, **never Staff** (`Gate.EveryOutlet`) |
+| Write items, menus, outlet arrangements and scheduled changes | Merchant Admin (`menu.manage`) |
+| An item, choice or add-on sold out at one outlet | Whoever covers it (`listings.availability.manage`): Merchant Admin, Outlet Manager and **Staff**. Another outlet is 404 |
+| A choice or an add-on sold out everywhere | Merchant Admin (`menu.manage`), since Part 2 |
+| ERP: menus, combos and scheduled changes | Read only, `merchants:meals:read` |
 | ERP: verdicts, hide, escalate / suspend, ban | `merchants:meals:moderate` / `merchants:meals:enforce` |
 | ERP: item types, allergens, country lists / approving a list | `settings:food_tags:write` / `settings:allergens:approve` |
 
@@ -56,11 +74,12 @@ Routes: `catalogue.go`, under `/api/merchant/v1/catalogue` and `/api/admin/v1/ca
 
 | Variables | Without them |
 |---|---|
-| `R2_PUBLIC_*` (all five or none) and the private bucket | Adding a photo answers 503 `STORAGE_NOT_CONFIGURED`; everything else works |
+| `R2_PUBLIC_*` (all five or none) and the private bucket | Adding a photo, to an item or a menu, answers 503 `STORAGE_NOT_CONFIGURED`; everything else works |
 | `CUSTOMER_APP_URL`, `STOREFRONT_REVALIDATE_SECRET` | The customer app notices a take-down by itself, within a minute |
 
 ## Still to do
 
 - **Contract migration (gate G4):** `MenuItem.isArchived` is unused and still in the database. Dropping it needs its own approval.
-- **`Menu` and `MenuMeal`** stay with Express until Part 2 replaces them.
+- **`Menu` and `MenuMeal`** have no writer and no reader since Part 2. Each old menu was copied under its own id, as a draft, into the new tables. Dropping the old ones is Part 4 and needs its own approval.
+- **Menu names and descriptions are not screened.** Customers do not see them yet; settle it before Part 3 shows them.
 - **Allergens** are collected but not shown to customers, and no list is enforced when a country opens, until Part 3.

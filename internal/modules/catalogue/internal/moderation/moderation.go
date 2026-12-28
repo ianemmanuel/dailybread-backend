@@ -286,7 +286,7 @@ func (h *Handlers) Overview(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	offerings, err := q.AdminOfferingCounts(ctx, sqlc.AdminOfferingCountsParams{Countries: a.countries, Reach: a.reach})
+	offerings, err := q.AdminOfferingCounts(ctx, sqlc.AdminOfferingCountsParams{Countries: a.countries, Reach: a.reach, Now: store.TS(h.Now())})
 	if err != nil {
 		return err
 	}

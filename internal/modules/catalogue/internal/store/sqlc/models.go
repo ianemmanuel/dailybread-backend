@@ -53,6 +53,184 @@ func (ns NullAllergenPresence) Value() (driver.Value, error) {
 	return string(ns.AllergenPresence), nil
 }
 
+type CatalogueChangeKind string
+
+const (
+	CatalogueChangeKindMENUPUBLISH   CatalogueChangeKind = "MENU_PUBLISH"
+	CatalogueChangeKindMENURETIRE    CatalogueChangeKind = "MENU_RETIRE"
+	CatalogueChangeKindITEMPRICE     CatalogueChangeKind = "ITEM_PRICE"
+	CatalogueChangeKindOFFERINGPRICE CatalogueChangeKind = "OFFERING_PRICE"
+)
+
+func (e *CatalogueChangeKind) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = CatalogueChangeKind(s)
+	case string:
+		*e = CatalogueChangeKind(s)
+	default:
+		return fmt.Errorf("unsupported scan type for CatalogueChangeKind: %T", src)
+	}
+	return nil
+}
+
+type NullCatalogueChangeKind struct {
+	CatalogueChangeKind CatalogueChangeKind
+	Valid               bool // Valid is true if CatalogueChangeKind is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullCatalogueChangeKind) Scan(value interface{}) error {
+	if value == nil {
+		ns.CatalogueChangeKind, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.CatalogueChangeKind.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullCatalogueChangeKind) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.CatalogueChangeKind), nil
+}
+
+type CatalogueChangeStatus string
+
+const (
+	CatalogueChangeStatusPENDING   CatalogueChangeStatus = "PENDING"
+	CatalogueChangeStatusAPPLIED   CatalogueChangeStatus = "APPLIED"
+	CatalogueChangeStatusCANCELLED CatalogueChangeStatus = "CANCELLED"
+	CatalogueChangeStatusFAILED    CatalogueChangeStatus = "FAILED"
+)
+
+func (e *CatalogueChangeStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = CatalogueChangeStatus(s)
+	case string:
+		*e = CatalogueChangeStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for CatalogueChangeStatus: %T", src)
+	}
+	return nil
+}
+
+type NullCatalogueChangeStatus struct {
+	CatalogueChangeStatus CatalogueChangeStatus
+	Valid                 bool // Valid is true if CatalogueChangeStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullCatalogueChangeStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.CatalogueChangeStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.CatalogueChangeStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullCatalogueChangeStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.CatalogueChangeStatus), nil
+}
+
+type CatalogueMenuStatus string
+
+const (
+	CatalogueMenuStatusDRAFT     CatalogueMenuStatus = "DRAFT"
+	CatalogueMenuStatusPUBLISHED CatalogueMenuStatus = "PUBLISHED"
+	CatalogueMenuStatusRETIRED   CatalogueMenuStatus = "RETIRED"
+)
+
+func (e *CatalogueMenuStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = CatalogueMenuStatus(s)
+	case string:
+		*e = CatalogueMenuStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for CatalogueMenuStatus: %T", src)
+	}
+	return nil
+}
+
+type NullCatalogueMenuStatus struct {
+	CatalogueMenuStatus CatalogueMenuStatus
+	Valid               bool // Valid is true if CatalogueMenuStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullCatalogueMenuStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.CatalogueMenuStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.CatalogueMenuStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullCatalogueMenuStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.CatalogueMenuStatus), nil
+}
+
+type DayOfWeek string
+
+const (
+	DayOfWeekMONDAY    DayOfWeek = "MONDAY"
+	DayOfWeekTUESDAY   DayOfWeek = "TUESDAY"
+	DayOfWeekWEDNESDAY DayOfWeek = "WEDNESDAY"
+	DayOfWeekTHURSDAY  DayOfWeek = "THURSDAY"
+	DayOfWeekFRIDAY    DayOfWeek = "FRIDAY"
+	DayOfWeekSATURDAY  DayOfWeek = "SATURDAY"
+	DayOfWeekSUNDAY    DayOfWeek = "SUNDAY"
+)
+
+func (e *DayOfWeek) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = DayOfWeek(s)
+	case string:
+		*e = DayOfWeek(s)
+	default:
+		return fmt.Errorf("unsupported scan type for DayOfWeek: %T", src)
+	}
+	return nil
+}
+
+type NullDayOfWeek struct {
+	DayOfWeek DayOfWeek
+	Valid     bool // Valid is true if DayOfWeek is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullDayOfWeek) Scan(value interface{}) error {
+	if value == nil {
+		ns.DayOfWeek, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.DayOfWeek.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullDayOfWeek) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.DayOfWeek), nil
+}
+
 type MealEscalationStatus string
 
 const (
@@ -215,6 +393,7 @@ const (
 	MerchantNotificationTypeDOCUMENTINVALIDATED          MerchantNotificationType = "DOCUMENT_INVALIDATED"
 	MerchantNotificationTypeMERCHANTSUSPENDEDCOMPLIANCE  MerchantNotificationType = "MERCHANT_SUSPENDED_COMPLIANCE"
 	MerchantNotificationTypeCOMPLIANCEREQUIREMENTCHANGED MerchantNotificationType = "COMPLIANCE_REQUIREMENT_CHANGED"
+	MerchantNotificationTypeCATALOGUECHANGEFAILED        MerchantNotificationType = "CATALOGUE_CHANGE_FAILED"
 )
 
 func (e *MerchantNotificationType) Scan(src interface{}) error {
@@ -413,6 +592,63 @@ type Allergen struct {
 	UpdatedAt   pgtype.Timestamp
 }
 
+type CatalogueMenu struct {
+	ID                string
+	MerchantId        string
+	Name              string
+	Description       pgtype.Text
+	Status            CatalogueMenuStatus
+	AlwaysOn          bool
+	ImageOriginalKey  pgtype.Text
+	ImageKey          pgtype.Text
+	ImageWidth        pgtype.Int4
+	ImageHeight       pgtype.Int4
+	ImageBlurDataUrl  pgtype.Text
+	MerchantUpdatedAt pgtype.Timestamp
+	CreatedAt         pgtype.Timestamp
+	UpdatedAt         pgtype.Timestamp
+}
+
+type CatalogueMenuOutlet struct {
+	MenuId     string
+	OutletId   string
+	MerchantId string
+	AlwaysOn   pgtype.Bool
+	CreatedAt  pgtype.Timestamp
+	UpdatedAt  pgtype.Timestamp
+}
+
+type CatalogueScheduledChange struct {
+	ID                        string
+	MerchantId                string
+	Kind                      CatalogueChangeKind
+	MenuId                    pgtype.Text
+	MenuItemId                pgtype.Text
+	OutletId                  pgtype.Text
+	Price                     []byte
+	EffectiveAt               pgtype.Timestamp
+	Timezone                  string
+	Status                    CatalogueChangeStatus
+	CreatedByMerchantUserId   pgtype.Text
+	EndedAt                   pgtype.Timestamp
+	CancelledByMerchantUserId pgtype.Text
+	FailureCode               pgtype.Text
+	FailureMessage            pgtype.Text
+	CreatedAt                 pgtype.Timestamp
+	UpdatedAt                 pgtype.Timestamp
+}
+
+type ComboSlot struct {
+	ID         string
+	ComboId    string
+	MerchantId string
+	Name       string
+	IsRequired bool
+	Position   int32
+	CreatedAt  pgtype.Timestamp
+	UpdatedAt  pgtype.Timestamp
+}
+
 type CountryAllergenReview struct {
 	ID                string
 	CountryId         string
@@ -425,20 +661,24 @@ type CountryAllergenReview struct {
 }
 
 type Meal struct {
-	ID                 string
-	OutletId           string
-	AdminStatus        MealStatus
-	AdminSuspendedAt   pgtype.Timestamp
-	AdminBannedAt      pgtype.Timestamp
-	DeletedAt          pgtype.Timestamp
-	MerchantUpdatedAt  pgtype.Timestamp
-	CreatedAt          pgtype.Timestamp
-	UpdatedAt          pgtype.Timestamp
-	MenuItemId         string
-	PriceMinorOverride pgtype.Int4
-	IsAvailable        bool
-	AdminHiddenAt      pgtype.Timestamp
-	MerchantId         string
+	ID                   string
+	OutletId             string
+	AdminStatus          MealStatus
+	AdminSuspendedAt     pgtype.Timestamp
+	AdminBannedAt        pgtype.Timestamp
+	DeletedAt            pgtype.Timestamp
+	MerchantUpdatedAt    pgtype.Timestamp
+	CreatedAt            pgtype.Timestamp
+	UpdatedAt            pgtype.Timestamp
+	MenuItemId           string
+	PriceMinorOverride   pgtype.Int4
+	IsAvailable          bool
+	AdminHiddenAt        pgtype.Timestamp
+	MerchantId           string
+	PriceAdjustmentMinor pgtype.Int4
+	PriceAdjustmentBps   pgtype.Int4
+	SoldOutUntil         pgtype.Timestamp
+	SectionId            pgtype.Text
 }
 
 type MealEscalation struct {
@@ -489,6 +729,7 @@ type MenuItem struct {
 	TypeId              pgtype.Text
 	Ingredients         pgtype.Text
 	AllergensDeclaredAt pgtype.Timestamp
+	IsCombo             bool
 }
 
 type MenuItemImage struct {
@@ -556,4 +797,22 @@ type ModifierOption struct {
 	UpdatedAt       pgtype.Timestamp
 	MerchantId      string
 	AddOnId         pgtype.Text
+}
+
+type OutletAddOnSoldOut struct {
+	OutletId   string
+	AddOnId    string
+	MerchantId string
+	Until      pgtype.Timestamp
+	CreatedAt  pgtype.Timestamp
+	UpdatedAt  pgtype.Timestamp
+}
+
+type OutletChoiceSoldOut struct {
+	OutletId   string
+	OptionId   string
+	MerchantId string
+	Until      pgtype.Timestamp
+	CreatedAt  pgtype.Timestamp
+	UpdatedAt  pgtype.Timestamp
 }

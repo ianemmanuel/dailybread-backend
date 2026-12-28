@@ -20,7 +20,7 @@ const (
 	FlagDescription = "INAPPROPRIATE_DESCRIPTION"
 	FlagPortion     = "INAPPROPRIATE_PORTION"
 	FlagIngredients = "INAPPROPRIATE_INGREDIENTS"
-	FlagOption      = "INAPPROPRIATE_OPTION"
+	FlagOption      = "INAPPROPRIATE_OPTION" // a choice of a group, or a part of a combo
 	// FlagGroup is on an item while one of its groups is not cleared, so that the
 	// item shows in the review queue.
 	FlagGroup = "INAPPROPRIATE_MODIFIER"
@@ -30,7 +30,7 @@ const (
 )
 
 // ItemFlags are the reasons an item may carry; the admin list filters on them.
-var ItemFlags = []string{FlagName, FlagDescription, FlagPortion, FlagIngredients, FlagGroup}
+var ItemFlags = []string{FlagName, FlagDescription, FlagPortion, FlagIngredients, FlagOption, FlagGroup}
 
 // Visible reports whether content with this review status is shown to customers.
 // A group that is not takes its items with it: sold without it, a compulsory
@@ -199,6 +199,7 @@ type Item struct {
 	AdminStatus   string // the platform's
 	Review        string
 	GroupUnsolved bool
+	Combo         bool
 }
 
 // Blockers explains why a customer cannot be shown an offering, clause by clause
@@ -220,6 +221,7 @@ func (o Offering) Blockers(i Item) []string {
 	add(i.Review == ManuallyRejected, "DISH_SENT_BACK")
 	add(i.Review == Flagged, "DISH_UNDER_REVIEW")
 	add(i.GroupUnsolved, "OPTIONS_UNRESOLVED")
+	add(i.Combo, "COMBO_NOT_ON_SALE") // customers cannot order one yet (menu PLAN, Part 3)
 	add(o.Status != Active, "LISTING_SUSPENDED")
 	add(o.HiddenAt != nil, "LISTING_HIDDEN")
 	return out

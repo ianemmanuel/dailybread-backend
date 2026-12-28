@@ -19,6 +19,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/ports"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/schedule"
 )
 
 // Why an outlet may not operate. Geography's own codes stand beside these.
@@ -248,20 +249,13 @@ func (s *Service) load(ctx context.Context, db store.DB, ids []string, at time.T
 			ID: r.ID, MerchantID: r.MerchantId, Name: r.Name, Latitude: r.Latitude, Longitude: r.Longitude, CountryID: r.CountryId, CityID: r.CityId,
 			MerchantTypeID: r.MerchantTypeId, FormatID: r.OperatingFormatId.String, Status: r.Status, ReviewStatus: r.ReviewStatus, MerchantStatus: r.MerchantStatus,
 			ProfileReview: r.ProfileReview, Cleared: r.ClearanceStatus == "CLEARED", PlatformSuspended: r.PlatformSuspended, ComplianceSuspended: r.ComplianceSuspended,
-			Place: places[i], Timezone: places[i].Timezone, Listings: listings[r.ID], Schedule: schedules[r.ID],
-			Override: availability.OverrideOf(r.OverrideMode, r.OverrideStartsAt, r.OverrideEndsAt, r.OverrideUntilBoundary),
+			Place: places[i], Listings: listings[r.ID], Schedule: schedules[r.ID],
+			Override: availability.OverrideOf(r.OverrideMode, r.OverrideStartsAt, r.OverrideEndsAt, r.OverrideUntilBoundary, r.OverrideReason.String),
 		}
-		if o.Timezone == "" {
-			if _, asked := clocks[r.CountryId]; !asked {
-				c, err := s.Geography.CountryRules(ctx, db, r.CountryId)
-				if err != nil {
-					return nil, &Unavailable{Of: "geography", Err: err}
-				}
-				clocks[r.CountryId] = c.Timezone
-			}
-			o.Timezone = clocks[r.CountryId]
+		if o.Timezone, err = s.clock(ctx, db, places[i], r.CountryId, clocks); err != nil {
+			return nil, err
 		}
-		loc, err := availability.Location(o.Timezone)
+		loc, err := schedule.Location(o.Timezone)
 		if err != nil {
 			return nil, &Unavailable{Of: "geography", Err: err}
 		}
@@ -271,6 +265,60 @@ func (s *Service) load(ctx context.Context, db store.DB, ids []string, at time.T
 			PausedSince: availability.Instant(r.MerchantDisabledAt), PausedUntil: availability.Instant(r.TemporarilyClosedUntil),
 		}, at)
 		out[i] = o
+	}
+	return out, nil
+}
+
+// clock is the zone of an outlet's place: its marketplace area's, else its
+// country's. known holds the countries asked about already.
+func (s *Service) clock(ctx context.Context, db store.DB, at ports.Place, countryID string, known map[string]string) (string, error) {
+	if at.Timezone != "" {
+		return at.Timezone, nil
+	}
+	if _, asked := known[countryID]; !asked {
+		c, err := s.Geography.CountryRules(ctx, db, countryID)
+		if err != nil {
+			return "", &Unavailable{Of: "geography", Err: err}
+		}
+		known[countryID] = c.Timezone
+	}
+	return known[countryID], nil
+}
+
+// Clocks are the time zones of a merchant's outlets, by outlet id. One whose
+// zone nobody has set is absent: nothing is read on a clock nobody chose.
+func (s *Service) Clocks(ctx context.Context, db store.DB, merchantID string, at time.Time) (map[string]string, error) {
+	if s.Geography == nil {
+		return nil, &Unavailable{Of: "geography", Err: ErrNotWired}
+	}
+	rows, err := sqlc.New(db).OutletPlaces(ctx, merchantID)
+	if err != nil || len(rows) == 0 {
+		return map[string]string{}, err
+	}
+	points := make([]ports.Point, len(rows))
+	for i, r := range rows {
+		points[i] = ports.Point{Latitude: r.Latitude, Longitude: r.Longitude}
+	}
+	out, known := map[string]string{}, map[string]string{}
+	for from := 0; from < len(rows); from += chunk {
+		to := min(from+chunk, len(rows))
+		places, err := s.Geography.PlacesAt(ctx, db, points[from:to], at)
+		if err == nil && len(places) != to-from {
+			err = fmt.Errorf("%d places for %d points", len(places), to-from)
+		}
+		if err != nil {
+			return nil, &Unavailable{Of: "geography", Err: err}
+		}
+		for i, p := range places {
+			r := rows[from+i]
+			zone, err := s.clock(ctx, db, p, r.CountryId, known)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := schedule.Location(zone); err == nil {
+				out[r.ID] = zone
+			}
+		}
 	}
 	return out, nil
 }

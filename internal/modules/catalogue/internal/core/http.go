@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
 
@@ -65,6 +66,9 @@ func Query(r *http.Request, name string) string { return strings.TrimSpace(r.URL
 // OnOff is the body of a sold-out switch.
 type OnOff struct {
 	IsAvailable *bool `json:"isAvailable"`
+	// Until is when it is back by itself, on the outlet's own clock
+	// ("2026-12-28T18:00"); null: until someone says so.
+	Until *string `json:"until"`
 }
 
 // Validate implements httpx.Validator.
@@ -72,12 +76,35 @@ func (b *OnOff) Validate() []httpx.FieldError {
 	if b.IsAvailable == nil {
 		return []httpx.FieldError{{Field: "isAvailable", Message: "is required"}}
 	}
+	if *b.IsAvailable && b.Until != nil {
+		return []httpx.FieldError{{Field: "until", Message: "only something sold out has one"}}
+	}
+	return nil
+}
+
+// Everywhere refuses a time on a switch for every outlet: each has its own clock.
+func (b *OnOff) Everywhere() error {
+	if b.Until != nil {
+		return httpx.Validation(httpx.FieldError{Field: "until", Message: "only one outlet at a time can have one"})
+	}
 	return nil
 }
 
 // Switched is the audit of a sold-out switch.
 func Switched(to bool) map[string]any {
 	return map[string]any{"before": map[string]any{"isAvailable": !to}, "after": map[string]any{"isAvailable": to}}
+}
+
+// SwitchedAt is the audit of a sold-out switch at one outlet.
+func SwitchedAt(was bool, wasUntil pgtype.Timestamp, to bool, until *time.Time) map[string]any {
+	state := func(on bool, until any) map[string]any {
+		s := map[string]any{"isAvailable": on}
+		if !on {
+			s["until"] = until
+		}
+		return s
+	}
+	return map[string]any{"before": state(was, Time(wasUntil)), "after": state(to, Time(store.TSPtr(until)))}
 }
 
 // Paging reads ?page and ?pageSize.

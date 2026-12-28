@@ -531,10 +531,13 @@ func (h *Handlers) Delete(w http.ResponseWriter, r *http.Request) error {
 }
 
 // SetChoiceAvailability: PATCH /api/merchant/v1/catalogue/modifier-options/{optionId}/availability:
-// one of a group's own choices is sold out everywhere, or back.
+// one of a group's own choices is sold out everywhere, or back. At one outlet: package outletmenu.
 func (h *Handlers) SetChoiceAvailability(w http.ResponseWriter, r *http.Request) error {
 	var b core.OnOff
 	if err := httpx.DecodeValid(w, r, &b); err != nil {
+		return err
+	}
+	if err := b.Everywhere(); err != nil {
 		return err
 	}
 	ctx, id := r.Context(), r.PathValue("optionId")

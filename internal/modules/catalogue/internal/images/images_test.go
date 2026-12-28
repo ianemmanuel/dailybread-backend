@@ -70,7 +70,7 @@ func code(err error) string {
 }
 
 func TestTransform(t *testing.T) {
-	m, err := transform(asJPEG(t, photo(2000, 1000)))
+	m, err := transform(asJPEG(t, photo(2000, 1000)), ItemEdge)
 	if err != nil || m.width != 1600 || m.height != 800 || m.source != "image/jpeg" {
 		t.Fatalf("%dx%d %s %v", m.width, m.height, m.source, err)
 	}
@@ -79,7 +79,7 @@ func TestTransform(t *testing.T) {
 	}
 	// A small enough photo is not enlarged; a clear one is laid on white.
 	clearPNG := image.NewNRGBA(image.Rect(0, 0, 700, 600))
-	if m, err = transform(asPNG(t, clearPNG)); err != nil || m.width != 700 || m.source != "image/png" {
+	if m, err = transform(asPNG(t, clearPNG), ItemEdge); err != nil || m.width != 700 || m.source != "image/png" {
 		t.Fatalf("%d %s %v", m.width, m.source, err)
 	}
 	got, _, _ := image.Decode(bytes.NewReader(m.jpeg))
@@ -98,11 +98,14 @@ func TestTransform(t *testing.T) {
 		"cut short":    {asPNG(t, photo(700, 700))[:200], "UNSUPPORTED_MEDIA_TYPE"},
 		"a lying file": {huge, "UNSUPPORTED_MEDIA_TYPE"}, // …fails its checksum before anything is decoded
 	} {
-		if _, err := transform(c.b); code(err) != c.want {
+		if _, err := transform(c.b, ItemEdge); code(err) != c.want {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := transform(asPNG(t, image.NewGray(image.Rect(0, 0, 8000, 5001)))); code(err) != "IMAGE_TOO_LARGE" {
+	if m, err := transform(asPNG(t, photo(300, 256)), MenuEdge); err != nil || m.height != 256 {
+		t.Errorf("a menu's small logo: %+v, %v", m, err)
+	}
+	if _, err := transform(asPNG(t, image.NewGray(image.Rect(0, 0, 8000, 5001))), ItemEdge); code(err) != "IMAGE_TOO_LARGE" {
 		t.Errorf("40 megapixels: %v", err)
 	}
 }
@@ -126,7 +129,7 @@ func TestOrientation(t *testing.T) {
 		1: {1200, 800, 10, 10, 1190, 10}, 2: {1200, 800, 1190, 10, 10, 10}, 3: {1200, 800, 1190, 10, 10, 10}, 4: {1200, 800, 10, 10, 1190, 10},
 		5: {800, 1200, 10, 10, 10, 1190}, 6: {800, 1200, 10, 10, 10, 1190}, 7: {800, 1200, 10, 1190, 10, 10}, 8: {800, 1200, 10, 1190, 10, 10},
 	} {
-		m, err := transform(taken(j, o))
+		m, err := transform(taken(j, o), ItemEdge)
 		if err != nil || m.width != want.w || m.height != want.h || !red(m, want.x, want.y) || red(m, want.nx, want.ny) {
 			t.Errorf("orientation %d: %dx%d %v", o, m.width, m.height, err)
 		}
@@ -202,7 +205,7 @@ func TestPublish(t *testing.T) {
 	}
 	good := asJPEG(t, photo(800, 600))
 	a, b := put(good), put(good)
-	ps, err := s.Publish(ctx, "m1", []string{a, b})
+	ps, err := s.Publish(ctx, "m1", []string{a, b}, ItemEdge)
 	if err != nil || len(ps) != 2 || ps[0].UploadID != a || !strings.HasPrefix(ps[0].OriginalKey, "meal-images/m1/") || len(public.files) != 2 || len(private.files) != 4 {
 		t.Fatalf("%+v %v", ps, err)
 	}
@@ -214,18 +217,18 @@ func TestPublish(t *testing.T) {
 	// take what went before with them.
 	small := put(asJPEG(t, photo(800, 100)))
 	for want, ask := range map[string][]string{"UPLOAD_NOT_FOUND": {a, "../../m1/" + b}, "IMAGE_TOO_SMALL": {a, small}} {
-		if _, err := s.Publish(ctx, "m1", ask); code(err) != want || len(public.files) != 0 {
+		if _, err := s.Publish(ctx, "m1", ask, ItemEdge); code(err) != want || len(public.files) != 0 {
 			t.Errorf("%s: %v, %d public", want, err, len(public.files))
 		}
 	}
 	if _, ok := private.files[staged("m1", small)]; ok {
 		t.Error("a refused upload was kept")
 	}
-	if _, err := s.Publish(ctx, "m2", []string{a}); code(err) != "UPLOAD_NOT_FOUND" {
+	if _, err := s.Publish(ctx, "m2", []string{a}, ItemEdge); code(err) != "UPLOAD_NOT_FOUND" {
 		t.Errorf("another merchant's upload: %v", err)
 	}
 	private.fail = "meal-images/"
-	if _, err := s.Publish(ctx, "m1", []string{a}); err == nil || len(public.files) != 0 {
+	if _, err := s.Publish(ctx, "m1", []string{a}, ItemEdge); err == nil || len(public.files) != 0 {
 		t.Errorf("no original, yet public: %v", err)
 	}
 	s.Unstage(ctx, "m2", a)

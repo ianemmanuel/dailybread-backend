@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -29,6 +30,7 @@ type itemRow struct {
 	BasePriceMinor int     `json:"basePriceMinor"`
 	MainImageURL   *string `json:"mainImageUrl"`
 	Status         string  `json:"status"`
+	IsCombo        bool    `json:"isCombo"`
 	AdminStatus    string  `json:"adminStatus"`
 	core.ReviewView
 	FlaggedAt   *httpx.Time   `json:"flaggedAt"`
@@ -71,7 +73,7 @@ func (h *Handlers) itemRows(ctx context.Context, rows []sqlc.AdminItemsRow) ([]i
 	out := make([]itemRow, len(rows))
 	for i, x := range rows {
 		out[i] = itemRow{ID: x.ID, MerchantID: x.MerchantId, Name: x.Name, Description: core.Str(x.Description), BasePriceMinor: int(x.BasePriceMinor), MainImageURL: h.photo(x.ImageKey),
-			Status: x.Status, AdminStatus: x.AdminStatus, ReviewView: core.ReviewOf(x.ReviewStatus, x.FlagReasons, x.RejectionReason), FlaggedAt: core.Time(x.FlaggedAt),
+			Status: x.Status, IsCombo: x.IsCombo, AdminStatus: x.AdminStatus, ReviewView: core.ReviewOf(x.ReviewStatus, x.FlagReasons, x.RejectionReason), FlaggedAt: core.Time(x.FlaggedAt),
 			OutletCount: int(x.Outlets), Currency: money[x.CountryId], Merchant: merchantRef{x.MerchantId, x.LegalBusinessName, x.CountryId},
 			CreatedAt: httpx.Time(x.CreatedAt.Time), UpdatedAt: httpx.Time(x.UpdatedAt.Time)}
 		if x.SectionId.Valid {
@@ -191,18 +193,28 @@ func (h *Handlers) groupParts(ctx context.Context, views []core.GroupView) ([]gr
 }
 
 type itemOutlet struct {
-	OfferingID         string      `json:"offeringId"`
-	OutletID           string      `json:"outletId"`
-	OutletName         string      `json:"outletName"`
-	OutletAddress      string      `json:"outletAddress"`
-	OutletCity         *string     `json:"outletCity"`
-	OutletStatus       string      `json:"outletStatus"`
-	OutletReviewStatus string      `json:"outletReviewStatus"`
-	OutletClearance    string      `json:"outletClearance"`
-	IsAvailable        bool        `json:"isAvailable"`
-	PriceMinorOverride *int        `json:"priceMinorOverride"`
-	AdminStatus        string      `json:"adminStatus"`
-	AdminHiddenAt      *httpx.Time `json:"adminHiddenAt"`
+	OfferingID         string          `json:"offeringId"`
+	OutletID           string          `json:"outletId"`
+	OutletName         string          `json:"outletName"`
+	OutletAddress      string          `json:"outletAddress"`
+	OutletCity         *string         `json:"outletCity"`
+	OutletStatus       string          `json:"outletStatus"`
+	OutletReviewStatus string          `json:"outletReviewStatus"`
+	OutletClearance    string          `json:"outletClearance"`
+	IsAvailable        bool            `json:"isAvailable"`
+	SoldOutUntil       *httpx.Time     `json:"soldOutUntil"`
+	Price              rules.PriceRule `json:"price"`
+	ListPriceMinor     int             `json:"listPriceMinor"`
+	AdminStatus        string          `json:"adminStatus"`
+	AdminHiddenAt      *httpx.Time     `json:"adminHiddenAt"`
+}
+
+// until is when a sold-out offering is back by itself.
+func until(o sqlc.Meal, now time.Time) *httpx.Time {
+	if core.Has(o, now) {
+		return nil
+	}
+	return core.Time(o.SoldOutUntil)
 }
 
 func optional(s string) *string {
@@ -242,14 +254,15 @@ func (h *Handlers) Item(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	outlets := []itemOutlet{}
+	outlets, now := []itemOutlet{}, h.Now()
 	for _, o := range rows {
 		if a.reach != nil && !slices.Contains(a.reach, o.OutletId) {
 			continue // counted below: a row there would only answer 404
 		}
+		rule, here := core.RuleFrom(o.PriceMinorOverride, o.PriceAdjustmentMinor, o.PriceAdjustmentBps), sqlc.Meal{IsAvailable: o.IsAvailable, SoldOutUntil: o.SoldOutUntil}
 		outlets = append(outlets, itemOutlet{OfferingID: o.ID, OutletID: o.OutletId, OutletName: o.OutletName, OutletAddress: o.AddressLine1, OutletCity: optional(o.CityName),
-			OutletStatus: o.OutletStatus, OutletReviewStatus: o.OutletReviewStatus, OutletClearance: o.OutletClearance, IsAvailable: o.IsAvailable,
-			PriceMinorOverride: core.Int(o.PriceMinorOverride), AdminStatus: o.AdminStatus, AdminHiddenAt: core.Time(o.AdminHiddenAt)})
+			OutletStatus: o.OutletStatus, OutletReviewStatus: o.OutletReviewStatus, OutletClearance: o.OutletClearance, IsAvailable: core.Has(here, now), SoldOutUntil: until(here, now),
+			Price: rule, ListPriceMinor: rule.List(int(o.BasePriceMinor)), AdminStatus: o.AdminStatus, AdminHiddenAt: core.Time(o.AdminHiddenAt)})
 	}
 	return httpx.OK(w, struct {
 		core.ItemView

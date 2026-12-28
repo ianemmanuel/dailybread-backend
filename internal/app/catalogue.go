@@ -21,7 +21,7 @@ type catalogueMerchants struct{ m *merchant.Module }
 func (c catalogueMerchants) Member(r *http.Request) catalogue.Member {
 	m := c.m.MemberOf(r)
 	out := catalogue.Member{UserID: m.MerchantUserID, MerchantID: m.MerchantID, AllOutlets: m.Outlets.All, Outlets: m.Outlets.IDs}
-	out.Author, out.SoldOut, out.SoldOutEverywhere = c.m.CatalogueRights(m)
+	out.Author, out.SoldOut = c.m.CatalogueRights(m)
 	return out
 }
 
@@ -29,9 +29,17 @@ func (c catalogueMerchants) Outlets(ctx context.Context, db catalogue.DB, mercha
 	rows, err := c.m.OutletsOf(ctx, db, merchantID)
 	out := make([]catalogue.Outlet, len(rows))
 	for i, o := range rows {
-		out[i] = catalogue.Outlet(o)
+		out[i] = catalogue.Outlet{ID: o.ID, Name: o.Name, Address: o.Address, Status: o.Status}
 	}
 	return out, err
+}
+
+func (c catalogueMerchants) Clocks(ctx context.Context, db catalogue.DB, merchantID string, at time.Time) (map[string]string, error) {
+	return c.m.OutletClocks(ctx, db, merchantID, at)
+}
+
+func (c catalogueMerchants) Active(ctx context.Context, db catalogue.DB, merchantID string) (bool, error) {
+	return c.m.MerchantActive(ctx, db, merchantID, time.Now())
 }
 
 func (c catalogueMerchants) Country(ctx context.Context, merchantID string) (string, error) {

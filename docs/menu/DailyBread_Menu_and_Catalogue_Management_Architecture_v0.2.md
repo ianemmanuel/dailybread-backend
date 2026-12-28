@@ -1,6 +1,6 @@
 # DailyBread: Menu & Catalogue Management Architecture
 
-**Version 0.2, revised 27 December 2026 with the product owner's decisions of that day. Part 1 is implemented (`PLAN.md`, `../catalogue.md`), not released; Parts 2 to 4 are not.** What the revision changed is in §1.1; what is still open is in §20.4.
+**Version 0.2, revised 27 December 2026 with the product owner's decisions of that day. Parts 1 and 2 are implemented (`PLAN.md`, `../catalogue.md`), not released; Parts 3 and 4 are not.** What the revision changed is in §1.1; what is still open is in §20.4.
 
 v0.1, approved on 26 December 2026, is kept unchanged as the historical reference. It is a PDF the product owner holds; it is not in this repository. This document is the working architecture. Where it goes further than v0.1 or settles something v0.1 left open, it says so. It consolidates v0.1, the Phase 1 reconnaissance, the reconciliation and the implementation blueprint. Implementation detail for Part 1 is in [`PLAN.md`](PLAN.md).
 
@@ -561,6 +561,18 @@ The Part 2 table shapes are deliberately not fixed here. They depend on D-12.
 | **D-17** | Prepared Meal, Drink, Bakery, Side, Dessert, Other; extensible by the platform |
 | Parts | The four parts of §19 |
 
+**28 December 2026, when Part 2 was authorized:**
+
+| # | Decision |
+|---|---|
+| **D-12a** | A combo is unavailable at an outlet when a compulsory slot has no available component there |
+| **D-12b** | A combo has its own fixed price, plus upcharges for slot choices |
+| **D-12c** | No combo in a combo, and no groups on the combo itself. A component keeps its own options at their own prices |
+| **D-16** | Half up to the smallest unit, as Finance's rates are rounded; below one unit or above the price ceiling is refused |
+| Combos and customers | Combos stay out of the sellable rule, in Go and in Express, until Part 3 |
+| Scheduled changes | One waiting change per value. A change of every outlet is one instant, on the clock of one of the merchant's outlets; a change at one outlet is on that outlet's |
+| **D-8** | The pause reason ships in Part 2, in Merchant Management |
+
 ### 20.2 Settled in this revision
 
 The product owner accepted the reconciliation and asked for these to be resolved. Each follows its recommendation there.
@@ -589,10 +601,7 @@ The product owner accepted the reconciliation and asked for these to be resolved
 |---|---|---|---|
 | **D-14** | Is there a production database? | Assume none, but migrate as if there were (§17). If there is one, a rehearsal on a copy becomes a release gate | Before the change reaches any database but the local one |
 | Allergens | What does each country's law require? **[Evidence needed]** | Someone qualified reviews each country (§5.3) | Before that country opens to customers |
-| **D-12a** | A combo component is unavailable? | The combo is unavailable if a compulsory slot cannot be filled | Start of Part 2 |
-| **D-12b** | How is a combo priced? | A fixed price plus upcharges | Start of Part 2 |
-| **D-12c** | May a combo contain a combo? | No | Start of Part 2 |
-| **D-16** | Rounding and limits of price adjustments? | Half up, as offers round today; refuse below one minor unit. Finance confirms (v0.1 §7.2) | Start of Part 2 |
+| Menu text | Are a menu's name and description screened, as an item's are? | Yes | Before Part 3 shows them to customers |
 | **D-2** | Must an item be on a published menu to sell? | Yes, with a default always-on menu for every outlet so none goes dark | Start of Part 3 |
 
 ## 21. Not in V1

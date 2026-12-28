@@ -128,9 +128,6 @@ func TestTheFloor(t *testing.T) {
 			t.Errorf("%s: %d, want %d", c.name, got, c.want)
 		}
 	}
-	if LowestListPrice(1000, nil) != 1000 || LowestListPrice(1000, []*int{nil, p(300)}) != 300 || LowestListPrice(1000, []*int{p(1500), p(1200)}) != 1200 {
-		t.Error("lowest list price")
-	}
 }
 
 func TestGroupsOfAnItem(t *testing.T) {
@@ -304,6 +301,7 @@ func TestOfferingControls(t *testing.T) {
 		"DISH_UNDER_REVIEW":  on.Blockers(with(func(i *Item) { i.Review = Flagged })),
 		"DISH_SENT_BACK":     on.Blockers(with(func(i *Item) { i.Review = ManuallyRejected })),
 		"OPTIONS_UNRESOLVED": on.Blockers(with(func(i *Item) { i.GroupUnsolved = true })),
+		"COMBO_NOT_ON_SALE":  on.Blockers(with(func(i *Item) { i.Combo = true })),
 	} {
 		if strings.Join(got, ",") != want {
 			t.Errorf("%v, want %q", got, want)

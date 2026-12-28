@@ -76,8 +76,8 @@ var table = map[Role][]Permission{
 		ListingAvailability, OrdersManage,
 	},
 	// Staff mark items sold out at the outlets they are assigned to (menu PLAN
-	// §3.4). They pause no outlet, and never switch something off for all of them
-	// (Gate.EveryOutlet).
+	// §3.4). They pause no outlet, and never switch something off for all of them:
+	// that is MenuManage's.
 	Staff: {
 		MerchantProfileRead, OutletsRead, ListingAvailability, OrdersManage,
 	},

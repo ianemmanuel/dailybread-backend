@@ -428,6 +428,9 @@ func (h *Handlers) SetAvailability(w http.ResponseWriter, r *http.Request) error
 	if err := httpx.DecodeValid(w, r, &b); err != nil {
 		return err
 	}
+	if err := b.Everywhere(); err != nil {
+		return err
+	}
 	ctx, m, id, now := r.Context(), h.Merchants.Member(r), r.PathValue("addOnId"), h.Now()
 	err := h.Store.Write(ctx, func(tx *store.Tx) error {
 		a, err := tx.Q.AddOnForUpdate(ctx, sqlc.AddOnForUpdateParams{ID: id, MerchantID: m.MerchantID})

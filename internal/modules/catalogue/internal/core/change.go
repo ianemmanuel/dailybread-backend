@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -24,6 +25,8 @@ type Change struct {
 	MerchantID string
 	By         store.Actor
 	Now        time.Time
+	// Scheduled is the scheduled change this is, if it is one: its audit says so.
+	Scheduled string
 }
 
 // ErrPreview ends a change that was only asked about: nothing of it is kept.
@@ -46,6 +49,13 @@ func (e *Env) Change(ctx context.Context, merchantID string, by store.Actor, fn 
 
 // Log is the AuditLog row of one entity this change made or altered.
 func (c *Change) Log(ctx context.Context, action, entity, id string, changes, metadata any) error {
+	if c.Scheduled != "" {
+		m := map[string]any{"scheduledChangeId": c.Scheduled}
+		if more, ok := metadata.(map[string]any); ok {
+			maps.Copy(m, more)
+		}
+		metadata = m
+	}
 	return c.Audit(ctx, c.By, action, entity, id, changes, metadata, c.Now)
 }
 
@@ -111,6 +121,32 @@ func (c *Change) Recheck(ctx context.Context, itemIDs []string, rescreened bool)
 	return nil
 }
 
+// CombosHold checks the combos on the menu that an item is a part of, after its
+// choices changed: they keep their prices there.
+func (c *Change) CombosHold(ctx context.Context, itemID string) error {
+	combos, err := c.Q.CombosWith(ctx, []string{itemID})
+	if err != nil || len(combos) == 0 {
+		return err
+	}
+	ids := make([]string, len(combos))
+	for n, x := range combos {
+		ids[n] = x.ID
+	}
+	found, err := Load(ctx, c.Q, ids)
+	if err != nil {
+		return err
+	}
+	for _, x := range found {
+		if x.Row.Status != rules.Active {
+			continue
+		}
+		if err := x.Check(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ─── A change to something shared ────────────────────────────────────────────
 
 // Impact is what a change to a group or an add-on does to the items using it.
@@ -142,6 +178,9 @@ type ItemImpact struct {
 type OutletPrice struct {
 	OutletID   string `json:"outletId"`
 	PriceMinor int    `json:"priceMinor"`
+	// Missing are the compulsory choices the outlet would have too little of,
+	// given what it is out of now: nobody could order the item there until it has.
+	Missing []string `json:"missing"`
 }
 
 // Problem is a rule an item would break. It stops the save only for an item on
@@ -182,18 +221,27 @@ type Shared struct {
 // very same steps and then gives everything up with ErrPreview, so the two
 // cannot disagree.
 func (c *Change) Shared(ctx context.Context, s Shared) (Impact, error) {
-	before, err := Load(ctx, c.Q, s.ItemIDs)
+	// A combo made of one of the items is reached too: they keep their choices in it.
+	combos, err := c.Q.CombosWith(ctx, s.ItemIDs)
+	if err != nil {
+		return Impact{}, err
+	}
+	ids := slices.Clone(s.ItemIDs)
+	for _, x := range combos {
+		ids = append(ids, x.ID)
+	}
+	before, err := Load(ctx, c.Q, ids)
 	if err != nil {
 		return Impact{}, err
 	}
 	if err := s.Apply(); err != nil {
 		return Impact{}, err
 	}
-	after, err := Load(ctx, c.Q, s.ItemIDs)
+	after, err := Load(ctx, c.Q, ids)
 	if err != nil {
 		return Impact{}, err
 	}
-	out, broken := compare(before, after)
+	out, broken := compare(before, after, c.Now)
 	b, err := json.Marshal([]any{s.What, s.Body, out})
 	if err != nil {
 		return Impact{}, err
@@ -213,7 +261,7 @@ func (c *Change) Shared(ctx context.Context, s Shared) (Impact, error) {
 	return out, nil
 }
 
-func compare(before, after []Item) (Impact, error) {
+func compare(before, after []Item, now time.Time) (Impact, error) {
 	out := Impact{ConfirmationRequired: len(after) > 1, Items: []ItemImpact{}, Prices: []PriceMove{}}
 	was := map[string]Item{}
 	for _, i := range before {
@@ -225,7 +273,7 @@ func compare(before, after []Item) (Impact, error) {
 		x := ItemImpact{ID: i.Row.ID, Name: i.Row.Name, Status: string(i.Row.Status), Outlets: []OutletPrice{},
 			LowestBeforeMinor: was[i.Row.ID].Lowest(), LowestAfterMinor: i.Lowest()}
 		for _, o := range i.Offerings {
-			x.Outlets = append(x.Outlets, OutletPrice{o.OutletId, rules.ListPrice(int(i.Row.BasePriceMinor), Int(o.PriceMinorOverride))})
+			x.Outlets = append(x.Outlets, OutletPrice{o.OutletId, RuleOf(o).List(int(i.Row.BasePriceMinor)), i.Missing(o.OutletId, now)})
 		}
 		if err := i.Check(); err != nil {
 			var e *httpx.Error

@@ -30,3 +30,10 @@ UPDATE "MenuSection" SET "deletedAt" = @now, "updatedAt" = @now WHERE "id" = @id
 UPDATE "MenuSection" s SET "position" = (o."n" - 1)::int, "updatedAt" = @now
 FROM unnest(@ids::text[]) WITH ORDINALITY AS o("id", "n")
 WHERE s."id" = o."id" AND s."merchantId" = @merchant_id;
+
+-- name: ClearSectionAtOutlets :exec
+-- Items an outlet had moved into it follow the merchant's arrangement again.
+UPDATE "Meal" SET "sectionId" = NULL, "updatedAt" = @now WHERE "sectionId" = @id::text;
+
+-- name: DropOutletSections :exec
+DELETE FROM "OutletSection" WHERE "sectionId" = @id;

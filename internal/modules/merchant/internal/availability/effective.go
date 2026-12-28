@@ -1,6 +1,10 @@
 package availability
 
-import "time"
+import (
+	"time"
+
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/schedule"
+)
 
 // Mode is the merchant's setting (architecture §7).
 type Mode string
@@ -32,6 +36,8 @@ type Override struct {
 	// UntilBoundary: it ends at the schedule's next boundary and not at a time
 	// the merchant chose.
 	UntilBoundary bool
+	// Reason is why the merchant closed it by hand; "" on an opening.
+	Reason string
 }
 
 func (o *Override) at(t time.Time) bool {
@@ -44,7 +50,7 @@ type Inputs struct {
 	// clearance and zone decide it (package trading); no schedule and no
 	// override can.
 	Operational bool
-	Week        Week
+	Week        schedule.Week
 	Location    *time.Location
 	Override    *Override
 	// PausedSince and PausedUntil are the closures of before overrides.
@@ -57,6 +63,8 @@ type State struct {
 	Mode Mode
 	// ModeUntil is when it lapses; nil for AUTO.
 	ModeUntil *time.Time
+	// ModeReason is why it was closed by hand; "" otherwise.
+	ModeReason string
 	// Open: it trades now, if it may operate.
 	Open bool
 	// AcceptingOrders is the whole answer: it may operate, and it is open.
@@ -80,7 +88,7 @@ func Effective(in Inputs, t time.Time) State {
 	if !forced.at(t) {
 		forced = nil
 	} else {
-		s.Mode, s.ModeUntil = forced.Mode, &forced.EndsAt
+		s.Mode, s.ModeUntil, s.ModeReason = forced.Mode, &forced.EndsAt, forced.Reason
 	}
 	switch {
 	case forced != nil && forced.Mode == ForceClosed:
@@ -109,7 +117,7 @@ func Effective(in Inputs, t time.Time) State {
 }
 
 // opening is when the schedule trades again from t on: t itself when it is open then.
-func opening(w Week, loc *time.Location, t time.Time) *time.Time {
+func opening(w schedule.Week, loc *time.Location, t time.Time) *time.Time {
 	if _, open := w.At(t, loc); open {
 		return &t
 	}
@@ -121,7 +129,7 @@ func opening(w Week, loc *time.Location, t time.Time) *time.Time {
 
 // closing is when trading stops if an override lets go at t: at t, or when the
 // stretch the schedule is then in ends (nil: never).
-func closing(w Week, loc *time.Location, t time.Time) *time.Time {
+func closing(w schedule.Week, loc *time.Location, t time.Time) *time.Time {
 	span, open := w.At(t, loc)
 	switch {
 	case !open:
@@ -135,7 +143,7 @@ func closing(w Week, loc *time.Location, t time.Time) *time.Time {
 // Boundary is where an override of a mode ends by itself: forced open at the
 // next scheduled close, forced closed at the next scheduled opening. False when
 // the schedule has none.
-func Boundary(m Mode, w Week, loc *time.Location, t time.Time) (time.Time, bool) {
+func Boundary(m Mode, w schedule.Week, loc *time.Location, t time.Time) (time.Time, bool) {
 	if m == ForceOpen {
 		return w.NextClose(t, loc)
 	}
