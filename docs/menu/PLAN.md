@@ -1,6 +1,6 @@
 # Menu & Catalogue Management: plan and progress record
 
-**Status: Part 4 (Governance Completion and Legacy Retirement) implemented 29 December 2026 on the branch `catalogue-part-4` of both repositories; not merged, and the removal of the old tables waits for approval (§21).** Part 3 merged 29 December 2026 (§20). Part 2 merged 29 December 2026 (Go #63, DailyBread #97; §19). Part 1 merged 27 December 2026 (Go #62, DailyBread #96). Nothing is released or deployed. What runs: `../catalogue.md`, `../storefront.md`. What the implementation changed from this plan: §18.
+**Status: Part 4 (Governance Completion and Legacy Retirement) merged 29 December 2026 (Go #65, DailyBread #99), and the old tables and columns were removed the same day (§21.9). All four parts are complete.** Part 3 merged 29 December 2026 (§20). Part 2 merged 29 December 2026 (Go #63, DailyBread #97; §19). Part 1 merged 27 December 2026 (Go #62, DailyBread #96). Nothing is released or deployed. What runs: `../catalogue.md`, `../storefront.md`. What the implementation changed from this plan: §18.
 
 - **Architecture:** [`DailyBread_Menu_and_Catalogue_Management_Architecture_v0.2.md`](DailyBread_Menu_and_Catalogue_Management_Architecture_v0.2.md), cited as "arch §n". Decisions `D-n` are in arch §20.
 - **Checked against:** Go `2ffe611`, DailyBread `464a9be`.
@@ -62,7 +62,7 @@
 | TypeScript | Type-check passes. Vitest: Express 1,053, ERP 151, Portal 118 pass |
 | CI on both `main` branches | Green |
 | Not run | Smoke scripts, a signed-in browser walk, frontend lint |
-| Production | No deploy workflow and no GitHub deployment in either repository. **This does not prove there is no production database** (D-14) |
+| Production | No deploy workflow and no GitHub deployment in either repository. There is no production database (D-14, product owner, 29 December 2026) |
 
 ## 3. Existing code and tables
 
@@ -70,7 +70,7 @@
 
 | Table | Part 1 | Writer after Part 1 |
 |---|---|---|
-| `MenuItem` | Modified: `status`, `typeId`, `ingredients`, `allergensDeclaredAt`. `isArchived` unused, dropped later (§4.3) | Go |
+| `MenuItem` | Modified: `status`, `typeId`, `ingredients`, `allergensDeclaredAt`. `isArchived` unused, dropped in Part 4 (§21.9) | Go |
 | `Meal` | Unchanged | Go |
 | `ModifierGroup` | Modified: `kind`, constraints | Go |
 | `ModifierOption` | Modified: `merchantId`, `addOnId`, two columns become nullable | Go |
@@ -276,7 +276,7 @@ Any row is a defect to be understood with the product owner. The migration does 
 
 ### 4.3 `catalogue_foundation_contract`, after acceptance
 
-- `ALTER TABLE "MenuItem" DROP COLUMN "isArchived"`. **Destructive**; its own approval (§14). Until then a guard test asserts that nothing reads the column.
+- `ALTER TABLE "MenuItem" DROP COLUMN "isArchived"`. **Destructive**; approved and done on 29 December 2026 (§21.9).
 - `ON DELETE CASCADE` becomes `RESTRICT` on `MenuItem.merchantId`, `ModifierGroup.merchantId`, `MenuSection.merchantId`, `Meal.menuItemId`, `Meal.outletId`. It waits because test and smoke clean-ups delete merchants and rely on the cascade; they are changed to delete in order first. It must land before Orders exists.
 
 ### 4.4 `offering_merchant`: an offering inside one merchant
@@ -613,7 +613,7 @@ Each needs the product owner's explicit approval. Approving this plan does not g
 | **G2** | `catalogue_foundation` on the local development database: rewrites rows (none today), replaces two indexes and three foreign keys | **Approved and done**, 27 December 2026 |
 | **G2b** | `offering_merchant` on the local development database: adds a column, replaces two foreign keys with stricter ones | **Approved and done**, 27 December 2026 |
 | **G3** | `catalogue_foundation` and `offering_merchant` on any other database | At that time |
-| **G4** | Drops `Menu`, `MenuMeal`, `MenuItem.isArchived` and `MealEscalation.cityId` (§21.9) | **Not approved.** No such migration exists |
+| **G4** | Drops `Menu`, `MenuMeal`, `MenuItem.isArchived` and `MealEscalation.cityId` (§21.9) | **Approved and done**, 29 December 2026: `20261229151135_catalogue_legacy_drop` |
 | **G5** | Restoring a dump over a database | At that time |
 
 No step resets a Docker volume, truncates a table, deletes a merchant's row or removes an existing photo.
@@ -626,7 +626,7 @@ No step resets a Docker volume, truncates a table, deletes a merchant's row or r
 |---|---|---|---|
 | **B1** | The development database was four migrations behind | Nothing now | Done, 27 December 2026 |
 | **B2** | Decisions D-4, D-4b, D-4c, D-5, D-13, D-17 | Nothing now | Product owner, 27 December 2026 |
-| **B4** | D-14: is there a production database? | Any database but the local one | Product owner |
+| **B4** | D-14: is there a production database? | Nothing now: there is none | Product owner, 29 December 2026 |
 | **B5** | Credentials for a public bucket in Go | Uploading photos in the walk (§11.2). Everything else can be built and tested without them, with the store faked | Product owner puts the five values of §7.4 in `backend/.env`. Express's local `.env` already has all five set, under the same names |
 | **B6** | Each country's allergen list | Opening that country to customers, never Part 1 | Someone qualified for that country |
 
@@ -644,10 +644,10 @@ No step resets a Docker volume, truncates a table, deletes a merchant's row or r
 - [x] **1.9** Express: retained readers, `/menu-pricing`, removals, guards
 - [x] **1.10** Portal
 - [x] **1.11** ERP
-- [ ] **1.12** Automated tests cover the acceptance criteria; criterion 10 is covered by the rehearsal of §18. The signed-in walk was done on 27 December 2026 (§18). **Open:** one real photo upload (B5). If a production database exists (B4), the rehearsal is repeated on a copy of it before its cutover
+- [x] **1.12** Automated tests cover the acceptance criteria; criterion 10 is covered by the rehearsal of §18. The signed-in walk was done on 27 December 2026 (§18). A real photo was uploaded on 29 December 2026 (B5). There is no production database to rehearse on (B4)
 - [x] **1.13** Review and fixes; `table-ownership.md`, `docs/catalogue.md` (new module reference), `DailyBread/docs/meals.md`, `terminology.md`, `PROGRESS.md`, all three `CLAUDE.md` files
-- [ ] **1.14** Both pull requests merged (open). Local database migrated (G2): done 27 December 2026, after a dump and a rehearsal
-- [ ] **1.15** Clean-up pair (G4), after acceptance
+- [x] **1.14** Both pull requests merged (Go #62, DailyBread #96). Local database migrated (G2): done 27 December 2026, after a dump and a rehearsal
+- [x] **1.15** Clean-up pair (G4): done 29 December 2026 (§21.9)
 
 ## 17. What the revision of 27 December 2026 changed
 
@@ -729,7 +729,7 @@ What runs: `../catalogue.md`. The product owner's decisions of 28 December 2026 
 
 ### Migration `20261228202009_outlet_catalogue`
 
-It adds, and drops nothing. Existing menus, their items and their pictures are copied into the new tables with their ids. `Menu`, `MenuMeal` and `MenuItem.isArchived` stay until their removal is approved (§21.9).
+It adds, and drops nothing. Existing menus, their items and their pictures are copied into the new tables with their ids. `Menu`, `MenuMeal` and `MenuItem.isArchived` stayed until Part 4 removed them (§21.9).
 
 - **Rehearsed** on an empty database, on one filled with legacy menus and related rows, and against invalid data, where it stopped and changed nothing (`TestOutletCatalogueMigration`).
 - **Applied to the local development database only**, after a dump: 24 of 24 migrations. The 117 tables that existed before held the same rows afterwards. No constraint is unvalidated, no index invalid, and `pnpm db:check` exits 0. That database holds no merchant, outlet, item or menu, so the copying of menus is proved by the rehearsal, not there.
@@ -750,7 +750,7 @@ Real development sign-ins in a browser set to Tokyo time, a disposable database,
 ### Before release
 
 - **The five `R2_PUBLIC_*` values** (§18) in the environment it is released to. Without them an upload answers 503 `STORAGE_NOT_CONFIGURED`; everything else about a menu works without a picture.
-- **If a production database exists:** a rehearsal on a copy of it. Whether one exists is still open (D-14).
+- **No rehearsal on production data:** there is none (D-14, answered 29 December 2026).
 - **Express and Go are released together with the migration**, because Express's menu writers are gone.
 
 ### Settled by Part 3
@@ -784,7 +784,7 @@ It adds the review columns of `CatalogueMenu` and `MenuSection` and the table `O
 
 - **Gone:** the discovery, outlet, meal and `/cart/price` routes, `/menu-pricing`, the delivery radius, the visibility rule, list prices, cart and line pricing, and `lib/outlets`. The internal routes they used are gone from Go: `/internal/v1/customer/outlets/trading`, `/internal/v1/geography/{delivery-policy,market}`.
 - **Stays** (`../storefront.md` § *What Express keeps*): the writing of offers and tax settings, cuisines, hero promotions, the customer's account, addresses and markets. One internal route was added for the offer pages, `POST /internal/v1/merchants/selling`; it is narrower than the one it replaced.
-- **No table was dropped.** `Menu`, `MenuMeal` and `MenuItem.isArchived` wait for approval (§21.9).
+- **No table was dropped.** `Menu`, `MenuMeal` and `MenuItem.isArchived` went in Part 4 (§21.9).
 
 ### Tests
 
@@ -818,20 +818,20 @@ A browser, a disposable database since dropped, real development sign-ins: Merch
 - **What merchants will notice:** an outlet with a menu published during Part 2 starts selling by it at the release, and its items on no published menu leave the marketplace. Tell those merchants first. The Portal's outlet page lists the items.
 - **Going back** is the previous version of all of them together. The migration can stay: the old code reads none of it.
 - **Before a country opens:** its allergen list has to be reviewed by someone qualified and approved. None is.
-- The `R2_PUBLIC_*` values and D-14 of §19 still hold.
+- The `R2_PUBLIC_*` values of §19 still hold.
 - **A local gateway that is already running** needs `docker compose restart gateway` to read the new routing.
 
 ### Left for later
 
 - **Orders:** baskets, checkout, limited quantities (contract only), and what a customer sees of an order.
 - ~~The foreign keys that would delete catalogue history become `RESTRICT`~~: done in Part 4 (§21.6).
-- ~~The administration of cuisines, dietary tags and reasons~~: done in Part 4. The old tables and columns wait for approval (§21.9).
+- ~~The administration of cuisines, dietary tags and reasons~~: done in Part 4. The old tables and columns are gone (§21.9).
 - **Offer and tax administration** stay in Express until those capabilities move. The merchants-selling route goes with them.
 - **An index for discovery**, when a market outgrows 2,000 outlets or 5,000 items in one feed. The limit is logged when it is reached.
 
 ## 21. Part 4 record: Governance Completion and Legacy Retirement (29 December 2026)
 
-The names of the first dish types were approved on 29 December 2026 (§21.4). One thing waits for the product owner: **the removal of the old tables and columns** (§21.9). Until it is settled the module is not complete.
+The names of the first dish types were approved on 29 December 2026 (§21.4). The removal of the old tables and columns was approved and done the same day (§21.9), which completes the module. Nothing is deployed.
 
 ### 21.1 What it added
 
@@ -849,7 +849,7 @@ It adds, and drops no table and no column. Every `DROP` in it is a constraint or
 - It **refuses to run**, changing nothing, where a reason names a country that does not exist or two platform-wide reasons share a code. Those are data to look at, not to repair silently.
 - It puts in the starting cuisines, dietary tags and platform reasons that Express's seed used to, where they are missing. What is there already is left as it is.
 - Tested on an empty database, on a filled one, and against data it must refuse (`TestCatalogueGovernanceMigration`).
-- Not applied to the shared development database: Express on `main` still writes some of these tables.
+- Applied to the local development database on 29 December 2026, after the merge.
 
 ### 21.3 Cuisines and dietary tags
 
@@ -888,28 +888,25 @@ It adds, and drops no table and no column. Every `DROP` in it is a constraint or
 
 ### 21.8 Release
 
-1. `atlas migrate apply`: both migrations. They are additive: the versions already running keep working.
+1. `atlas migrate apply`. There is no production database, so the first release builds one from empty with every migration, the removal of §21.9 included, and no older version runs beside it.
 2. Go.
 3. The gateway's routing (`@goCuisines`, `@goReasons`) and Express, together.
 4. ERP, Portal, customer app.
 5. Verify, signed in.
-6. The removal of §21.9, only after its own approval.
 
-- **One short window for steps 2 to 4.** The old ERP calls the Express routes that step 3 removes, and the new ERP calls Go's. Nobody should edit cuisines, tags or reasons in between.
-
-- **Going back** is the previous version of all of them together. The migration can stay.
-- **If a production database exists** (D-14, still unanswered), a rehearsal on a copy of it is a condition of the release. If there is none, the first deployment builds the database from empty with the same migrations.
+- **Going back** past the removal of §21.9 is not possible with the code alone: a version from before it reads what is gone.
 
 - **The Go backend needs `CUSTOMER_APP_URL` and `STOREFRONT_REVALIDATE_SECRET`** (the customer app's own value). Without them a purge is only logged, and customers read an old page for up to a minute, or an hour for cuisines.
 - The local gateway reads its routing at start: `docker compose restart gateway`.
 
-### 21.9 What waits to be removed (gate G4)
+### 21.9 The old tables and columns, removed (gate G4)
 
-`Menu`, `MenuMeal`, `MenuItem.isArchived` and `MealEscalation.cityId`. **Not approved, and no migration for it exists.**
+`Menu`, `MenuMeal`, `MenuItem.isArchived` and `MealEscalation.cityId` were dropped by `20261229151135_catalogue_legacy_drop`, approved by the product owner on 29 December 2026.
 
-- **Who still names them:** Go's `OldMenuHasImage`, which keeps a photograph that only an old menu names; generated queries that select whole rows; and DailyBread's `schema.prisma`. Express's code names none of them.
-- **Order:** a release of the code that names them nowhere; then, once no older version runs anywhere, the migration, in a pull request of its own.
-- **Recovery** is a dump of the two tables and the two columns taken just before. Dropping them cannot be undone by going back a version.
+- **Nothing was lost:** in the local development database, the only one there is, both tables were empty and neither column held a value.
+- **It refuses to run** while an old menu was not copied into `CatalogueMenu`. Tested on an empty database, on a filled one, and against such a menu (`TestCatalogueLegacyDropMigration`).
+- **Not in steps:** the code that named them and the migration went together, because no older version runs anywhere.
+- **A menu's photograph** is now deleted when it is replaced or taken away. Until then it stayed while an old menu named it.
 
 ### 21.10 The browser walk
 

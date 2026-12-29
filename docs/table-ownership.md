@@ -42,7 +42,6 @@ cutover.
 | `Discount`, `DiscountMenuItem`, `DiscountOutlet` | promotions (`promotions/internal/store`, read) | Express (the merchant's and the ERP's offer pages). Go only evaluates them: which applies, and what it takes off | menu Part 3 (read) |
 | `CountryTaxConfig`, `CountryTaxRate`, `TaxCategory` | tax (`tax/internal/store`, read) | Express (its tax module). Go only evaluates them | menu Part 3 (read) |
 | `MenuItemType`, `Allergen`, `AllergenCountry`, `CountryAllergenReview` | catalogue (`catalogue/internal/taxonomy`) | **Go only** | menu Part 1 |
-| `Menu`, `MenuMeal` | none | **Nobody** since menu Part 2, which copied them into `CatalogueMenu`. Read only by `OldMenuHasImage`. Kept until their removal is approved (`docs/menu/PLAN.md` §21.9) | — |
 | `Cuisine`, `CuisineCountry`, `DietaryTag`, `DietaryTagCountry` | catalogue (`catalogue/internal/foodtags`) | **Go (catalogue), sole writer** (`TestGoIsTheSoleWriterOf`; DailyBread `catalogue-writes.guard.test.ts`). Merchant Management reads them through Catalogue's contract (`TagsOffered`, `TagsByID`) and stores only which ones a profile chose | menu Part 4 |
 | `DishType`, `MenuItemDishType` | catalogue (`catalogue/internal/taxonomy`, `items`) | **Go only** | menu Part 4 |
 | `AdminActionReason` | reasons (`reasons/internal/store`) | **Go (reasons), sole writer.** Catalogue moderation and application review resolve a choice through `reasons.Resolve`; a past decision keeps its own copy of the words. `docs/reasons.md` | menu Part 4 |

@@ -12,7 +12,7 @@ import (
 )
 
 const escalations = `-- name: Escalations :many
-SELECT e.id, e."mealId", e."menuItemId", e."outletId", e."cityId", e."countryId", e."requestedAction", e.note, e.status, e."createdById", e."assignedToId", e."resolvedById", e."resolvedAt", e."resolutionNote", e."createdAt", e."updatedAt", i."name" AS "itemName", o."name" AS "outletName", n."name" AS "countryName"
+SELECT e.id, e."mealId", e."menuItemId", e."outletId", e."countryId", e."requestedAction", e.note, e.status, e."createdById", e."assignedToId", e."resolvedById", e."resolvedAt", e."resolutionNote", e."createdAt", e."updatedAt", i."name" AS "itemName", o."name" AS "outletName", n."name" AS "countryName"
 FROM "MealEscalation" e JOIN "Meal" l ON l."id" = e."mealId" JOIN "MenuItem" i ON i."id" = l."menuItemId" JOIN "Outlet" o ON o."id" = l."outletId"
   JOIN "Country" n ON n."id" = e."countryId"
 WHERE ($1::text[] IS NULL OR e."countryId" = ANY($1::text[]))
@@ -60,7 +60,6 @@ func (q *Queries) Escalations(ctx context.Context, arg EscalationsParams) ([]Esc
 			&i.MealEscalation.MealId,
 			&i.MealEscalation.MenuItemId,
 			&i.MealEscalation.OutletId,
-			&i.MealEscalation.CityId,
 			&i.MealEscalation.CountryId,
 			&i.MealEscalation.RequestedAction,
 			&i.MealEscalation.Note,

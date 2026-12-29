@@ -390,13 +390,7 @@ func (h *Handlers) write(ctx context.Context, m core.Member, id string, b *body,
 			}
 		}
 		if menu.ImageKey.Valid && menu.ImageKey != p.ImageKey {
-			kept, err := c.Q.OldMenuHasImage(ctx, menu.ImageKey.String)
-			if err != nil {
-				return err
-			}
-			if !kept {
-				dropped = &images.Published{OriginalKey: menu.ImageOriginalKey.String, ImageKey: menu.ImageKey.String}
-			}
+			dropped = &images.Published{OriginalKey: menu.ImageOriginalKey.String, ImageKey: menu.ImageKey.String}
 		}
 		if err := contents(ctx, c, menu.ID, b.ItemIDs); err != nil {
 			return err

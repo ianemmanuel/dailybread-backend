@@ -253,7 +253,7 @@ func (q *Queries) AdminItemCounts(ctx context.Context, arg AdminItemCountsParams
 }
 
 const adminItemInScope = `-- name: AdminItemInScope :one
-SELECT i.id, i."merchantId", i."sectionId", i.name, i.description, i."basePriceMinor", i."portionSize", i."isArchived", i."reviewStatus", i."flagReasons", i."flaggedAt", i."reviewedAt", i."reviewedByAdminId", i."rejectionReason", i."adminStatus", i."adminSuspendedAt", i."adminBannedAt", i."deletedAt", i."merchantUpdatedAt", i."createdAt", i."updatedAt", i."taxCategoryId", i.position, i."prepTimeMinutes", i.status, i."typeId", i.ingredients, i."allergensDeclaredAt", i."isCombo", m."legalBusinessName", m."countryId"::text AS "countryId"
+SELECT i.id, i."merchantId", i."sectionId", i.name, i.description, i."basePriceMinor", i."portionSize", i."reviewStatus", i."flagReasons", i."flaggedAt", i."reviewedAt", i."reviewedByAdminId", i."rejectionReason", i."adminStatus", i."adminSuspendedAt", i."adminBannedAt", i."deletedAt", i."merchantUpdatedAt", i."createdAt", i."updatedAt", i."taxCategoryId", i.position, i."prepTimeMinutes", i.status, i."typeId", i.ingredients, i."allergensDeclaredAt", i."isCombo", m."legalBusinessName", m."countryId"::text AS "countryId"
 FROM "MenuItem" i JOIN "MerchantAccount" m ON m."id" = i."merchantId"
 WHERE i."id" = $1 AND i."deletedAt" IS NULL AND m."deletedAt" IS NULL
   AND ($2::text[] IS NULL OR m."countryId" = ANY($2::text[]))
@@ -283,7 +283,6 @@ func (q *Queries) AdminItemInScope(ctx context.Context, arg AdminItemInScopePara
 		&i.MenuItem.Description,
 		&i.MenuItem.BasePriceMinor,
 		&i.MenuItem.PortionSize,
-		&i.MenuItem.IsArchived,
 		&i.MenuItem.ReviewStatus,
 		&i.MenuItem.FlagReasons,
 		&i.MenuItem.FlaggedAt,

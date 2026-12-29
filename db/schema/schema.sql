@@ -1211,7 +1211,6 @@ CREATE TABLE "MenuItem" (
   "description" text NULL,
   "basePriceMinor" integer NOT NULL,
   "portionSize" text NULL,
-  "isArchived" boolean NOT NULL DEFAULT false,
   "reviewStatus" "ProfileReviewStatus" NOT NULL DEFAULT 'AUTO_APPROVED',
   "flagReasons" text[] NULL,
   "flaggedAt" timestamp(3) NULL,
@@ -1228,7 +1227,6 @@ CREATE TABLE "MenuItem" (
   "taxCategoryId" text NULL,
   "position" integer NOT NULL DEFAULT 0,
   "prepTimeMinutes" integer NULL,
-  -- Replaces "isArchived", which nothing reads any more and a later migration drops.
   "status" "MenuItemStatus" NOT NULL DEFAULT 'DRAFT',
   -- NULL on items older than item types; needed to activate, restore or save one.
   "typeId" text NULL,
@@ -1529,8 +1527,6 @@ CREATE TABLE "MealEscalation" (
   "mealId" text NOT NULL,
   "menuItemId" text NOT NULL,
   "outletId" text NOT NULL,
-  -- Left from the old City model: no longer written, and it grants nothing.
-  "cityId" text NULL,
   "countryId" text NOT NULL,
   "requestedAction" text NULL,
   "note" text NOT NULL,
@@ -1550,8 +1546,6 @@ CREATE TABLE "MealEscalation" (
 );
 -- Create index "MealEscalation_assignedToId_status_idx" to table: "MealEscalation"
 CREATE INDEX "MealEscalation_assignedToId_status_idx" ON "MealEscalation" ("assignedToId", "status");
--- Create index "MealEscalation_cityId_status_idx" to table: "MealEscalation"
-CREATE INDEX "MealEscalation_cityId_status_idx" ON "MealEscalation" ("cityId", "status");
 -- Create index "MealEscalation_countryId_status_idx" to table: "MealEscalation"
 CREATE INDEX "MealEscalation_countryId_status_idx" ON "MealEscalation" ("countryId", "status");
 -- Create index "MealEscalation_mealId_idx" to table: "MealEscalation"
@@ -1654,31 +1648,6 @@ CREATE UNIQUE INDEX "MealPlanSubscription_mealPlanId_consumerId_key" ON "MealPla
 CREATE INDEX "MealPlanSubscription_mealPlanId_idx" ON "MealPlanSubscription" ("mealPlanId");
 -- Create index "MealPlanSubscription_status_idx" to table: "MealPlanSubscription"
 CREATE INDEX "MealPlanSubscription_status_idx" ON "MealPlanSubscription" ("status");
--- Create "Menu" table
-CREATE TABLE "Menu" (
-  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
-  "outletId" text NOT NULL,
-  "name" text NOT NULL,
-  "description" text NULL,
-  "imageOriginalKey" text NOT NULL,
-  "imageKey" text NOT NULL,
-  "imageWidth" integer NOT NULL,
-  "imageHeight" integer NOT NULL,
-  "imageBlurDataUrl" text NOT NULL,
-  "merchantUpdatedAt" timestamp(3) NULL,
-  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY ("id"),
-  CONSTRAINT "Menu_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
-);
--- Create index "Menu_id_outletId_key" to table: "Menu"
-CREATE UNIQUE INDEX "Menu_id_outletId_key" ON "Menu" ("id", "outletId");
--- Create index "Menu_imageKey_key" to table: "Menu"
-CREATE UNIQUE INDEX "Menu_imageKey_key" ON "Menu" ("imageKey");
--- Create index "Menu_imageOriginalKey_key" to table: "Menu"
-CREATE UNIQUE INDEX "Menu_imageOriginalKey_key" ON "Menu" ("imageOriginalKey");
--- Create index "Menu_outletId_idx" to table: "Menu"
-CREATE INDEX "Menu_outletId_idx" ON "Menu" ("outletId");
 -- Create "MenuItemCuisine" table
 CREATE TABLE "MenuItemCuisine" (
   "menuItemId" text NOT NULL,
@@ -1783,20 +1752,6 @@ CREATE TABLE "MenuItemModifierGroup" (
 );
 -- Create index "MenuItemModifierGroup_groupId_idx" to table: "MenuItemModifierGroup"
 CREATE INDEX "MenuItemModifierGroup_groupId_idx" ON "MenuItemModifierGroup" ("groupId");
--- Create "MenuMeal" table
-CREATE TABLE "MenuMeal" (
-  "menuId" text NOT NULL,
-  "mealId" text NOT NULL,
-  "outletId" text NOT NULL,
-  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY ("menuId", "mealId"),
-  CONSTRAINT "MenuMeal_mealId_outletId_fkey" FOREIGN KEY ("mealId", "outletId") REFERENCES "Meal" ("id", "outletId") ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT "MenuMeal_menuId_outletId_fkey" FOREIGN KEY ("menuId", "outletId") REFERENCES "Menu" ("id", "outletId") ON UPDATE CASCADE ON DELETE RESTRICT
-);
--- Create index "MenuMeal_mealId_idx" to table: "MenuMeal"
-CREATE INDEX "MenuMeal_mealId_idx" ON "MenuMeal" ("mealId");
--- Create index "MenuMeal_outletId_idx" to table: "MenuMeal"
-CREATE INDEX "MenuMeal_outletId_idx" ON "MenuMeal" ("outletId");
 -- Create "MerchantAppeal" table
 CREATE TABLE "MerchantAppeal" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -3574,8 +3529,7 @@ CREATE TABLE "ComboSlotItem" (
 -- Create index "ComboSlotItem_menuItemId_idx" to table: "ComboSlotItem"
 CREATE INDEX "ComboSlotItem_menuItemId_idx" ON "ComboSlotItem" ("menuItemId");
 -- Create "CatalogueMenu" table
--- A merchant's reusable menu. It replaces "Menu" and "MenuMeal", which were one
--- outlet's, are written by nothing any more and are dropped later (Part 4).
+-- A merchant's reusable menu.
 CREATE TABLE "CatalogueMenu" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
   "merchantId" text NOT NULL,

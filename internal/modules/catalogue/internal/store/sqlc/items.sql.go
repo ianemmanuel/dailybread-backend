@@ -283,7 +283,7 @@ func (q *Queries) DishTypesOfItems(ctx context.Context, ids []string) ([]DishTyp
 const insertItem = `-- name: InsertItem :one
 INSERT INTO "MenuItem" ("merchantId", "name", "basePriceMinor", "isCombo", "merchantUpdatedAt", "createdAt", "updatedAt")
 VALUES ($1, $2, $3, $4, $5, $5, $5)
-RETURNING id, "merchantId", "sectionId", name, description, "basePriceMinor", "portionSize", "isArchived", "reviewStatus", "flagReasons", "flaggedAt", "reviewedAt", "reviewedByAdminId", "rejectionReason", "adminStatus", "adminSuspendedAt", "adminBannedAt", "deletedAt", "merchantUpdatedAt", "createdAt", "updatedAt", "taxCategoryId", position, "prepTimeMinutes", status, "typeId", ingredients, "allergensDeclaredAt", "isCombo"
+RETURNING id, "merchantId", "sectionId", name, description, "basePriceMinor", "portionSize", "reviewStatus", "flagReasons", "flaggedAt", "reviewedAt", "reviewedByAdminId", "rejectionReason", "adminStatus", "adminSuspendedAt", "adminBannedAt", "deletedAt", "merchantUpdatedAt", "createdAt", "updatedAt", "taxCategoryId", position, "prepTimeMinutes", status, "typeId", ingredients, "allergensDeclaredAt", "isCombo"
 `
 
 type InsertItemParams struct {
@@ -312,7 +312,6 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) (MenuIte
 		&i.Description,
 		&i.BasePriceMinor,
 		&i.PortionSize,
-		&i.IsArchived,
 		&i.ReviewStatus,
 		&i.FlagReasons,
 		&i.FlaggedAt,
@@ -339,7 +338,7 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) (MenuIte
 }
 
 const itemForUpdate = `-- name: ItemForUpdate :one
-SELECT id, "merchantId", "sectionId", name, description, "basePriceMinor", "portionSize", "isArchived", "reviewStatus", "flagReasons", "flaggedAt", "reviewedAt", "reviewedByAdminId", "rejectionReason", "adminStatus", "adminSuspendedAt", "adminBannedAt", "deletedAt", "merchantUpdatedAt", "createdAt", "updatedAt", "taxCategoryId", position, "prepTimeMinutes", status, "typeId", ingredients, "allergensDeclaredAt", "isCombo" FROM "MenuItem" WHERE "id" = $1 AND "merchantId" = $2 AND "deletedAt" IS NULL FOR UPDATE
+SELECT id, "merchantId", "sectionId", name, description, "basePriceMinor", "portionSize", "reviewStatus", "flagReasons", "flaggedAt", "reviewedAt", "reviewedByAdminId", "rejectionReason", "adminStatus", "adminSuspendedAt", "adminBannedAt", "deletedAt", "merchantUpdatedAt", "createdAt", "updatedAt", "taxCategoryId", position, "prepTimeMinutes", status, "typeId", ingredients, "allergensDeclaredAt", "isCombo" FROM "MenuItem" WHERE "id" = $1 AND "merchantId" = $2 AND "deletedAt" IS NULL FOR UPDATE
 `
 
 type ItemForUpdateParams struct {
@@ -358,7 +357,6 @@ func (q *Queries) ItemForUpdate(ctx context.Context, arg ItemForUpdateParams) (M
 		&i.Description,
 		&i.BasePriceMinor,
 		&i.PortionSize,
-		&i.IsArchived,
 		&i.ReviewStatus,
 		&i.FlagReasons,
 		&i.FlaggedAt,
@@ -491,7 +489,7 @@ func (q *Queries) ItemPage(ctx context.Context, arg ItemPageParams) ([]ItemPageR
 }
 
 const itemsByID = `-- name: ItemsByID :many
-SELECT i.id, i."merchantId", i."sectionId", i.name, i.description, i."basePriceMinor", i."portionSize", i."isArchived", i."reviewStatus", i."flagReasons", i."flaggedAt", i."reviewedAt", i."reviewedByAdminId", i."rejectionReason", i."adminStatus", i."adminSuspendedAt", i."adminBannedAt", i."deletedAt", i."merchantUpdatedAt", i."createdAt", i."updatedAt", i."taxCategoryId", i.position, i."prepTimeMinutes", i.status, i."typeId", i.ingredients, i."allergensDeclaredAt", i."isCombo", COALESCE(t."name", '')::text AS "typeName", COALESCE(t."status" = 'ACTIVE', false)::boolean AS "typeActive",
+SELECT i.id, i."merchantId", i."sectionId", i.name, i.description, i."basePriceMinor", i."portionSize", i."reviewStatus", i."flagReasons", i."flaggedAt", i."reviewedAt", i."reviewedByAdminId", i."rejectionReason", i."adminStatus", i."adminSuspendedAt", i."adminBannedAt", i."deletedAt", i."merchantUpdatedAt", i."createdAt", i."updatedAt", i."taxCategoryId", i.position, i."prepTimeMinutes", i.status, i."typeId", i.ingredients, i."allergensDeclaredAt", i."isCombo", COALESCE(t."name", '')::text AS "typeName", COALESCE(t."status" = 'ACTIVE', false)::boolean AS "typeActive",
   COALESCE(s."name", '')::text AS "sectionName"
 FROM "MenuItem" i
 LEFT JOIN "MenuItemType" t ON t."id" = i."typeId"
@@ -524,7 +522,6 @@ func (q *Queries) ItemsByID(ctx context.Context, ids []string) ([]ItemsByIDRow, 
 			&i.MenuItem.Description,
 			&i.MenuItem.BasePriceMinor,
 			&i.MenuItem.PortionSize,
-			&i.MenuItem.IsArchived,
 			&i.MenuItem.ReviewStatus,
 			&i.MenuItem.FlagReasons,
 			&i.MenuItem.FlaggedAt,

@@ -334,7 +334,7 @@ func TestHardDeletesAreRefused(t *testing.T) {
 	// And no later relation may take history with it: only what is a part of its
 	// parent, and says nothing without it, goes too.
 	rows, err := m.db.Query(context.Background(), `SELECT c.conname::text FROM pg_constraint c WHERE c.contype='f' AND c.confdeltype='c'
-		AND c.confrelid::regclass::text = ANY(ARRAY['"MerchantAccount"','"Outlet"','"MenuItem"','"Meal"','"MealPlan"','"MenuSection"','"ModifierGroup"','"ModifierOption"','"AddOn"','"CatalogueMenu"','"Discount"','"Menu"']) ORDER BY 1`)
+		AND c.confrelid::regclass::text = ANY(ARRAY['"MerchantAccount"','"Outlet"','"MenuItem"','"Meal"','"MealPlan"','"MenuSection"','"ModifierGroup"','"ModifierOption"','"AddOn"','"CatalogueMenu"','"Discount"']) ORDER BY 1`)
 	if err != nil {
 		t.Fatal(err)
 	}

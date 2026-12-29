@@ -1,6 +1,6 @@
 # DailyBread: Menu & Catalogue Management Architecture
 
-**Version 0.2, revised 27 December 2026 with the product owner's decisions of that day, and on 29 December 2026 with those of Part 3 (§20.1). Parts 1 to 3 are merged. Part 4 is implemented and waits for one approval: the removal of the old tables (`PLAN.md` §21, `../catalogue.md`, `../storefront.md`, `../reasons.md`). Nothing is released.** What the revision changed is in §1.1; what is still open is in §20.4.
+**Version 0.2, revised 27 December 2026 with the product owner's decisions of that day, and on 29 December 2026 with those of Part 3 (§20.1). All four parts are merged, and the old tables and columns are removed (`PLAN.md` §21, `../catalogue.md`, `../storefront.md`, `../reasons.md`). Nothing is released or deployed.** What the revision changed is in §1.1; what is still open is in §20.4.
 
 v0.1, approved on 26 December 2026, is kept unchanged as the historical reference. It is a PDF the product owner holds; it is not in this repository. This document is the working architecture. Where it goes further than v0.1 or settles something v0.1 left open, it says so. It consolidates v0.1, the Phase 1 reconnaissance, the reconciliation and the implementation blueprint. Implementation detail for Part 1 is in [`PLAN.md`](PLAN.md).
 
@@ -105,7 +105,7 @@ MerchantAccount
 
 Every arrow stays inside one Merchant.
 
-- **Groups, choices and add-ons:** the database enforces it with composite foreign keys that carry `merchantId`, the pattern `MenuMeal` already uses with `outletId` (`db/schema/schema.sql`). These are the links that become shareable, so a mistake there would spread.
+- **Groups, choices and add-ons:** the database enforces it with composite foreign keys that carry `merchantId`, the pattern `MenuMeal` (dropped in Part 4) used with `outletId` (`db/schema/schema.sql`). These are the links that become shareable, so a mistake there would spread.
 - **Offerings:** composite foreign keys on `Meal` to the item and to the outlet, both through `Meal.merchantId` (`PLAN.md` §4.4).
 - **Sections:** the service checks it, as today, and the isolation tests cover it. A section is a heading and decides nothing, so it has no composite key (`PLAN.md` §4.4 says when to reconsider).
 
@@ -341,7 +341,7 @@ Three levels, each overriding the one before only where it says something:
 - Lifecycle: Draft, Published, Retired. [Approved: v0.1 §6.2] The state exists from Part 2, and since Part 3 it decides what customers see (§11.2).
 - **An outlet that never published a menu sells everything it offers, always.** From its first published menu, its published menus say what it sells. [Approved: 29 Dec, B]
 - Only the merchant's authors change menus, their assignment and outlet arrangements. Outlet managers and staff change availability only. [Approved: v0.1 §3.3]
-- The old `Menu` and `MenuMeal` were owned by an outlet and read by no customer route. Part 2 replaced them; they are dropped once that is approved (`PLAN.md` §21.9).
+- The old `Menu` and `MenuMeal` were owned by an outlet and read by no customer route. Part 2 replaced them; Part 4 dropped them (`PLAN.md` §21.9).
 
 ## 10. Combos (Part 2)
 
@@ -531,7 +531,7 @@ The Part 2 table shapes are deliberately not fixed here. They depend on D-12.
 - Conversion is in place. Nothing is copied to new tables.
 - `status` is derived from `isArchived`. Every existing group becomes `MODIFIER`: a group that asks for exactly one choice may be a size or a sauce, and guessing would misstate the merchant's menu. The merchant can relabel it `VARIANT` when its rule is exactly one.
 - No existing choice becomes an add-on automatically. The Portal lets the merchant do it.
-- **Production data [Evidence needed: D-14].** The development database holds no catalogue row, which proves nothing about production. The repositories suggest that nothing is deployed: no deploy workflow, no GitHub deployments, and `docs/merchant/PLAN.md` says so. But `PROGRESS.md` also mentions a rehearsal on "a copy of live data". The product owner must confirm. The migration is written to be correct on populated data either way.
+- **Production data [Answered 29 December 2026: there is none, D-14].** What was known before: The development database holds no catalogue row, which proves nothing about production. The repositories suggest that nothing is deployed: no deploy workflow, no GitHub deployments, and `docs/merchant/PLAN.md` says so. But `PROGRESS.md` also mentions a rehearsal on "a copy of live data". The migration is written to be correct on populated data either way.
 
 ## 18. Scheduling, caching and jobs
 
@@ -624,7 +624,7 @@ The product owner accepted the reconciliation and asked for these to be resolved
 
 | # | Question | Recommendation | Needed |
 |---|---|---|---|
-| **D-14** | Is there a production database? | Assume none, but migrate as if there were (§17). If there is one, a rehearsal on a copy becomes a release gate | Before the change reaches any database but the local one |
+| **D-14** | Is there a production database? **Answered 29 December 2026: no** | Assume none, but migrate as if there were (§17). If there is one, a rehearsal on a copy becomes a release gate | Before the change reaches any database but the local one |
 | Allergens | What does each country's law require? **[Evidence needed]** | Someone qualified reviews each country (§5.3) | Before that country opens to customers |
 
 ## 21. Not in V1

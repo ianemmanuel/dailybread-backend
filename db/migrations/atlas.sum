@@ -1,4 +1,4 @@
-h1:58AvZW8+yfgyUD4Hw05qRHqe7mXbyn5U3CxVjWwvvQw=
+h1:K9s5cmZJOW1zHGKcmMa+AamtiplEl7XhTcqMEPKpFWU=
 20261203130018_baseline.sql h1:lGJkd+urkDnpMkU32ZOmMZQ0JQqjcN2y14nLn/GAa2s=
 20261203163000_id_and_updated_at_defaults.sql h1:etFGk2Shx/RcICh9/+DOOeUD7iuIK/fh3L8EHg5ZyQU=
 20261204183815_iam_webhooks.sql h1:TNePJytWVPMRkPW3cecGMgYsaHMkm9a9QHyLCnem85w=
@@ -26,3 +26,4 @@ h1:58AvZW8+yfgyUD4Hw05qRHqe7mXbyn5U3CxVjWwvvQw=
 20261228231018_customer_menus.sql h1:jwhl3MBSvlOr+MdcujM/8sLWDzoSna+0Q/1DPJklt7k=
 20261229121537_catalogue_governance.sql h1:DMO2YOjd23FQ9Mc0YxchuzttDy/pBoUGXRtuK+sGlJA=
 20261229135716_dish_type_names.sql h1:OYOJSgkNgSc9izm4ggA8U0dgqfNFyvS4hVRfekOZ744=
+20261229151135_catalogue_legacy_drop.sql h1:iZMBo/OtwsgYCx+uXpdnSygslHhBWntX8g2ZHxZHFs0=
