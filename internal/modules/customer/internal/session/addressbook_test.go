@@ -198,7 +198,7 @@ func TestServiceabilityCopiesGeographysAnswer(t *testing.T) {
 		{"outside every area", geography.PointResult{}, "OUTSIDE_MARKETPLACE_AREA", false, false, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s := describe(c.in)
+			s := Describe(c.in)
 			if s.Status != c.status || s.IsEligible != c.eligible || (s.MarketplaceAreaID != nil) != c.area ||
 				deref(s.ZoneName) != c.zone || (s.CountryID != nil) != c.area {
 				t.Fatalf("%+v", s)
@@ -208,7 +208,7 @@ func TestServiceabilityCopiesGeographysAnswer(t *testing.T) {
 }
 
 func TestServiceabilityKeyOrderIsExpress(t *testing.T) {
-	b, _ := json.Marshal(describe(geography.PointResult{}))
+	b, _ := json.Marshal(Describe(geography.PointResult{}))
 	want := `{"status":"OUTSIDE_MARKETPLACE_AREA","isEligible":false,"marketplaceAreaId":null,"marketName":null,"zoneName":null,"countryId":null}`
 	if string(b) != want {
 		t.Fatalf("got  %s\nwant %s", b, want)

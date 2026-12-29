@@ -87,7 +87,7 @@ func first(ts ...pgtype.Timestamp) *httpx.Time {
 	return nil
 }
 
-func (h *Handlers) offeringRow(x sqlc.AdminOfferingsRow, money core.Currency) offeringRow {
+func (h *Handlers) offeringRow(x sqlc.AdminOfferingsRow, money core.Currency, w where) offeringRow {
 	l, now := x.Meal, h.Now()
 	return offeringRow{ID: l.ID, MenuItemID: l.MenuItemId,
 		Item: offeringItem{ID: l.MenuItemId, Name: x.ItemName, Status: x.ItemStatus, DeletedAt: core.Time(x.ItemDeletedAt), AdminStatus: x.ItemAdminStatus, IsCombo: x.IsCombo,
@@ -100,8 +100,37 @@ func (h *Handlers) offeringRow(x sqlc.AdminOfferingsRow, money core.Currency) of
 		RemovedAt: first(l.DeletedAt, x.ItemDeletedAt, x.OutletDeletedAt),
 		// Of the offering's own removal only: a deleted outlet is a fact of the outlet.
 		Blockers: control(l, l.DeletedAt.Valid).Blockers(rules.Item{Deleted: x.ItemDeletedAt.Valid, Status: x.ItemStatus, AdminStatus: x.ItemAdminStatus,
-			Review: string(x.ItemReview), GroupUnsolved: x.GroupUnsolved, Combo: x.IsCombo}),
+			Review: string(x.ItemReview), GroupUnsolved: x.GroupUnsolved, Incomplete: w.incomplete[l.ID], OffMenu: w.placed[l.ID].OffMenu, SectionHidden: w.placed[l.ID].SectionHidden}),
 		MerchantUpdatedAt: core.Time(l.MerchantUpdatedAt), CreatedAt: httpx.Time(l.CreatedAt.Time), UpdatedAt: httpx.Time(l.UpdatedAt.Time)}
+}
+
+// where is what outlets' menus, sections and combos say of offerings.
+type where struct {
+	placed     map[string]sqlc.OfferingPlacementRow
+	incomplete map[string]bool
+}
+
+func (h *Handlers) where(ctx context.Context, rows []sqlc.AdminOfferingsRow) (where, error) {
+	ids, combos := make([]string, len(rows)), []string{}
+	for i, x := range rows {
+		if ids[i] = x.Meal.ID; x.IsCombo {
+			combos = append(combos, x.Meal.MenuItemId)
+		}
+	}
+	out := where{incomplete: map[string]bool{}}
+	var err error
+	if out.placed, err = core.Placements(ctx, h.Store.Q, ids); err != nil {
+		return out, err
+	}
+	items, err := core.Load(ctx, h.Store.Q, rules.Unique(combos)) // a deleted one says so itself
+	for _, i := range items {
+		for _, x := range rows {
+			if x.Meal.MenuItemId == i.Row.ID {
+				out.incomplete[x.Meal.ID] = i.Incomplete(x.Meal.OutletId)
+			}
+		}
+	}
+	return out, err
 }
 
 // Offerings: GET /api/admin/v1/catalogue/offerings
@@ -142,9 +171,13 @@ func (h *Handlers) Offerings(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	at, err := h.where(ctx, rows)
+	if err != nil {
+		return err
+	}
 	out := make([]offeringRow, len(rows))
 	for i, x := range rows {
-		out[i] = h.offeringRow(x, money[x.CountryId])
+		out[i] = h.offeringRow(x, money[x.CountryId], at)
 	}
 	body := core.Paged("offerings", out, total, page, size)
 	body["counts"] = offeringCounts(counts)
@@ -277,6 +310,10 @@ func (h *Handlers) Offering(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	at, err := h.where(ctx, []sqlc.AdminOfferingsRow{x})
+	if err != nil {
+		return err
+	}
 	decisions, activities, err := h.history(ctx, id)
 	if err != nil {
 		return err
@@ -306,7 +343,7 @@ func (h *Handlers) Offering(w http.ResponseWriter, r *http.Request) error {
 		Decisions       []decision `json:"decisions"`
 		Activity        []activity `json:"activity"`
 		Escalation      any        `json:"escalation"`
-	}{offeringRow: h.offeringRow(x, money[x.CountryId]), ItemOutletCount: len(rows), Decisions: decisions, Activity: activities}
+	}{offeringRow: h.offeringRow(x, money[x.CountryId], at), ItemOutletCount: len(rows), Decisions: decisions, Activity: activities}
 	out.Outlet = outlet{out.offeringRow.Outlet, x.AddressLine1, core.Str(x.Neighborhood), x.OutletStatus, x.OutletReviewStatus, x.OutletClearance, trading, open}
 	out.Listable = len(out.Blockers) == 0
 	if len(views) > 0 {

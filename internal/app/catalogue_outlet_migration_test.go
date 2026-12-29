@@ -147,3 +147,45 @@ func TestCatalogueOutletConstraints(t *testing.T) {
 		}
 	}
 }
+
+// The customer_menus migration over menus in use: an outlet with a published menu
+// is governed from now on, and nobody else is; every name stands as cleared until
+// it is screened; no row that was there changes.
+func TestCustomerMenusMigration(t *testing.T) {
+	f, apply := before(t, "customer_menus")
+	const rows = `SELECT coalesce(string_agg(x::text, '|' ORDER BY x::text), '') FROM (
+		SELECT "id", "name", "status"::text, "updatedAt" FROM "CatalogueMenu" UNION ALL SELECT "id", "name", '', "updatedAt" FROM "MenuSection"
+		UNION ALL SELECT "id", "outletId", "adminStatus"::text, "updatedAt" FROM "Meal") x`
+	want := []string{}
+	for _, tag := range []string{"A", "B"} {
+		m, first := oldMerchant(f, tag)
+		outlets := []string{first}
+		for i := range 3 {
+			outlets = append(outlets, f.one(`INSERT INTO "Outlet" ("merchantId","cityId","name","addressLine1","latitude","longitude","status") SELECT "merchantId","cityId",$2,'Road',0,0,'ACTIVE' FROM "Outlet" WHERE "id"=$1 RETURNING "id"`, first, fmt.Sprint(tag, i)))
+		}
+		s := f.one(`INSERT INTO "MenuSection" ("merchantId","name","position") VALUES ($1,'Mains',0) RETURNING "id"`, m)
+		item := f.one(`INSERT INTO "MenuItem" ("merchantId","name","basePriceMinor","sectionId","status") VALUES ($1,'Stew',500,$2,'ACTIVE') RETURNING "id"`, m, s)
+		f.exec(`INSERT INTO "Meal" ("menuItemId","outletId","merchantId") VALUES ($1,$2,$3)`, item, first, m)
+		// Two published at the first outlet, a draft at the second, a retired one at the third, none at the fourth.
+		for i, status := range []string{"PUBLISHED", "PUBLISHED", "DRAFT", "RETIRED"} {
+			menu := f.one(`INSERT INTO "CatalogueMenu" ("merchantId","name","status") VALUES ($1,$2,$3) RETURNING "id"`, m, fmt.Sprint("Menu ", i), status)
+			f.exec(`INSERT INTO "CatalogueMenuOutlet" ("menuId","outletId","merchantId") VALUES ($1,$2,$3)`, menu, outlets[max(0, i-1)], m)
+		}
+		want = append(want, first)
+	}
+	was := f.one(rows)
+	if err := apply(); err != nil {
+		t.Fatal(err)
+	}
+	if f.one(rows) != was {
+		t.Error("a row changed")
+	}
+	if f.count(`SELECT count(*)::int FROM "OutletCatalogue"`) != 2 || f.count(`SELECT count(*)::int FROM "OutletCatalogue" c JOIN "Outlet" o ON o."id"=c."outletId" AND o."merchantId"=c."merchantId" WHERE o."id" = ANY($1)`, want) != 2 {
+		t.Error("not exactly the outlets with a published menu")
+	}
+	for _, table := range []string{"CatalogueMenu", "MenuSection"} {
+		if n := f.count(`SELECT count(*)::int FROM "` + table + `" WHERE "reviewStatus"<>'AUTO_APPROVED' OR num_nonnulls("flagReasons","flaggedAt","reviewedAt","rejectionReason")>0`); n != 0 {
+			t.Errorf("%s: %d names judged", table, n)
+		}
+	}
+}

@@ -8,7 +8,7 @@ Geography is the **only evaluator** of the geography rules and the sole writer o
 
 | Package | Owns |
 |---|---|
-| `internal/countries` | Country reads C1, C3, P7. It is the sole writer of `Country` (C4-C10), and each write emits `geography.country.changed` |
+| `internal/countries` | Country reads C1, C3, P7. It is the sole writer of `Country` (C4-C10), and each write emits `geography.country.changed`. Opening a country to customers needs its allergen list approved, which Catalogue answers (`ALLERGENS_NOT_APPROVED`; `docs/storefront.md` § *Allergens*) |
 | `internal/areas` | The sole writer of `MarketplaceArea` and `GeographyRevision` (`geography.marketplace_area.changed`). Non-overlap is checked in SQL under a global `pg_advisory_xact_lock`. Write, audit, revision and event share one transaction |
 | `internal/areas/zones*.go` | The sole writer of `OperationalZone` (`geography.operational_zone.changed`). Every zone write takes the same global boundary lock. So "a zone is covered by its area, and siblings never overlap" holds even while an area's boundary changes or an area retires |
 | `internal/areas/restrictions*.go` | The sole writer of `GeographicRestriction` (`geography.restriction.changed`). Its state is derived from the clock by `RestrictionStateAt` and never stored. Create share-locks its area or zone target. Modify and lift lock the restriction's own row, and in SQL they also require the `updatedAt` match and a restriction neither lifted nor expired. No DELETE exists |
@@ -45,8 +45,7 @@ A MARKET admin writes no geography. The list routes return `canCreate`, the crea
 - **Merchant:** P7 (`@goCountryReads`); `/api/merchant/v1/geography/{cities,coverage,placement}` (`@goMerchantGeography`, GET only).
 - **Customer:** `/api/customer/v1/geo/{markets,markets/*,locate}` (`@goCustomerGeography`, GET only).
 - **Internal** (`r.Internal`, never routed by the gateway; Express reaches them only through `apps/backend/src/lib/geography/client.ts`):
-  - `/internal/v1/geography/{registration-eligibility,point-policy,delivery-policy}`: the evaluation;
-  - `/internal/v1/geography/market`: one listed market by slug;
+  - `/internal/v1/geography/{registration-eligibility,point-policy}`: the evaluation. `delivery-policy` and `market` ended with Express's customer pages (menu Part 3): Go's Delivery and storefront modules ask in process;
   - `/internal/v1/geography/markets`: every listed market, for the customer's markets.
 
 ## Testing notes

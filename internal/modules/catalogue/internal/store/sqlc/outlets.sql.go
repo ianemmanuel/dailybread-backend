@@ -160,7 +160,7 @@ func (q *Queries) PlaceSectionAt(ctx context.Context, arg PlaceSectionAtParams) 
 }
 
 const sectionsAt = `-- name: SectionsAt :many
-SELECT s."id", s."name", COALESCE(x."isHidden", false)::boolean AS "isHidden", x."position" AS "ownPosition"
+SELECT s."id", s."name", s."reviewStatus", COALESCE(x."isHidden", false)::boolean AS "isHidden", x."position" AS "ownPosition"
 FROM "MenuSection" s LEFT JOIN "OutletSection" x ON x."sectionId" = s."id" AND x."outletId" = $1
 WHERE s."merchantId" = $2 AND s."deletedAt" IS NULL
 ORDER BY x."position" NULLS LAST, s."position", s."name", s."id"
@@ -172,10 +172,11 @@ type SectionsAtParams struct {
 }
 
 type SectionsAtRow struct {
-	ID          string
-	Name        string
-	IsHidden    bool
-	OwnPosition pgtype.Int4
+	ID           string
+	Name         string
+	ReviewStatus ProfileReviewStatus
+	IsHidden     bool
+	OwnPosition  pgtype.Int4
 }
 
 // The sections of the merchant as the outlet has them: its own order where it has
@@ -192,8 +193,49 @@ func (q *Queries) SectionsAt(ctx context.Context, arg SectionsAtParams) ([]Secti
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
+			&i.ReviewStatus,
 			&i.IsHidden,
 			&i.OwnPosition,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sectionsOfOutlets = `-- name: SectionsOfOutlets :many
+SELECT o."id" AS "outletId", s."id", s."name", s."reviewStatus"
+FROM "Outlet" o JOIN "MenuSection" s ON s."merchantId" = o."merchantId" LEFT JOIN "OutletSection" x ON x."sectionId" = s."id" AND x."outletId" = o."id"
+WHERE o."id" = ANY($1::text[]) AND s."deletedAt" IS NULL AND NOT COALESCE(x."isHidden", false)
+ORDER BY o."id", x."position" NULLS LAST, s."position", s."name", s."id"
+`
+
+type SectionsOfOutletsRow struct {
+	OutletId     string
+	ID           string
+	Name         string
+	ReviewStatus ProfileReviewStatus
+}
+
+// As SectionsAt, for many outlets, without the hidden ones.
+func (q *Queries) SectionsOfOutlets(ctx context.Context, outletIds []string) ([]SectionsOfOutletsRow, error) {
+	rows, err := q.db.Query(ctx, sectionsOfOutlets, outletIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SectionsOfOutletsRow
+	for rows.Next() {
+		var i SectionsOfOutletsRow
+		if err := rows.Scan(
+			&i.OutletId,
+			&i.ID,
+			&i.Name,
+			&i.ReviewStatus,
 		); err != nil {
 			return nil, err
 		}

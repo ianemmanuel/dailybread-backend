@@ -607,6 +607,12 @@ type CatalogueMenu struct {
 	MerchantUpdatedAt pgtype.Timestamp
 	CreatedAt         pgtype.Timestamp
 	UpdatedAt         pgtype.Timestamp
+	ReviewStatus      ProfileReviewStatus
+	FlagReasons       []string
+	FlaggedAt         pgtype.Timestamp
+	ReviewedAt        pgtype.Timestamp
+	ReviewedByAdminId pgtype.Text
+	RejectionReason   pgtype.Text
 }
 
 type CatalogueMenuOutlet struct {
@@ -755,14 +761,20 @@ type MenuItemType struct {
 }
 
 type MenuSection struct {
-	ID         string
-	MerchantId string
-	Name       string
-	Position   int32
-	Status     TaxonomyStatus
-	DeletedAt  pgtype.Timestamp
-	CreatedAt  pgtype.Timestamp
-	UpdatedAt  pgtype.Timestamp
+	ID                string
+	MerchantId        string
+	Name              string
+	Position          int32
+	Status            TaxonomyStatus
+	DeletedAt         pgtype.Timestamp
+	CreatedAt         pgtype.Timestamp
+	UpdatedAt         pgtype.Timestamp
+	ReviewStatus      ProfileReviewStatus
+	FlagReasons       []string
+	FlaggedAt         pgtype.Timestamp
+	ReviewedAt        pgtype.Timestamp
+	ReviewedByAdminId pgtype.Text
+	RejectionReason   pgtype.Text
 }
 
 type ModifierGroup struct {

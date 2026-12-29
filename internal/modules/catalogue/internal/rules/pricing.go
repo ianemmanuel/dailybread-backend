@@ -63,8 +63,8 @@ func (r PriceRule) Same(o PriceRule) bool {
 
 // List is what the item is listed at under the rule, for an item priced at base.
 // A percentage is rounded half up to the smallest unit of the currency, as
-// Finance rounds (product ADR-0004; Express: meals/lib/menu.rules.ts, held equal
-// by testdata/prices.json).
+// Finance rounds (product ADR-0004). The Merchant Portal previews the same rule
+// while a price is typed, and is held equal by a copy of testdata/prices.json.
 func (r PriceRule) List(base int) int {
 	switch r.Mode {
 	case Exact:

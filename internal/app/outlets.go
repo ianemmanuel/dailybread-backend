@@ -8,16 +8,14 @@ import (
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance"
-	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/finance"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant"
-	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
 
 // The adapters of what an outlet trades on (merchant PLAN Part 4): each turns
-// one owner's contract into what Merchant Management asks, and Merchant's into
-// what Customer asks. They translate; no rule is here.
+// one owner's contract into what Merchant Management asks. They translate; no rule
+// is here.
 
 type outletGeography struct{ g *geography.Module }
 
@@ -125,61 +123,4 @@ func (o outletCatalogue) SellableListings(ctx context.Context, db merchant.DB, o
 
 func (o outletCatalogue) Cuisines(ctx context.Context, db merchant.DB, outletIDs []string) (map[string][]string, error) {
 	return o.m.OutletCuisines(ctx, db, outletIDs)
-}
-
-// customerOutlets answers customer.Merchants from Merchant Management. Only
-// what a customer may see passes: no reason, no lifecycle, no zone.
-type customerOutlets struct {
-	m  *merchant.Module
-	db merchant.DB
-}
-
-func (o customerOutlets) CustomerOutlets(ctx context.Context, q customer.OutletQuery, at time.Time) ([]customer.Outlet, bool, error) {
-	var (
-		found     []merchant.OutletTrading
-		truncated bool
-		err       error
-	)
-	switch {
-	case q.Market != nil:
-		found, truncated, err = o.m.SellableOutlets(ctx, o.db, merchant.SellableWhere{CountryID: q.Market.CountryID, MarketID: q.Market.ID}, at)
-	case q.Box != nil:
-		found, truncated, err = o.m.SellableOutlets(ctx, o.db, merchant.SellableWhere{Box: &merchant.SellableBox{MinLatitude: q.Box.MinLatitude,
-			MaxLatitude: q.Box.MaxLatitude, MinLongitude: q.Box.MinLongitude, MaxLongitude: q.Box.MaxLongitude}}, at)
-	default:
-		found, err = o.m.OutletTrading(ctx, o.db, q.OutletIDs, at)
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	shown := found[:0:0]
-	for _, x := range found {
-		if x.Operational() && x.Place.Area != nil {
-			shown = append(shown, x)
-		}
-	}
-	profiles, err := o.m.OutletProfiles(ctx, o.db, shown)
-	if err != nil {
-		return nil, false, err
-	}
-	out := make([]customer.Outlet, len(shown))
-	for i, x := range shown {
-		out[i] = customer.Outlet{ID: x.ID, MerchantID: x.MerchantID, AcceptingOrders: x.AcceptingOrders, OpensAt: when(x.OpensAt), ClosesAt: when(x.ClosesAt),
-			Market:  customer.OutletMarket{ID: x.Place.Area.ID, Name: x.Place.Area.PublicName, Slug: x.Place.AreaSlug, Timezone: x.Timezone, CountryID: x.CountryID},
-			Profile: customer.OutletProfile(profiles[x.ID])}
-		if q.Hours {
-			for _, d := range x.Schedule.Days() {
-				out[i].Hours = append(out[i].Hours, customer.OutletDay(d))
-			}
-		}
-	}
-	return out, truncated, nil
-}
-
-func when(t *time.Time) *httpx.Time {
-	if t == nil {
-		return nil
-	}
-	v := httpx.Time(*t)
-	return &v
 }

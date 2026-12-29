@@ -76,11 +76,11 @@ FROM unnest(@ids::text[]) WITH ORDINALITY AS o("id", "n")
 WHERE i."id" = o."id" AND i."merchantId" = @merchant_id AND i."position" <> o."n" - 1;
 
 -- name: CuisinesOfItems :many
-SELECT x."menuItemId", c."id", c."name" FROM "MenuItemCuisine" x JOIN "Cuisine" c ON c."id" = x."cuisineId"
+SELECT x."menuItemId", c."id", c."name", c."slug" FROM "MenuItemCuisine" x JOIN "Cuisine" c ON c."id" = x."cuisineId"
 WHERE x."menuItemId" = ANY(@ids::text[]) ORDER BY c."name";
 
 -- name: DietaryTagsOfItems :many
-SELECT x."menuItemId", c."id", c."name" FROM "MenuItemDietaryTag" x JOIN "DietaryTag" c ON c."id" = x."dietaryTagId"
+SELECT x."menuItemId", c."id", c."name", c."slug" FROM "MenuItemDietaryTag" x JOIN "DietaryTag" c ON c."id" = x."dietaryTagId"
 WHERE x."menuItemId" = ANY(@ids::text[]) ORDER BY c."name";
 
 -- name: AllergensOfItems :many

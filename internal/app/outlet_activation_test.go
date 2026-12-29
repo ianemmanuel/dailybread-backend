@@ -22,7 +22,8 @@ func ready(f *cfx, n int) (admin who, outlets []string) {
 	around := `{"type":"Polygon","coordinates":[[[36,-2],[37,-2],[37,-1],[36,-1],[36,-2]]]}`
 	area := f.one(`INSERT INTO "MarketplaceArea" ("countryId","name","publicName","slug","timezone","boundaries","authorizedAt")
 		VALUES ($1,'ZZ Area','ZZ Area','zz-area','Africa/Nairobi',$2,now()) RETURNING "id"`, f.country, around)
-	f.exec(`INSERT INTO "OperationalZone" ("marketplaceAreaId","name","publicName","boundaries","orderingEnabled","activatedAt") VALUES ($1,'ZZ Zone','ZZ Zone',$2,true,now())`, area, around)
+	f.exec(`INSERT INTO "OperationalZone" ("marketplaceAreaId","name","publicName","boundaries","orderingEnabled","merchantDeliveryEnabled","activatedAt") VALUES ($1,'ZZ Zone','ZZ Zone',$2,true,true,now())`, area, around)
+	f.exec(`INSERT INTO "Currency" ("code","name","symbol","minorUnitDigits") VALUES ('KES','ZZ Shilling','KSh',2) ON CONFLICT DO NOTHING`)
 	permit := f.rule("OUTLET", "SUSPEND_OUTLET", nil)
 	f.exec(`INSERT INTO "OutletReadinessPolicy" ("countryId","finance","reason") VALUES ($1,'REVIEW','ZZ')`, f.country)
 	for range n {
@@ -30,6 +31,7 @@ func ready(f *cfx, n int) (admin who, outlets []string) {
 		o := f.outlet(m, "PENDING_ACTIVATION")
 		f.exec(`INSERT INTO "MerchantProfile" ("merchantAccountId","displayName") VALUES ($1,'ZZ Brand')`, m)
 		f.exec(`INSERT INTO "OutletOperatingHours" ("outletId","dayOfWeek","openTime","closeTime") SELECT $1, unnest(enum_range(NULL::"DayOfWeek")), '00:00', '23:59'`, o)
+		f.exec(`UPDATE "Outlet" SET "deliveryRadius" = 5 WHERE "id" = $1`, o)
 		f.listing(m, o)
 		f.exec(`INSERT INTO "OutletDocument" ("outletId","documentTypeId","storageKey","status","approvedAt") VALUES ($1,$2,$1,'APPROVED',now())`, o, permit)
 		f.exec(`INSERT INTO "OutletInspection" ("outletId","status","completedAt") VALUES ($1,'PASSED',now() - interval '1 hour')`, o)

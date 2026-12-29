@@ -1,6 +1,6 @@
 # DailyBread: Menu & Catalogue Management Architecture
 
-**Version 0.2, revised 27 December 2026 with the product owner's decisions of that day. Parts 1 and 2 are implemented (`PLAN.md`, `../catalogue.md`), not released; Parts 3 and 4 are not.** What the revision changed is in §1.1; what is still open is in §20.4.
+**Version 0.2, revised 27 December 2026 with the product owner's decisions of that day, and on 29 December 2026 with those of Part 3 (§20.1). Parts 1 and 2 are merged and Part 3 is implemented (`PLAN.md`, `../catalogue.md`, `../storefront.md`); nothing is released. Part 4 is not started.** What the revision changed is in §1.1; what is still open is in §20.4.
 
 v0.1, approved on 26 December 2026, is kept unchanged as the historical reference. It is a PDF the product owner holds; it is not in this repository. This document is the working architecture. Where it goes further than v0.1 or settles something v0.1 left open, it says so. It consolidates v0.1, the Phase 1 reconnaissance, the reconciliation and the implementation blueprint. Implementation detail for Part 1 is in [`PLAN.md`](PLAN.md).
 
@@ -78,9 +78,11 @@ Physical table and column names are permanent (Go ADR-0002 §3.6), so `Meal` sta
 | **Merchant Management** (Go) | Merchant, Outlet, roles, opening hours, pause, readiness, trading | Catalogue answers `SellableListings`; it reads outlet facts through Merchant's contract |
 | **Orders** (not built) | Cart, order lifecycle, order snapshots | Catalogue will quote a selection; Orders stores its own copy |
 | **Finance** | Commission, fees, settlement, payouts, currency rounding policy | Catalogue supplies list prices in minor units |
-| **Pricing & Promotions** (Express today) | Offers and which one applies | Catalogue supplies list prices; it never computes a discount |
-| **Tax** (Express today) | Rates, categories, inclusive or exclusive prices | Catalogue stores `taxCategoryId` and does not interpret it |
-| **Geography** (Go) | Countries, markets, zones, delivery serviceability | Placement of an outlet in an admin's market |
+| **Pricing & Promotions** (evaluated in Go since Part 3; offers are written in Express) | Offers and which one applies | Catalogue supplies list prices; it never computes a discount |
+| **Tax** (evaluated in Go since Part 3; rates are set in Express) | Rates, categories, inclusive or exclusive prices | Catalogue stores `taxCategoryId` and does not interpret it |
+| **Delivery & Fulfilment** (Go, since Part 3; so far only this) | Whether an outlet delivers to a point | Nothing: the storefront asks it, and Catalogue knows no radius |
+| **Search & Discovery** (Go, part of the storefront) | Finding and ordering outlets and items | Catalogue says what is on sale |
+| **Geography** (Go) | Countries, markets, zones, which delivery arrangements are permitted where | Placement of an outlet in an admin's market |
 | **Meal Plans** (Express today) | Plans and subscriptions | They reference offerings by `Meal.id`, which never changes |
 | **IAM** (Go) | Identity, admin roles, permissions and scope | |
 | **Compliance** (Go) | Documents and suspensions of merchants and outlets | No direct link |
@@ -154,7 +156,7 @@ Every arrow stays inside one Merchant.
 - `AllergenCountry` holds the entries a country's law asks for. Until a country has any, merchants there see the whole active list.
 - `CountryAllergenReview` records who approved that country's list, when, and the source relied on. Changing the country's entries ends the approval. An empty list cannot be approved, and the approval carries the list the admin read, so a list changed meanwhile is never approved unseen.
 - A platform entry cannot be withdrawn while a country's list contains it. The country decides first.
-- **A country without an approved review must not open to customers.** Part 1 records the review. Part 3 makes the approval a condition of the country launch checklist and shows declarations to customers. **Until Part 3 nothing in the system enforces this, and customers see no declarations:** opening a country before then needs the product owner's decision.
+- **A country without an approved review must not open to customers.** Part 1 records the review. Since Part 3 the approval is a condition of opening the country to customers, and customers see the declarations. A country that was already open is not closed by the rule: its page in the ERP says that the approval is missing (§20.1).
 
 **What a merchant declares**, on an item and on an add-on:
 
@@ -327,7 +329,7 @@ Three levels, each overriding the one before only where it says something:
 | Outlet | Whether a section is shown, its order, and which section an offering sits in. Unset means "as the merchant has it" | 2 |
 
 - **One arrangement per outlet, shared by all its menus.** [Settled: D-3] A merchant with three menus arranges each outlet once, not three times.
-- An item with no section is shown last, under "More". [Existing: `customer.storefront.service.ts`]
+- An item with no section is shown last, under "More". [Existing]
 - Hiding a section at an outlet hides its offerings there. An item with no section cannot be hidden this way.
 
 ### 9.2 Menus (Part 2)
@@ -336,9 +338,10 @@ Three levels, each overriding the one before only where it says something:
 - Its schedule is the menu's own, and an outlet may have a different one.
 - **A menu selects Menu Items, not sections.** Sections only group what a menu shows. The Portal can add a whole section in one step.
 - At an outlet, a menu shows only the items that outlet offers.
-- Lifecycle: Draft, Published, Retired. [Approved: v0.1 §6.2] The state exists from Part 2; it decides what customers see from Part 3.
+- Lifecycle: Draft, Published, Retired. [Approved: v0.1 §6.2] The state exists from Part 2, and since Part 3 it decides what customers see (§11.2).
+- **An outlet that never published a menu sells everything it offers, always.** From its first published menu, its published menus say what it sells. [Approved: 29 Dec, B]
 - Only the merchant's authors change menus, their assignment and outlet arrangements. Outlet managers and staff change availability only. [Approved: v0.1 §3.3]
-- Today's `Menu` and `MenuMeal` are owned by an outlet and read by no customer route. They are replaced, not ported, and stay in Express until Part 2.
+- The old `Menu` and `MenuMeal` were owned by an outlet and read by no customer route. Part 2 replaced them; Part 4 drops them.
 
 ## 10. Combos (Part 2)
 
@@ -366,10 +369,11 @@ T is the time of **fulfilment**, not of browsing. [Approved: v0.1 §8.4]
 
 That is today's rule with one change: `status = 'ACTIVE'` in place of `NOT isArchived`. The change cannot alter any existing item's result, because the backfill maps the two one to one.
 
-**From Part 3** [Recommended: D-2], also: the item is on a published menu assigned to the outlet, its section (if it has one) is not hidden there, and a combo's compulsory slots can be filled.
+**Since Part 3** [Approved: 29 Dec, B; settles D-2], also: its section (if it has one) is not hidden there; a combo's compulsory slots can be filled; and, **once the outlet has published a menu**, the item is on a published menu assigned to it.
 
-- Every outlet gets a default, always-on menu when Part 3 ships, so no outlet goes dark.
-- The switch happens once, after a comparison proves the set of listable offerings is unchanged.
+- An outlet that never published one needs no menu: the default is a rule and not a generated menu, so there is nothing to keep in step with what the outlet offers. `OutletCatalogue` marks the outlets that have.
+- The mark stays when the last menu is retired: nothing is on sale then, and the merchant is told before it happens.
+- At the release, an outlet with a menu published during Part 2 is marked, and its items on no published menu leave the marketplace. For every other outlet the change adds only combos and takes away only what is in a hidden section.
 
 A sold-out item is still **listable**. An outlet that sells out of everything at 21:00 must not lose its readiness.
 
@@ -379,7 +383,7 @@ A sold-out item is still **listable**. An outlet that sells out of everything at
 func (*Module) SellableListings(ctx context.Context, db DB, outletIDs []string) (map[string]int, error)
 ```
 
-`internal/modules/meals/meals.go`. It counts listable offerings per outlet; an outlet with none is absent; it reads on the **caller's** connection, so a caller inside a transaction sees its own writes. Two consumers rely on it:
+`internal/modules/catalogue/catalogue.go`. It counts listable offerings per outlet; an outlet with none is absent; it reads on the **caller's** connection, so a caller inside a transaction sees its own writes. Two consumers rely on it:
 
 - `merchant/internal/trading/trading.go`: an outlet with nothing to sell is `NothingToSell`.
 - `merchant/internal/readiness/checks.go`: the catalogue check, `Required` by default (`readiness/rules.go`).
@@ -450,9 +454,9 @@ New prefixes, as Geography did: `/api/merchant/v1/catalogue/**` and `/api/admin/
 
 ### 13.3 Offers and tax in the Portal
 
-Today the item response also carries offers and tax, and `GET /merchant/v1/menu/context` carries the tax settings the item form previews with. Both belong to Express. Go returns catalogue facts, currency and list prices only.
+The catalogue's own routes return catalogue facts, currency and list prices only.
 
-Express keeps one narrow read, `GET /api/merchant/v1/menu-pricing`: the country's tax settings always, and the offer and tax breakdown for the item ids asked for. It uses the existing code, so each number has one implementation. It moves with Pricing & Promotions and Tax.
+One narrow read serves them, `GET /api/merchant/v1/menu-pricing`: the country's tax settings always, and the offer and tax breakdown for the item ids asked for. It was Express's until Part 3; it is Go's now, from the code that prices for customers, so each number has one implementation.
 
 Go never writes `taxCategoryId` in Part 1. The merchant form does not send it, and existing values are preserved.
 
@@ -462,15 +466,15 @@ The outbox carries only events with a real consumer.
 
 | Topic | Consumer | When |
 |---|---|---|
-| `catalogue.storefront.purge` | Handler in Catalogue that calls the storefront's `/api/revalidate` | A sanction, verdict, hide or archive |
+| `catalogue.storefront.purge` | Handler in Catalogue that calls the customer app's `/api/revalidate` | A sanction, verdict, hide or archive; since Part 3 also a menu published, retired, or saved while published |
 
 Readiness needs no event: Merchant's reconciler re-reads `SellableListings` every minute.
 
 ## 14. Contracts with Orders and Meal Plans
 
-**Orders** (future; the contract is fixed now so Part 1 does not block it):
+**Orders** (future; there is no such module). Part 3 built what Orders will ask, `storefront.Module.Quote`; its guarantees, and what Orders must do with it, limited quantities included, are in `../storefront.md` § *The quote*:
 
-- Orders asks Catalogue to validate and price a selection at a fulfilment time, inside its own transaction.
+- Orders asks for a selection to be validated and priced at a fulfilment time, inside its own transaction. The storefront answers: Catalogue does not know offers, tax or delivery.
 - It stores its own copy per line: `mealId`, `menuItemId`, item name, base price, quantity; and per choice: `optionId`, `groupId`, group kind, group name, `addOnId` if any, **choice name and price as charged**.
 - Copied values are the record. Ids are references for reporting, and no foreign key cascades into order history.
 - Catalogue rows an order may reference are never hard-deleted.
@@ -488,6 +492,7 @@ Readiness needs no event: Merchant's reconciler re-reads `SellableListings` ever
 - **Copies cannot launder a verdict** (`UNRESOLVED_COPY_FLAG`): text identical to unresolved content inherits its hold. This extends to add-ons.
 - **Sanctions:** suspend and ban an item; hide and suspend one offering. Reasons come from the governed library (`AdminActionReason`).
 - **Escalation:** market admin to country admin, one open at a time. Global admins see every escalation but are never offered as recipients, as today.
+- **Names of menus and sections** [Approved: 29 Dec, D] are screened the same way since Part 3, and held by themselves: customers read a neutral heading, and what is under it stays on sale.
 - **[New] Queues.** Items, groups and add-ons each have a queue, because a shared group belongs to no single item. The ERP's navigation dot counts all three.
 
 ### 15.2 Audit
@@ -515,7 +520,7 @@ Part 1's exact columns, constraints and migrations are in `PLAN.md` §4. Princip
 |---|---|---|
 | 1 | `AddOn`, `MenuItemType`, `Allergen`, `AllergenCountry`, `CountryAllergenReview`, `MenuItemAllergen`, `AddOnAllergen` | `MenuItem`, `ModifierGroup`, `ModifierOption`, `MenuItemModifierGroup`, `MealEscalation` (`cityId` nullable) |
 | 2 | Merchant-owned menus with their state, items, outlet assignment and schedules; outlet sections; outlet availability of choices and of add-ons; combo slots; scheduled changes | `Meal` (price mode, section override) |
-| 3 | none expected | none expected |
+| 3 | `OutletCatalogue` (the outlets that sell by their menus) | `CatalogueMenu`, `MenuSection` (the review of their names) |
 | 4 | Dish type | Drops of retired columns and tables |
 
 The Part 2 table shapes are deliberately not fixed here. They depend on D-12.
@@ -532,7 +537,7 @@ The Part 2 table shapes are deliberately not fixed here. They depend on D-12.
 
 - Menu schedules are **evaluated** from the clock and the outlet's time zone, never applied by a job. A missed job can then not leave breakfast on all day.
 - Scheduled changes (Part 2) need a job, `job:catalogue-scheduled-changes`, single-flight, one transaction per change.
-- Merchant edits reach the storefront by its timed revalidation (60 seconds). Sanctions, verdicts, hides and archives also purge it at once. [Existing for admin actions; archive is new]
+- Merchant edits reach the storefront by its timed revalidation (60 seconds). Sanctions, verdicts, hides, archives and changes of a published menu also purge it at once.
 
 ## 19. The four parts
 
@@ -540,10 +545,10 @@ The Part 2 table shapes are deliberately not fixed here. They depend on D-12.
 |---|---|---|
 | **1. Catalogue Foundation** | Go owns items, types, allergens, groups, add-ons, sections, basic offerings and moderation; administration of types and allergens; Portal and ERP moved | No Express write to a catalogue table except `Menu`/`MenuMeal`; the listable set, and what customers see, are unchanged |
 | **2. Outlet Catalogue Management** | Merchant-owned menus with schedules and state, outlet sections, price adjustments, per-outlet choices and add-ons (staff availability included), sold out until a time, combos, scheduled changes, the pause reason (in Merchant Management) | Express `Menu` retired. **Not released to customers before Part 3** |
-| **3. Publication and Marketplace Integration** | Publication takes effect, the new listable rule, customer reads in Go with allergens, the country allergen gate, the contract for Orders including limited quantity | Old and new listable sets compared and equal |
+| **3. Publication and Marketplace Integration** | Publication takes effect, the new listable rule, customer reads in Go with allergens, the country allergen gate, the contract for Orders including limited quantity | Every rule that moved gives the figures Express gave; what changes in the listable set is known and told (§11.2) |
 | **4. Governance Completion and Legacy Retirement** | Administration of cuisines, dietary tags and dish types; ERP oversight; removal of Express code and old columns | No Express catalogue code |
 
-**Customer reads until Part 3** stay in Express, reading tables Go writes. They need two small changes in Part 1 (`PLAN.md` §8) and one in Part 2. [Approved: 27 Dec, the four parts]
+**Customer reads** stayed in Express until Part 3, which moved them to Go in one step. [Approved: 27 Dec, the four parts; 29 Dec, A]
 
 **Release gates for every part:** both CI suites green; `pnpm db:check` green; migrations rehearsed on a populated scratch database; sole-writer tests in both repositories; a signed-in walk through the Portal and the ERP.
 
@@ -573,6 +578,26 @@ The Part 2 table shapes are deliberately not fixed here. They depend on D-12.
 | Scheduled changes | One waiting change per value. A change of every outlet is one instant, on the clock of one of the merchant's outlets; a change at one outlet is on that outlet's |
 | **D-8** | The pause reason ships in Part 2, in Merchant Management |
 
+**29 December 2026, when Part 3 was authorized:**
+
+| # | Decision |
+|---|---|
+| **A** (D-15) | Customer reads of the menu and catalogue move to Go in one cutover. Go is the only backend that evaluates them |
+| **B** (D-2) | An outlet that has not published a menu keeps selling everything it offers. Once it publishes one, its published menus say what it sells |
+| **C** | A minimal Delivery & Fulfilment module owns whether an outlet delivers to a point. The radius rule moves unchanged |
+| **D** | Names of menus and sections are screened as items are. A held name is replaced by a neutral heading; the items stay on sale |
+| **E** | An item outside its menus' hours is shown with its next serving time where that is known, and is never orderable now |
+| **F** (D-6) | Limited quantity: the contract with Orders only. No stock, reservation or deduction |
+| **G** | A quote detects a changed price, and the customer confirms it. A price from a client is never used |
+| **H** | A country's allergen list is approved before the country opens to customers, inside the existing country readiness |
+
+Settled while building it, within those decisions:
+
+- Retiring an outlet's last menu leaves nothing on sale, and the merchant is told first. The default does not come back.
+- Prices and offers are those of the moment of the quote, also for a later delivery. Trading, menus and "sold out until" are judged at the time of delivery, up to 30 days ahead.
+- A component of a combo has to be sold at the outlet, and need not be on a menu by itself.
+- The allergen gate stops a country from opening. It does not close one that is open.
+
 ### 20.2 Settled in this revision
 
 The product owner accepted the reconciliation and asked for these to be resolved. Each follows its recommendation there.
@@ -595,14 +620,12 @@ The product owner accepted the reconciliation and asked for these to be resolved
 | **D-10** | Pricing & Promotions evaluates offers; Catalogue supplies list prices | Product ADR-0005; v0.1 §12.2 |
 | **D-15** | Customer reads move to Go in Part 3 | Accepted parts |
 
-### 20.4 Still open. None blocks Part 1
+### 20.4 Still open
 
 | # | Question | Recommendation | Needed |
 |---|---|---|---|
 | **D-14** | Is there a production database? | Assume none, but migrate as if there were (§17). If there is one, a rehearsal on a copy becomes a release gate | Before the change reaches any database but the local one |
 | Allergens | What does each country's law require? **[Evidence needed]** | Someone qualified reviews each country (§5.3) | Before that country opens to customers |
-| Menu text | Are a menu's name and description screened, as an item's are? | Yes | Before Part 3 shows them to customers |
-| **D-2** | Must an item be on a published menu to sell? | Yes, with a default always-on menu for every outlet so none goes dark | Start of Part 3 |
 
 ## 21. Not in V1
 

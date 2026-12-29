@@ -11,6 +11,28 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addressPin = `-- name: AddressPin :one
+SELECT "latitude", "longitude" FROM "ConsumerAddress" WHERE "id" = $1 AND "consumerAccountId" = $2
+`
+
+type AddressPinParams struct {
+	ID         string
+	CustomerID string
+}
+
+type AddressPinRow struct {
+	Latitude  float64
+	Longitude float64
+}
+
+// One address of a customer's own book.
+func (q *Queries) AddressPin(ctx context.Context, arg AddressPinParams) (AddressPinRow, error) {
+	row := q.db.QueryRow(ctx, addressPin, arg.ID, arg.CustomerID)
+	var i AddressPinRow
+	err := row.Scan(&i.Latitude, &i.Longitude)
+	return i, err
+}
+
 const addressRows = `-- name: AddressRows :many
 SELECT "id", "label", "addressLine1", "addressLine2", "city", "postalCode", "countryId",
        "latitude", "longitude", "createdAt"

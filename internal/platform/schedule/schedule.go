@@ -269,3 +269,36 @@ func Location(name string) (*time.Location, error) {
 
 // IsTime reports whether s is a 24-hour "HH:mm".
 func IsTime(s string) bool { _, ok := Minutes(s); return ok }
+
+// Hours is a week or a calendar: when something is open.
+type Hours interface {
+	At(t time.Time, loc *time.Location) (Span, bool)
+	NextOpen(t time.Time, loc *time.Location) (time.Time, bool)
+}
+
+// NextAll is the first time after t that every one of the hours is open, for a t
+// that is not; false when none was found.
+func NextAll(all []Hours, t time.Time, loc *time.Location) (time.Time, bool) {
+	// Each round moves to the latest opening the ones that are closed name; two
+	// weeks that ever meet do so within a week of their openings.
+	for range 60 {
+		next := t
+		for _, h := range all {
+			if _, on := h.At(t, loc); on {
+				continue
+			}
+			open, ok := h.NextOpen(t, loc)
+			if !ok {
+				return time.Time{}, false
+			}
+			if open.After(next) {
+				next = open
+			}
+		}
+		if next.Equal(t) {
+			return t, true
+		}
+		t = next
+	}
+	return time.Time{}, false
+}

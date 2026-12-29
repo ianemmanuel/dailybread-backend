@@ -1,13 +1,13 @@
 # Menu & Catalogue Management: plan and progress record
 
-**Status: Part 2 (Outlet Catalogue Management) implemented 29 December 2026 on the branch `catalogue-part-2` of both repositories; not merged, released or deployed (§19).** Part 1 implemented and merged 27 December 2026 (Go #62, DailyBread #96). Not released or deployed; a real photo upload was verified on 29 December 2026 (§19). What runs: `../catalogue.md`. What the implementation changed from this plan: §18.
+**Status: Part 3 (Publication and Marketplace Integration) implemented 29 December 2026 on the branch `catalogue-part-3` of both repositories; not merged (§20).** Part 2 merged 29 December 2026 (Go #63, DailyBread #97; §19). Part 1 merged 27 December 2026 (Go #62, DailyBread #96). Nothing is released or deployed. What runs: `../catalogue.md`, `../storefront.md`. What the implementation changed from this plan: §18.
 
 - **Architecture:** [`DailyBread_Menu_and_Catalogue_Management_Architecture_v0.2.md`](DailyBread_Menu_and_Catalogue_Management_Architecture_v0.2.md), cited as "arch §n". Decisions `D-n` are in arch §20.
 - **Checked against:** Go `2ffe611`, DailyBread `464a9be`.
 - **Revised with:** the product owner's decisions of 27 December 2026 and `RECONCILIATION.md` §6.3. §17 lists what changed.
 - **Part 1 is one assignment:** one branch and one pull request per repository, with its tests, review and fixes, as Merchant Parts 1 to 4 were. §12 is a working order inside it, not a set of phases.
 - **Rules that apply throughout:** `docs/merchant/PLAN.md` § *Before any part* (paired pull requests, one transaction per write, sole-writer tests, 404 for out-of-scope ids).
-- §1 to §18 are Part 1. Part 2 is recorded in §19. Parts 3 and 4 are outlined in arch §19 and planned in detail when their turn comes.
+- §1 to §18 are Part 1. Part 2 is recorded in §19 and Part 3 in §20. Part 4 is outlined in arch §19 and planned in detail when its turn comes.
 
 | § | Contents |
 |---|---|
@@ -714,7 +714,7 @@ In a browser, against a disposable database, with real development sign-ins. No 
 
 ## 19. Part 2 record: Outlet Catalogue Management (29 December 2026)
 
-What runs: `../catalogue.md`. The product owner's decisions of 28 December 2026 are in the architecture document (arch §20). One branch per repository, `catalogue-part-2`.
+What runs: `../catalogue.md`. The product owner's decisions of 28 December 2026 are in the architecture document (arch §20). One branch per repository, `catalogue-part-2`; merged as Go #63 (`a26d019`) and DailyBread #97 (`733a856`).
 
 ### What it added
 
@@ -725,7 +725,7 @@ What runs: `../catalogue.md`. The product owner's decisions of 28 December 2026 
 - **Combos** with slots: a fixed price, and upcharges for choices.
 - **Scheduled changes** of a price or of a menu's publication: one pending per value, carried out by a job, checked again when due. One that no longer works changes nothing, and the merchant is told.
 - **A reason for closing an outlet**, in the Merchant module.
-- **Customers see no menu and no combo before Part 3.** Neither backend's sellable rule lets a combo through.
+- **Customers saw no menu and no combo** until Part 3.
 
 ### Migration `20261228202009_outlet_catalogue`
 
@@ -744,7 +744,8 @@ Real development sign-ins in a browser set to Tokyo time, a disposable database,
 - **Found and fixed:** the Portal's menus page crashed once a menu existed; its availability route dropped the closing reason; and a failed scheduled change could be missed, because the Portal has no notifications page yet. Meals and Scheduled changes now show it for a week.
 - **Real uploads, to the development buckets:** an item photo and a menu picture, from the browser through Go to the public address. Both were there after a reload, and the ERP and the storefront route served the item's. The files hold no metadata (the photo sent had a location in it). A picture too small was refused. Taking both off deleted the public files.
 - **Also walked:** a scheduled publication, carried out 8 seconds after its time; special-date hours; the closing reason in the ERP; and the storefront route, which shows no menu, combo or closing reason.
-- **Not walked, covered by automated tests only:** add-ons sold out at an outlet, and the customer app's own pages (Express's smoke scripts ran against the new schema).
+- **Walked afterwards, and passed:** an add-on sold out at one outlet and not at another.
+- **Not walked in Part 2:** the customer app's own pages (Express's smoke scripts ran against the new schema). Part 3 walked them (§20).
 
 ### Before release
 
@@ -752,6 +753,78 @@ Real development sign-ins in a browser set to Tokyo time, a disposable database,
 - **If a production database exists:** a rehearsal on a copy of it. Whether one exists is still open (D-14).
 - **Express and Go are released together with the migration**, because Express's menu writers are gone.
 
-### To settle before Part 3
+### Settled by Part 3
 
-- Menu names and descriptions are not screened as item text is.
+- Menu names and descriptions are screened as item text is (§20).
+
+## 20. Part 3 record: Publication and Marketplace Integration (29 December 2026)
+
+What runs: `../storefront.md` (API, quote contract, delivery boundary, allergen gate, module ownership) and `../catalogue.md`. The product owner's decisions A to H: arch §20.1. One branch per repository, `catalogue-part-3`.
+
+### What it added
+
+- **Publication takes effect.** Until an outlet publishes a menu it sells everything it offers; from then on its published menus say what it sells. One rule decides what is on sale, and explains it to merchants and admins.
+- **Customer reads in Go:** discovery, an outlet, an item, and combos, with menus, serving times, allergens and what is sold out. Modules `storefront`, `delivery`, `promotions` and `tax`; none of them owns a table.
+- **A selection quote** that validates and prices, and tells a changed price from a changed selection. In process it is the contract for Orders.
+- **Delivery reach** in one place, the radius rule unchanged.
+- **Names of menus and sections** screened, held, and reviewed in the ERP (*Menu names*).
+- **The allergen gate** in Geography's country readiness.
+- **Customer app:** menus on an outlet's page, next serving times, allergens, combos, a price from the backend for every selection, and a changed price that waits for the customer's yes. No basket and no checkout.
+- **Portal:** what customers see at each outlet and why; what publishing or retiring will change, before it is done.
+- **ERP:** *Menu names*, the new reasons an offering is not on sale, and the allergen approval on a country's page. No new role or permission.
+
+### Migration `20261228231018_customer_menus`
+
+It adds the review columns of `CatalogueMenu` and `MenuSection` and the table `OutletCatalogue`, and drops nothing. An outlet that has a published menu when it runs is marked as selling by its menus; one whose menus were only published and retired in the past is not.
+
+- **Rehearsed** on an empty database, on a populated one (`TestCustomerMenusMigration`), and on a populated copy of the Part 2 walk's database.
+- **Applied to the local development database only:** 25 of 25. `pnpm db:check` finds no difference.
+
+### Express: what went and what stays
+
+- **Gone:** the discovery, outlet, meal and `/cart/price` routes, `/menu-pricing`, the delivery radius, the visibility rule, list prices, cart and line pricing, and `lib/outlets`. The internal routes they used are gone from Go: `/internal/v1/customer/outlets/trading`, `/internal/v1/geography/{delivery-policy,market}`.
+- **Stays** (`../storefront.md` § *What Express keeps*): the writing of offers and tax settings, cuisines, hero promotions, the customer's account, addresses and markets. One internal route was added for the offer pages, `POST /internal/v1/merchants/selling`; it is narrower than the one it replaced.
+- **No table was dropped.** `Menu`, `MenuMeal` and `MenuItem.isArchived` are Part 4.
+
+### Tests
+
+- **Rules that moved** give the figures Express gave: cases written by the Express code before it was deleted (`../storefront.md` § *Fixtures*).
+- **On a database** (`internal/app/storefront_test.go`): menus and what they govern, the explanation held equal to the rule, held names, prices, changed prices, every problem of a selection, an address and what reaches it, what is never in a public answer, a quote inside a caller's transaction, two publications at once, the allergen gate.
+- **Pure:** serving times (boundaries, past midnight, both clock changes, special dates), reach, offers, tax, ranking.
+- **DailyBread:** Express, Portal and ERP suites, the customer app's rule scripts, `db:check`, and the four builds.
+
+### Signed-in walk (29 December 2026)
+
+A browser, a disposable database since dropped, real development sign-ins: Merchant Admin in the Portal, Super Admin in the ERP, the customer app signed out.
+
+- **Publication:** an outlet without a menu showed everything it offers; the first publication named what customers would stop seeing, then did that; several menus together; retiring them one by one, the last with the warning that nothing is left to sell. The outlet then left the marketplace and its page answered 404, while the merchant's other outlet, which never had a menu, sold everything still.
+- **Serving times:** a breakfast item greyed with its next serving time, and quoted for that time.
+- **Prices:** a variant and an add-on, a combo with an upcharge and a choice inside a part, tax and delivery. A price raised while the page was open was announced, and used only after "Use the new price".
+- **Sold out while the page was open:** the price became "sold out" and offered to reload.
+- **Delivery:** with a pin in the centre, an outlet 12 km away left the list, and its own page and its item said that it does not deliver there. A city without outlets says so.
+- **Held name:** the menu was called "Menu" for customers with its items on sale; the ERP sent it back; the Portal showed the reason.
+- **Allergens:** declared and undeclared ones on an item; a country open without an approved list says so, and approving the list cleared it. The list was test data in the disposable database.
+- **Not walked, covered by automated tests only:** the refusal to open a country without the approval; the hold of a section's name, and a clean new name lifting a hold; Outlet Manager and Staff in a browser; a signed-in customer's saved address; clock changes; a scheduled publication seen by a customer.
+- **Changed after the walk, and not seen in a browser since:** the small print under a price while a new one waits, and the words "Allergen list not approved" on a country's page.
+
+### Release
+
+**In this order,** because the customer app reads routes that only the new Go backend has, and Express has lost them:
+
+1. `atlas migrate apply`.
+2. `task screenlabels`, once: it screens the names of the menus and sections there already are.
+3. Go, the gateway's routing (`@goStorefront`), Express and the three apps, together.
+
+- **What merchants will notice:** an outlet with a menu published during Part 2 starts selling by it at the release, and its items on no published menu leave the marketplace. Tell those merchants first. The Portal's outlet page lists the items.
+- **Going back** is the previous version of all of them together. The migration can stay: the old code reads none of it.
+- **Before a country opens:** its allergen list has to be reviewed by someone qualified and approved. None is.
+- The `R2_PUBLIC_*` values and D-14 of §19 still hold.
+- **A local gateway that is already running** needs `docker compose restart gateway` to read the new routing.
+
+### Left for later
+
+- **Orders:** baskets, checkout, limited quantities (contract only), and what a customer sees of an order.
+- **Before Orders:** the foreign keys that would delete catalogue history with a merchant or an outlet become `RESTRICT` (arch §16).
+- **Part 4:** the old tables and columns, and the administration of cuisines, dietary tags and reasons.
+- **Offer and tax administration** stay in Express until those capabilities move. The merchants-selling route goes with them.
+- **An index for discovery**, when a market outgrows 2,000 outlets or 5,000 items in one feed. The limit is logged when it is reached.

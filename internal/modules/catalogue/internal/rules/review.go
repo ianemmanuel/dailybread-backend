@@ -37,6 +37,28 @@ var ItemFlags = []string{FlagName, FlagDescription, FlagPortion, FlagIngredients
 // choice would silently be missing.
 func Visible(status string) bool { return status == AutoApproved || status == ManuallyApproved }
 
+// The headings customers read over what is on sale while its own words are held.
+const (
+	NeutralMenu    = "Menu"
+	NeutralSection = "Other items"
+	// Unsectioned is what is in no section.
+	Unsectioned = "More"
+)
+
+// MenuHeading is what customers read for a menu's name: never words that were
+// not cleared.
+func MenuHeading(name, review string) string { return heading(name, NeutralMenu, review) }
+
+// SectionHeading is as MenuHeading, for a section.
+func SectionHeading(name, review string) string { return heading(name, NeutralSection, review) }
+
+func heading(name, neutral, review string) string {
+	if Visible(review) {
+		return name
+	}
+	return neutral
+}
+
 // Review is an item's content review.
 type Review struct {
 	Status string
@@ -199,7 +221,12 @@ type Item struct {
 	AdminStatus   string // the platform's
 	Review        string
 	GroupUnsolved bool
-	Combo         bool
+	// Incomplete: a combo one of whose compulsory parts has nothing its outlet sells.
+	Incomplete bool
+	// OffMenu: its outlet sells what is on its published menus, and none has it.
+	OffMenu bool
+	// SectionHidden: its outlet does not show the section it is in.
+	SectionHidden bool
 }
 
 // Blockers explains why a customer cannot be shown an offering, clause by clause
@@ -221,8 +248,10 @@ func (o Offering) Blockers(i Item) []string {
 	add(i.Review == ManuallyRejected, "DISH_SENT_BACK")
 	add(i.Review == Flagged, "DISH_UNDER_REVIEW")
 	add(i.GroupUnsolved, "OPTIONS_UNRESOLVED")
-	add(i.Combo, "COMBO_NOT_ON_SALE") // customers cannot order one yet (menu PLAN, Part 3)
+	add(i.Incomplete, "COMBO_INCOMPLETE")
 	add(o.Status != Active, "LISTING_SUSPENDED")
 	add(o.HiddenAt != nil, "LISTING_HIDDEN")
+	add(i.SectionHidden, "SECTION_HIDDEN")
+	add(i.OffMenu, "NOT_ON_MENU")
 	return out
 }

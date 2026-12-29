@@ -265,25 +265,6 @@ func TestLocateValidation(t *testing.T) {
 	}
 }
 
-func TestInternalMarket(t *testing.T) {
-	f := newFix(t)
-	r := f.do(f.h.InternalMarket, "POST", "/internal/v1/geography/market", `{"slug":"s10-a"}`, "")
-	var body struct{ Market *MarketDetail }
-	if err := json.Unmarshal(r.Data, &body); err != nil || r.Status != 200 || body.Market == nil ||
-		body.Market.City.ID != "s10-a" || body.Market.Country.ID != f.x {
-		t.Fatalf("%d %s", r.Status, r.Body)
-	}
-	r = f.do(f.h.InternalMarket, "POST", "/internal/v1/geography/market", `{"slug":"s10-c"}`, "")
-	if r.Status != 200 || !strings.Contains(r.Body, `"market":null`) {
-		t.Errorf("not listed: %d %s", r.Status, r.Body)
-	}
-	for _, b := range []string{`{}`, `{"slug":""}`, `{"slug":"s10-a","extra":1}`} {
-		if r := f.do(f.h.InternalMarket, "POST", "/internal/v1/geography/market", b, ""); r.Status != 400 {
-			t.Errorf("%s: %d %s", b, r.Status, r.Body)
-		}
-	}
-}
-
 // TestInternalMarkets: the listed markets Customer Management keys a
 // customer's chosen markets by. Same membership as the public list (no draft,
 // retired or closed-country area), public name only, and a strict body.

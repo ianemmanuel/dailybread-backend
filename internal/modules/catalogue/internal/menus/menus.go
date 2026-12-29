@@ -1,8 +1,9 @@
 // Package menus is a merchant's menus (menu architecture §8): a named selection
 // of its items, served at the outlets it is assigned to, on a schedule read on
 // each outlet's own clock. How the items are arranged is the outlet's (package
-// outletmenu). Customers are shown menus from Part 3 on; until then publishing
-// one records the merchant's intention and changes nothing on the storefront.
+// outletmenu). From the first menu an outlet publishes, its published menus say
+// what it sells and when ("OutletCatalogue"); before it, everything it offers is
+// on sale, always.
 package menus
 
 import (
@@ -19,10 +20,21 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/core"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/images"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/rules"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/serving"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/store/sqlc"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/storefront"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/schedule"
+)
+
+// A schedule is package serving's.
+type (
+	Schedule = serving.Schedule
+	Window   = serving.Window
+	Date     = serving.Date
+	Hours    = serving.Hours
+	Serving  = serving.Serving
 )
 
 // Handlers serve the merchant's menu routes.
@@ -59,14 +71,18 @@ type Outlet struct {
 
 // View is a menu.
 type View struct {
-	ID          string       `json:"id"`
-	Name        string       `json:"name"`
-	Description *string      `json:"description"`
-	Status      string       `json:"status"`
-	Image       *images.View `json:"image"`
-	Schedule    Schedule     `json:"schedule"`
-	Items       []Item       `json:"items"`
-	Outlets     []Outlet     `json:"outlets"`
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Description *string `json:"description"`
+	Status      string  `json:"status"`
+	core.ReviewView
+	// Heading is what customers read over it: its name, or a neutral one while its
+	// words are held.
+	Heading  string       `json:"heading"`
+	Image    *images.View `json:"image"`
+	Schedule Schedule     `json:"schedule"`
+	Items    []Item       `json:"items"`
+	Outlets  []Outlet     `json:"outlets"`
 	// PendingChange is a publication or a retirement waiting for its time.
 	PendingChange *core.PendingView `json:"pendingChange"`
 	CreatedAt     httpx.Time        `json:"createdAt"`
@@ -88,11 +104,7 @@ func Views(ctx context.Context, e *core.Env, q *sqlc.Queries, ids []string, outl
 	if err != nil {
 		return nil, err
 	}
-	windows, err := q.WindowsOfMenus(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	dates, err := q.DatesOfMenus(ctx, ids)
+	of, err := serving.Schedules(ctx, q, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -100,34 +112,11 @@ func Views(ctx context.Context, e *core.Env, q *sqlc.Queries, ids []string, outl
 	if err != nil {
 		return nil, err
 	}
-	type key struct{ menu, outlet string } // outlet "" is the menu's own
-	at := map[key]*Schedule{}
-	of := func(menu string, outlet pgtype.Text) *Schedule {
-		k := key{menu, outlet.String}
-		if at[k] == nil {
-			at[k] = &Schedule{Windows: []Window{}, Dates: []Date{}}
-		}
-		return at[k]
-	}
-	for _, w := range windows {
-		s := of(w.MenuId, w.OutletId)
-		s.Windows = append(s.Windows, Window{w.DayOfWeek, Hours{w.OpenTime, w.CloseTime}})
-	}
-	for _, d := range dates {
-		s := of(d.MenuId, d.OutletId)
-		if n := len(s.Dates); n == 0 || s.Dates[n-1].Date != d.Day {
-			s.Dates = append(s.Dates, Date{d.Day, []Hours{}})
-		}
-		if d.OpenTime.Valid {
-			last := &s.Dates[len(s.Dates)-1]
-			last.Hours = append(last.Hours, Hours{d.OpenTime.String, d.CloseTime.String})
-		}
-	}
 	now, by := e.Now(), map[string]View{}
 	for _, m := range rows {
-		v := View{ID: m.ID, Name: m.Name, Description: core.Str(m.Description), Status: string(m.Status), Image: e.Images.MenuView(m), Schedule: *of(m.ID, pgtype.Text{}),
+		v := View{ID: m.ID, Name: m.Name, Description: core.Str(m.Description), Status: string(m.Status), ReviewView: core.ReviewOf(m.ReviewStatus, m.FlagReasons, m.RejectionReason),
+			Heading: rules.MenuHeading(m.Name, string(m.ReviewStatus)), Image: e.Images.MenuView(m), Schedule: of(m.ID, "", m.AlwaysOn),
 			Items: []Item{}, Outlets: []Outlet{}, CreatedAt: httpx.Time(m.CreatedAt.Time), UpdatedAt: httpx.Time(m.UpdatedAt.Time)}
-		v.Schedule.AlwaysOn = m.AlwaysOn
 		for _, i := range items {
 			if i.MenuId == m.ID {
 				v.Items = append(v.Items, Item{core.Ref{ID: i.ID, Name: i.Name}, i.Status, i.IsCombo})
@@ -140,13 +129,12 @@ func Views(ctx context.Context, e *core.Env, q *sqlc.Queries, ids []string, outl
 			}
 			x, applies := Outlet{Outlet: o}, v.Schedule
 			if on := places[n].AlwaysOn; on.Valid {
-				own := *of(m.ID, store.Text(o.ID))
-				own.AlwaysOn = on.Bool
+				own := of(m.ID, o.ID, on.Bool)
 				x.Schedule, applies = &own, own
 			}
 			if o.Timezone != nil {
 				if loc, err := schedule.Location(*o.Timezone); err == nil {
-					s := applies.serving(now, loc)
+					s := applies.At(now, loc)
 					x.Serving = &s
 				}
 			}
@@ -267,7 +255,7 @@ func (b *body) clean() (err error) {
 	if b.Image != nil && b.Image.Keep == (b.Image.UploadID != "") {
 		return errPicture
 	}
-	if b.Schedule, err = b.Schedule.clean(); err != nil {
+	if b.Schedule, err = b.Schedule.Clean(); err != nil {
 		return err
 	}
 	if b.ItemIDs = rules.Unique(b.ItemIDs); len(b.ItemIDs) > rules.MaxMenuItems {
@@ -281,7 +269,7 @@ func (b *body) clean() (err error) {
 		}
 		seen[o.OutletID] = true
 		if o.Schedule != nil {
-			own, err := o.Schedule.clean()
+			own, err := o.Schedule.Clean()
 			if err != nil {
 				return err
 			}
@@ -391,6 +379,16 @@ func (h *Handlers) write(ctx context.Context, m core.Member, id string, b *body,
 		if err := c.Q.UpdateMenu(ctx, p); err != nil {
 			return err
 		}
+		// Its words are read again when they change: an admin's verdict was on them.
+		if id == "" || menu.Name != b.Name || menu.Description != store.TextPtr(b.Description) {
+			review, err := c.ScreenLabel(ctx, core.MenuLabel, menu.ID, b.Name, b.Description)
+			if err != nil {
+				return err
+			}
+			if err := c.Q.SetMenuReview(ctx, sqlc.SetMenuReviewParams{ID: menu.ID, ReviewStatus: review.Status, FlagReasons: review.Flags, FlaggedAt: review.FlaggedAt, Now: store.TS(c.Now)}); err != nil {
+				return err
+			}
+		}
 		if menu.ImageKey.Valid && menu.ImageKey != p.ImageKey {
 			kept, err := c.Q.OldMenuHasImage(ctx, menu.ImageKey.String)
 			if err != nil {
@@ -408,6 +406,12 @@ func (h *Handlers) write(ctx context.Context, m core.Member, id string, b *body,
 		}
 		if menu.Status == rules.Published {
 			if err := h.ready(ctx, c, menu.ID); err != nil {
+				return err
+			}
+			if err := govern(ctx, c, menu.ID); err != nil {
+				return err
+			}
+			if err := storefront.Purge(ctx, c.Tx, c.MerchantID); err != nil {
 				return err
 			}
 		}
@@ -578,7 +582,7 @@ func (h *Handlers) ready(ctx context.Context, c *core.Change, id string) error {
 		if o.Schedule != nil {
 			applies = *o.Schedule
 		}
-		if !applies.served(from) {
+		if !applies.Served(from) {
 			idle = append(idle, o.Name)
 		}
 	}
@@ -650,6 +654,22 @@ func (h *Handlers) SetStatus(w http.ResponseWriter, r *http.Request) error {
 	return h.show(w, r, http.StatusOK, id)
 }
 
+// govern records the outlets a published menu is the first of: from here on their
+// published menus say what they sell. It is never undone, so that retiring the
+// last menu does not put everything back on sale.
+func govern(ctx context.Context, c *core.Change, id string) error {
+	fresh, err := c.Q.GovernOutlets(ctx, sqlc.GovernOutletsParams{MenuID: id, Now: store.TS(c.Now)})
+	if err != nil {
+		return err
+	}
+	for _, outlet := range fresh {
+		if err := c.Log(ctx, "outlet_catalogue.menus_adopted", "Outlet", outlet, nil, map[string]any{"menuId": id}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Move publishes or retires a menu its caller holds.
 func (h *Handlers) Move(ctx context.Context, c *core.Change, menu sqlc.CatalogueMenu, to string) error {
 	if err := rules.MenuTransition(string(menu.Status), to); err != nil {
@@ -669,6 +689,14 @@ func (h *Handlers) Move(ctx context.Context, c *core.Change, menu sqlc.Catalogue
 		}
 	}
 	if err := c.Q.SetMenuStatus(ctx, sqlc.SetMenuStatusParams{ID: menu.ID, Status: sqlc.CatalogueMenuStatus(to), Now: store.TS(c.Now)}); err != nil {
+		return err
+	}
+	if to == rules.Published {
+		if err := govern(ctx, c, menu.ID); err != nil {
+			return err
+		}
+	}
+	if err := storefront.Purge(ctx, c.Tx, c.MerchantID); err != nil {
 		return err
 	}
 	return c.Log(ctx, action, "CatalogueMenu", menu.ID, map[string]any{"before": map[string]any{"status": menu.Status}, "after": map[string]any{"status": to}}, nil)

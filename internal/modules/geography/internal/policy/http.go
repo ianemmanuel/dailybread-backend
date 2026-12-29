@@ -4,8 +4,9 @@ package policy
 //
 //	POST /internal/v1/geography/registration-eligibility   §5.1 for one country and point
 //	POST /internal/v1/geography/point-policy               placement, capabilities, destination eligibility (1..200 points)
-//	POST /internal/v1/geography/delivery-policy            one destination against 1..200 outlets
 //	GET  /api/admin/v1/geography/check                     what applies at a point (the ERP's "Check a location")
+//
+// The delivery policy has no route: the Delivery module asks it in process.
 //
 // The internal routes are the Express backend's only (INTERNAL_API_SECRET,
 // never routed by the gateway; Go ADR-0003 §6). Bodies are strict: unknown
@@ -25,8 +26,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
 
-// MaxBatch is the most points (point policy) or outlets (delivery policy)
-// one request may carry.
+// MaxBatch is the most points one request may carry.
 const MaxBatch = 200
 
 // Handlers serves the evaluation routes.
@@ -122,36 +122,6 @@ func (b *pointPolicyBody) Validate() []httpx.FieldError {
 	}
 	for i, p := range b.Points {
 		out = append(out, p.problems(fmt.Sprintf("points.%d", i))...)
-	}
-	return out
-}
-
-type outletIn struct {
-	Ref   *string  `json:"ref"`
-	Point *pointIn `json:"point"`
-}
-
-type deliveryBody struct {
-	Destination *pointIn    `json:"destination"`
-	Outlets     []*outletIn `json:"outlets"`
-	atField
-}
-
-func (b *deliveryBody) Validate() []httpx.FieldError {
-	out := append(b.problems(), b.Destination.problems("destination")...)
-	if len(b.Outlets) == 0 || len(b.Outlets) > MaxBatch {
-		return append(out, httpx.FieldError{Field: "outlets", Message: fmt.Sprintf("Send from 1 to %d outlets", MaxBatch)})
-	}
-	for i, o := range b.Outlets {
-		f := fmt.Sprintf("outlets.%d", i)
-		if o == nil {
-			out = append(out, httpx.FieldError{Field: f, Message: "Required"})
-			continue
-		}
-		if o.Ref == nil || *o.Ref == "" || len(*o.Ref) > 200 {
-			out = append(out, httpx.FieldError{Field: f + ".ref", Message: "Required: 1 to 200 characters"})
-		}
-		out = append(out, o.Point.problems(f+".point")...)
 	}
 	return out
 }
@@ -275,25 +245,6 @@ func (h *Handlers) PointPolicy(w http.ResponseWriter, r *http.Request) error {
 	return httpx.OK(w, struct {
 		Results []resultJSON `json:"results"`
 	}{out})
-}
-
-// DeliveryPolicy answers one destination against a batch of outlets.
-func (h *Handlers) DeliveryPolicy(w http.ResponseWriter, r *http.Request) error {
-	var b deliveryBody
-	if err := DecodeStrict(w, r, &b); err != nil {
-		return err
-	}
-	outlets := make([]OutletQuery, len(b.Outlets))
-	for i, o := range b.Outlets {
-		outlets[i] = OutletQuery{Ref: *o.Ref, Point: o.Point.point()}
-	}
-	res, err := h.Eval.DeliveryPolicy(r.Context(), b.Destination.point(), outlets, h.at(b.parsed))
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, struct {
-		Results []DeliveryResult `json:"results"`
-	}{res})
 }
 
 // ---- admin check query --------------------------------------------------------

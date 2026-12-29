@@ -6,8 +6,7 @@ import (
 	"testing"
 )
 
-// The Express backend runs the same file (modules/meals/lib/testdata/prices.json)
-// until the storefront and the cart are Go's.
+// The Merchant Portal's preview runs a copy of the same file (lib/menu/testdata/prices.json).
 func TestSharedPrices(t *testing.T) {
 	b, err := os.ReadFile("testdata/prices.json")
 	if err != nil {

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -11,6 +12,8 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/config"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/database"
 )
 
 // The adapters of what Catalogue asks of other modules. They translate; no rule
@@ -111,4 +114,27 @@ func (c catalogueAdmins) CountryModerators(ctx context.Context, db catalogue.DB,
 
 func (c catalogueAdmins) Names(ctx context.Context, ids []string) (map[string]string, error) {
 	return c.m.AdminNames(ctx, ids)
+}
+
+// ScreenLabels runs Catalogue's one-off screening of menu and section names with
+// the modules wired as the server wires them (cmd/screenlabels).
+func ScreenLabels(ctx context.Context, cfg config.Config, log *slog.Logger) (screened, held int, err error) {
+	pool, err := database.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer pool.Close()
+	return newModules(Deps{Config: cfg, Log: log, DB: pool}).catalogue.ScreenLabels(ctx)
+}
+
+// countryAllergens answers Geography whether a country's allergen list stands
+// approved.
+type countryAllergens struct{ c *catalogue.Module }
+
+func (a countryAllergens) AllergensApproved(ctx context.Context, db geography.DB, countryID string) (bool, error) {
+	return a.c.AllergensApproved(ctx, db, countryID)
+}
+
+func (a countryAllergens) HoldAllergenApproval(ctx context.Context, tx geography.DB, countryID string) (bool, error) {
+	return a.c.HoldAllergenApproval(ctx, tx, countryID)
 }

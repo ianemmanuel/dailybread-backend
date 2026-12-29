@@ -60,8 +60,18 @@ type Finance interface {
 	FinancialReadiness(ctx context.Context, countryID string) (finance.Readiness, error)
 }
 
+// Allergens is what the country routes read from Catalogue: whether a country's
+// allergen list stands approved, without which it is not opened to customers.
+type Allergens interface {
+	AllergensApproved(ctx context.Context, db store.DB, countryID string) (bool, error)
+	// HoldAllergenApproval is the same, and keeps the answer true until tx ends.
+	HoldAllergenApproval(ctx context.Context, tx store.DB, countryID string) (bool, error)
+}
+
 // Handlers serves the routes.
 type Handlers struct {
+	// Allergens is Catalogue; without it no country is opened to customers.
+	Allergens     Allergens
 	Store         *store.Countries
 	Merchants     Merchants
 	DocumentTypes DocumentTypes
@@ -256,6 +266,10 @@ type checklist struct {
 	FinanciallyReady          bool     `json:"financiallyReady"`
 	FinancialReadinessReasons []string `json:"financialReadinessReasons"`
 	ReadyToActivate           bool     `json:"readyToActivate"`
+	// AllergensApproved: a review of the country's allergen list stands (menu
+	// architecture §5.3). Merchants are onboarded without one; customers are not
+	// let in, so it is no part of ReadyToActivate.
+	AllergensApproved bool `json:"allergensApproved"`
 }
 
 // countryDetail is every Country column in schema order (Prisma's findUnique
@@ -355,6 +369,11 @@ func (h *Handlers) checklist(ctx context.Context, countryID string) (*checklist,
 		AuthorizedAreaCount:        areas[countryID],
 		FinanciallyReady:           readiness.FinanciallyReady,
 		FinancialReadinessReasons:  readiness.Reasons,
+	}
+	if h.Allergens != nil {
+		if c.AllergensApproved, err = h.Allergens.AllergensApproved(ctx, h.Store.DB(), countryID); err != nil {
+			return nil, err
+		}
 	}
 	c.ReadyToActivate = c.MerchantTypeCount > 0 && c.DocumentTypeCount > 0 && c.OutboundPaymentMethodCount > 0 &&
 		c.AuthorizedAreaCount > 0 && c.FinanciallyReady

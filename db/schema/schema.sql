@@ -1146,6 +1146,14 @@ CREATE TABLE "MenuSection" (
   "position" integer NOT NULL DEFAULT 0,
   "status" "TaxonomyStatus" NOT NULL DEFAULT 'ACTIVE',
   "deletedAt" timestamp(3) NULL,
+  -- The words of the label, as "AddOn" has them. One that is not cleared is shown
+  -- to customers under a neutral heading; what is under it stays on sale.
+  "reviewStatus" "ProfileReviewStatus" NOT NULL DEFAULT 'AUTO_APPROVED',
+  "flagReasons" text[] NULL,
+  "flaggedAt" timestamp(3) NULL,
+  "reviewedAt" timestamp(3) NULL,
+  "reviewedByAdminId" text NULL,
+  "rejectionReason" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
@@ -1157,6 +1165,8 @@ CREATE INDEX "MenuSection_deletedAt_idx" ON "MenuSection" ("deletedAt");
 CREATE UNIQUE INDEX "MenuSection_id_merchantId_key" ON "MenuSection" ("id", "merchantId");
 -- Create index "MenuSection_merchantId_idx" to table: "MenuSection"
 CREATE INDEX "MenuSection_merchantId_idx" ON "MenuSection" ("merchantId");
+-- Create index "MenuSection_reviewStatus_idx" to table: "MenuSection"
+CREATE INDEX "MenuSection_reviewStatus_idx" ON "MenuSection" ("reviewStatus");
 -- Create index "MenuSection_merchantId_name_live_key" to table: "MenuSection"
 CREATE UNIQUE INDEX "MenuSection_merchantId_name_live_key" ON "MenuSection" ("merchantId", "name") WHERE ("deletedAt" IS NULL);
 -- Create "MenuItemType" table
@@ -3543,6 +3553,14 @@ CREATE TABLE "CatalogueMenu" (
   "imageWidth" integer NULL,
   "imageHeight" integer NULL,
   "imageBlurDataUrl" text NULL,
+  -- The words of the label, as "MenuSection" has them. One that is not cleared is shown
+  -- to customers under a neutral heading; what is under it stays on sale.
+  "reviewStatus" "ProfileReviewStatus" NOT NULL DEFAULT 'AUTO_APPROVED',
+  "flagReasons" text[] NULL,
+  "flaggedAt" timestamp(3) NULL,
+  "reviewedAt" timestamp(3) NULL,
+  "reviewedByAdminId" text NULL,
+  "rejectionReason" text NULL,
   "merchantUpdatedAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -3559,6 +3577,8 @@ CREATE UNIQUE INDEX "CatalogueMenu_imageKey_key" ON "CatalogueMenu" ("imageKey")
 CREATE UNIQUE INDEX "CatalogueMenu_imageOriginalKey_key" ON "CatalogueMenu" ("imageOriginalKey");
 -- Create index "CatalogueMenu_merchantId_idx" to table: "CatalogueMenu"
 CREATE INDEX "CatalogueMenu_merchantId_idx" ON "CatalogueMenu" ("merchantId");
+-- Create index "CatalogueMenu_reviewStatus_idx" to table: "CatalogueMenu"
+CREATE INDEX "CatalogueMenu_reviewStatus_idx" ON "CatalogueMenu" ("reviewStatus");
 -- Create "CatalogueMenuItem" table
 CREATE TABLE "CatalogueMenuItem" (
   "menuId" text NOT NULL,
@@ -3586,6 +3606,20 @@ CREATE TABLE "CatalogueMenuOutlet" (
 );
 -- Create index "CatalogueMenuOutlet_outletId_idx" to table: "CatalogueMenuOutlet"
 CREATE INDEX "CatalogueMenuOutlet_outletId_idx" ON "CatalogueMenuOutlet" ("outletId");
+-- Create "OutletCatalogue" table
+-- An outlet that published a menu. From then on its published menus say what it
+-- sells, and retiring them all leaves nothing on sale; an outlet without a row
+-- sells everything it offers, always. Never deleted: a menu may be unassigned or
+-- retired, and that the outlet once chose menus stays true.
+CREATE TABLE "OutletCatalogue" (
+  "outletId" text NOT NULL,
+  "merchantId" text NOT NULL,
+  "menusSince" timestamp(3) NOT NULL,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("outletId"),
+  CONSTRAINT "OutletCatalogue_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
+);
 -- Create "CatalogueMenuWindow" table
 -- When a menu is served each week, on the clock of the outlet serving it. One
 -- that closes at or before it opens closes the next day.

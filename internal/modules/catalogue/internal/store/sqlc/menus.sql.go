@@ -240,7 +240,7 @@ func (q *Queries) DatesOfMenus(ctx context.Context, menuIds []string) ([]DatesOf
 }
 
 const insertMenu = `-- name: InsertMenu :one
-INSERT INTO "CatalogueMenu" ("merchantId", "name", "merchantUpdatedAt", "createdAt", "updatedAt") VALUES ($1, $2, $3, $3, $3) RETURNING id, "merchantId", name, description, status, "alwaysOn", "imageOriginalKey", "imageKey", "imageWidth", "imageHeight", "imageBlurDataUrl", "merchantUpdatedAt", "createdAt", "updatedAt"
+INSERT INTO "CatalogueMenu" ("merchantId", "name", "merchantUpdatedAt", "createdAt", "updatedAt") VALUES ($1, $2, $3, $3, $3) RETURNING id, "merchantId", name, description, status, "alwaysOn", "imageOriginalKey", "imageKey", "imageWidth", "imageHeight", "imageBlurDataUrl", "merchantUpdatedAt", "createdAt", "updatedAt", "reviewStatus", "flagReasons", "flaggedAt", "reviewedAt", "reviewedByAdminId", "rejectionReason"
 `
 
 type InsertMenuParams struct {
@@ -267,6 +267,12 @@ func (q *Queries) InsertMenu(ctx context.Context, arg InsertMenuParams) (Catalog
 		&i.MerchantUpdatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ReviewStatus,
+		&i.FlagReasons,
+		&i.FlaggedAt,
+		&i.ReviewedAt,
+		&i.ReviewedByAdminId,
+		&i.RejectionReason,
 	)
 	return i, err
 }
@@ -313,7 +319,7 @@ func (q *Queries) ItemsOfMenus(ctx context.Context, menuIds []string) ([]ItemsOf
 }
 
 const menuForUpdate = `-- name: MenuForUpdate :one
-SELECT id, "merchantId", name, description, status, "alwaysOn", "imageOriginalKey", "imageKey", "imageWidth", "imageHeight", "imageBlurDataUrl", "merchantUpdatedAt", "createdAt", "updatedAt" FROM "CatalogueMenu" WHERE "id" = $1 AND "merchantId" = $2 FOR UPDATE
+SELECT id, "merchantId", name, description, status, "alwaysOn", "imageOriginalKey", "imageKey", "imageWidth", "imageHeight", "imageBlurDataUrl", "merchantUpdatedAt", "createdAt", "updatedAt", "reviewStatus", "flagReasons", "flaggedAt", "reviewedAt", "reviewedByAdminId", "rejectionReason" FROM "CatalogueMenu" WHERE "id" = $1 AND "merchantId" = $2 FOR UPDATE
 `
 
 type MenuForUpdateParams struct {
@@ -339,6 +345,12 @@ func (q *Queries) MenuForUpdate(ctx context.Context, arg MenuForUpdateParams) (C
 		&i.MerchantUpdatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ReviewStatus,
+		&i.FlagReasons,
+		&i.FlaggedAt,
+		&i.ReviewedAt,
+		&i.ReviewedByAdminId,
+		&i.RejectionReason,
 	)
 	return i, err
 }
@@ -397,7 +409,7 @@ func (q *Queries) MenuNameTaken(ctx context.Context, arg MenuNameTakenParams) (b
 }
 
 const menusByID = `-- name: MenusByID :many
-SELECT id, "merchantId", name, description, status, "alwaysOn", "imageOriginalKey", "imageKey", "imageWidth", "imageHeight", "imageBlurDataUrl", "merchantUpdatedAt", "createdAt", "updatedAt" FROM "CatalogueMenu" WHERE "id" = ANY($1::text[])
+SELECT id, "merchantId", name, description, status, "alwaysOn", "imageOriginalKey", "imageKey", "imageWidth", "imageHeight", "imageBlurDataUrl", "merchantUpdatedAt", "createdAt", "updatedAt", "reviewStatus", "flagReasons", "flaggedAt", "reviewedAt", "reviewedByAdminId", "rejectionReason" FROM "CatalogueMenu" WHERE "id" = ANY($1::text[])
 `
 
 func (q *Queries) MenusByID(ctx context.Context, ids []string) ([]CatalogueMenu, error) {
@@ -424,6 +436,12 @@ func (q *Queries) MenusByID(ctx context.Context, ids []string) ([]CatalogueMenu,
 			&i.MerchantUpdatedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ReviewStatus,
+			&i.FlagReasons,
+			&i.FlaggedAt,
+			&i.ReviewedAt,
+			&i.ReviewedByAdminId,
+			&i.RejectionReason,
 		); err != nil {
 			return nil, err
 		}

@@ -1,4 +1,4 @@
-h1:B0PmBwqRn8svcGNl3Ke2LuleNpkU0lv2dJKRezHzDyo=
+h1:mfNr3diCWMac3ouw2Txn+5d1HtfqWEG7Z3SRFgq3mJE=
 20261203130018_baseline.sql h1:lGJkd+urkDnpMkU32ZOmMZQ0JQqjcN2y14nLn/GAa2s=
 20261203163000_id_and_updated_at_defaults.sql h1:etFGk2Shx/RcICh9/+DOOeUD7iuIK/fh3L8EHg5ZyQU=
 20261204183815_iam_webhooks.sql h1:TNePJytWVPMRkPW3cecGMgYsaHMkm9a9QHyLCnem85w=
@@ -23,3 +23,4 @@ h1:B0PmBwqRn8svcGNl3Ke2LuleNpkU0lv2dJKRezHzDyo=
 20261227120043_catalogue_foundation.sql h1:jw/7nyEXgmPv/8XDwbrP1YqtRtleUOh8M8lNYea1o1w=
 20261227142637_offering_merchant.sql h1:jO3V3/aqDB4MG96L7GxhbBOMC4cZRUH3chY9gm7T+WE=
 20261228202009_outlet_catalogue.sql h1:CeqRKCjVitInScnDllk+8kbg2hleYF/Mq9VBx/DBPCg=
+20261228231018_customer_menus.sql h1:jwhl3MBSvlOr+MdcujM/8sLWDzoSna+0Q/1DPJklt7k=

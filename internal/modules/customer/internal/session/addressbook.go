@@ -32,10 +32,10 @@ const (
 	statusOutsideMarkets = "OUTSIDE_MARKETPLACE_AREA"
 )
 
-// serviceability is @repo/types' Serviceability: the geographic context of a
+// Serviceability is @repo/types' Serviceability: the geographic context of a
 // pin (Geography's destination eligibility, decision 5), never a delivery or
 // order decision. Keys in Express's order.
-type serviceability struct {
+type Serviceability struct {
 	Status            string  `json:"status"`
 	IsEligible        bool    `json:"isEligible"`
 	MarketplaceAreaID *string `json:"marketplaceAreaId"`
@@ -66,7 +66,7 @@ type address struct {
 	Longitude      float64        `json:"longitude"`
 	IsDefault      bool           `json:"isDefault"`
 	CreatedAt      httpx.Time     `json:"createdAt"`
-	Serviceability serviceability `json:"serviceability"`
+	Serviceability Serviceability `json:"serviceability"`
 	Market         *addressMarket `json:"market"`
 }
 
@@ -130,7 +130,7 @@ func (m *Contributor) addressBook(ctx context.Context, customerID string) (addre
 			ID: r.ID, Label: text(r.Label), AddressLine1: r.AddressLine1, AddressLine2: text(r.AddressLine2),
 			City: r.City, PostalCode: text(r.PostalCode), CountryID: r.CountryId,
 			Latitude: r.Latitude, Longitude: r.Longitude,
-			CreatedAt: httpx.Time(r.CreatedAt.Time), Serviceability: describe(policies[i]), Market: am,
+			CreatedAt: httpx.Time(r.CreatedAt.Time), Serviceability: Describe(policies[i]), Market: am,
 		})
 		areaID := ""
 		if am != nil {
@@ -161,17 +161,17 @@ func (m *Contributor) addressBook(ctx context.Context, customerID string) (addre
 	return book, nil
 }
 
-// describe composes Geography's point policy for a pin into the address's
+// Describe composes Geography's point policy for a pin into the address's
 // serviceability: Geography's own strongest reason, never one derived here.
 // The zone is named only when it is active (a draft zone's name is
 // internal); the country is the placement area's.
-func describe(r geography.PointResult) serviceability {
+func Describe(r geography.PointResult) Serviceability {
 	d := r.DestinationEligibility
 	if d == nil || r.Placement.MarketplaceAreaID == "" {
-		return serviceability{Status: statusOutsideMarkets}
+		return Serviceability{Status: statusOutsideMarkets}
 	}
 	p := r.Placement
-	s := serviceability{Status: statusEligible, IsEligible: d.Allowed,
+	s := Serviceability{Status: statusEligible, IsEligible: d.Allowed,
 		MarketplaceAreaID: &p.MarketplaceAreaID, MarketName: &p.AreaPublicName, CountryID: &p.CountryID}
 	if !d.Allowed {
 		s.Status = string(d.Reasons[0])

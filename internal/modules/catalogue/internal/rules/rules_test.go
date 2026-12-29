@@ -301,7 +301,9 @@ func TestOfferingControls(t *testing.T) {
 		"DISH_UNDER_REVIEW":  on.Blockers(with(func(i *Item) { i.Review = Flagged })),
 		"DISH_SENT_BACK":     on.Blockers(with(func(i *Item) { i.Review = ManuallyRejected })),
 		"OPTIONS_UNRESOLVED": on.Blockers(with(func(i *Item) { i.GroupUnsolved = true })),
-		"COMBO_NOT_ON_SALE":  on.Blockers(with(func(i *Item) { i.Combo = true })),
+		"COMBO_INCOMPLETE":   on.Blockers(with(func(i *Item) { i.Incomplete = true })),
+		"NOT_ON_MENU":        on.Blockers(with(func(i *Item) { i.OffMenu = true })),
+		"SECTION_HIDDEN":     on.Blockers(with(func(i *Item) { i.SectionHidden = true })),
 	} {
 		if strings.Join(got, ",") != want {
 			t.Errorf("%v, want %q", got, want)

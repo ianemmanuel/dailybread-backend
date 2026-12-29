@@ -12,8 +12,10 @@ import (
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/images"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/rules"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/serving"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/schedule"
 )
 
 // Ref names something.
@@ -126,6 +128,11 @@ type OfferingView struct {
 	SectionID     *string      `json:"sectionId"`
 	AdminStatus   string       `json:"adminStatus"`
 	PendingChange *PendingView `json:"pendingChange"`
+	// Blockers is why customers are not shown it here; none when they are.
+	Blockers []string `json:"blockers"`
+	// Serving is when the outlet's menus serve it; always, where it has none. null
+	// while the outlet has no clock, or customers are not shown it.
+	Serving *serving.Serving `json:"serving"`
 }
 
 // SlotView is one part of a combo.
@@ -225,6 +232,22 @@ func (e *Env) Views(ctx context.Context, q *sqlc.Queries, ids []string, outlets 
 		waiting[[2]string{p.MenuItemId.String, p.OutletId.String}] = &v
 	}
 	by, now := map[string]*ItemView{}, e.Now()
+	offerings := []string{}
+	for _, i := range items {
+		for _, o := range i.Offerings {
+			if _, shown := names[o.OutletId]; shown {
+				offerings = append(offerings, o.ID)
+			}
+		}
+	}
+	placed, err := Placements(ctx, q, offerings)
+	if err != nil {
+		return nil, err
+	}
+	served, err := servedAt(ctx, q, outlets, now)
+	if err != nil {
+		return nil, err
+	}
 	for _, i := range items {
 		r := i.Row
 		v := &ItemView{ID: r.ID, Name: r.Name, Description: Str(r.Description), PortionSize: Str(r.PortionSize), Ingredients: Str(r.Ingredients),
@@ -256,7 +279,11 @@ func (e *Env) Views(ctx context.Context, q *sqlc.Queries, ids []string, outlets 
 			if name, shown := names[o.OutletId]; shown {
 				x := OfferingView{ID: o.ID, OutletID: o.OutletId, OutletName: name, Price: RuleOf(o), ListPriceMinor: RuleOf(o).List(int(r.BasePriceMinor)),
 					IsAvailable: Has(o, now), Missing: i.Missing(o.OutletId, now), SectionID: Str(o.SectionId), AdminStatus: string(o.AdminStatus),
-					PendingChange: waiting[[2]string{r.ID, o.OutletId}]}
+					PendingChange: waiting[[2]string{r.ID, o.OutletId}], Blockers: i.Blockers(o, placed[o.ID])}
+				if at := served[o.OutletId]; at != nil && len(x.Blockers) == 0 {
+					s := at(r.ID)
+					x.Serving = &s
+				}
 				if !x.IsAvailable {
 					x.SoldOutUntil = Time(o.SoldOutUntil)
 				}
@@ -293,6 +320,28 @@ func (e *Env) Views(ctx context.Context, q *sqlc.Queries, ids []string, outlets 
 	for _, id := range ids {
 		if v := by[id]; v != nil {
 			out = append(out, *v)
+		}
+	}
+	return out, nil
+}
+
+// servedAt is when the menus of each outlet serve an item, for those with a clock.
+func servedAt(ctx context.Context, q *sqlc.Queries, outlets []Outlet, now time.Time) (map[string]func(itemID string) serving.Serving, error) {
+	ids := make([]string, len(outlets))
+	for i, o := range outlets {
+		ids[i] = o.ID
+	}
+	menus, err := serving.Load(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]func(string) serving.Serving{}
+	for _, o := range outlets {
+		if o.Timezone == nil {
+			continue
+		}
+		if loc, err := schedule.Location(*o.Timezone); err == nil {
+			out[o.ID] = serving.Clock{At: now, Loc: loc}.Served(menus[o.ID])
 		}
 	}
 	return out, nil

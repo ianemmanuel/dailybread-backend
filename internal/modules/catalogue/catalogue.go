@@ -1,8 +1,9 @@
 // Package catalogue is Menu & Catalogue (docs/menu, docs/catalogue.md): what a
 // merchant sells (menu items, combos, their groups and add-ons), at which outlets
 // and for which price, on which menus and when, and the platform's review of it. It is the only writer of the
-// catalogue tables (docs/table-ownership.md); the Express backend reads them for
-// the storefront, carts and offers until those move.
+// catalogue tables (docs/table-ownership.md). What customers are shown of it is
+// Shelves; the Express backend reads a few of the tables for the offers a merchant
+// writes there.
 //
 // This root package is the module's contract and wiring only (Go ADR-0001 rule
 // 1); the implementation is in internal/.
@@ -22,8 +23,10 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/moderation"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/offerings"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/outletmenu"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/rules"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/scheduled"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/sections"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/shelf"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/storefront"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/taxonomy"
@@ -157,6 +160,7 @@ func (m *Module) merchantRoutes(r httpx.Routes) {
 	r.Merchant.Handle("GET"+p+"/menus/{menuId}", read, n.Get)
 	r.Merchant.Handle("PUT"+p+"/menus/{menuId}", author, n.Update)
 	r.Merchant.Handle("POST"+p+"/menus/{menuId}/status", author, n.SetStatus)
+	r.Merchant.Handle("POST"+p+"/menus/{menuId}/status/impact", author, n.Impact)
 
 	r.Merchant.Handle("GET"+p+"/scheduled-changes", read, c.List)
 	r.Merchant.Handle("POST"+p+"/scheduled-changes", author, c.Create)
@@ -202,6 +206,10 @@ func (m *Module) adminRoutes(r httpx.Routes) {
 	r.Admin.Handle("POST"+p+"/add-ons/{addOnId}/approve", moderate, h.ApproveAddOn)
 	r.Admin.Handle("POST"+p+"/add-ons/{addOnId}/send-back", moderate, h.SendBackAddOn)
 
+	r.Admin.Handle("GET"+p+"/labels", read, h.Labels)
+	r.Admin.Handle("POST"+p+"/labels/{kind}/{labelId}/approve", moderate, h.ApproveLabel)
+	r.Admin.Handle("POST"+p+"/labels/{kind}/{labelId}/send-back", moderate, h.SendBackLabel)
+
 	r.Admin.Handle("GET"+p+"/offerings", read, h.Offerings)
 	r.Admin.Handle("GET"+p+"/offerings/{offeringId}", read, h.Offering)
 	r.Admin.Handle("POST"+p+"/offerings/{offeringId}/hide", moderate, h.Control("hide"))
@@ -239,6 +247,12 @@ func (m *Module) RunScheduledChanges(ctx context.Context) (made, failed int, err
 	return (&scheduled.Handlers{Env: m.env}).Run(ctx)
 }
 
+// ScreenLabels screens the names of menus and sections written before they were
+// screened (cmd/screenlabels): once, at the release that shows menus.
+func (m *Module) ScreenLabels(ctx context.Context) (screened, held int, err error) {
+	return (&moderation.Handlers{Env: m.env}).ScreenLabels(ctx)
+}
+
 // HasFlaggedMeals implements iam.MealNavFlags.
 func (m *Module) HasFlaggedMeals(ctx context.Context, countryIDs []string) (bool, error) {
 	return m.flags.HasFlaggedMeals(ctx, countryIDs)
@@ -246,16 +260,77 @@ func (m *Module) HasFlaggedMeals(ctx context.Context, countryIDs []string) (bool
 
 // SellableListings counts the offerings a customer could be shown at each
 // outlet, by outlet id (menu architecture §11.2); one with none is absent. One
-// sold out for today still counts, a combo does not yet, and every offering has a
-// price. Read on db.
+// sold out for today still counts, and one outside the hours of its menus: it
+// never looks at a clock. Read on db.
 func (*Module) SellableListings(ctx context.Context, db DB, outletIDs []string) (map[string]int, error) {
 	return store.SellableListings(ctx, db, outletIDs)
 }
 
-// OutletCuisines are the ids of the cuisines of the items each outlet offers,
+// OutletCuisines are the ids of the cuisines of what each outlet lists,
 // by outlet id. Read on db.
 func (*Module) OutletCuisines(ctx context.Context, db DB, outletIDs []string) (map[string][]string, error) {
 	return store.OutletCuisines(ctx, db, outletIDs)
+}
+
+// What customers are shown (package shelf).
+type (
+	ShelfAsk      = shelf.Ask
+	ShelfPlace    = shelf.Place
+	Shelf         = shelf.Outlet
+	ShelfMenu     = shelf.Menu
+	ShelfSection  = shelf.Section
+	ShelfItem     = shelf.Item
+	ShelfGroup    = shelf.Group
+	ShelfChoice   = shelf.Choice
+	ShelfSlot     = shelf.Slot
+	ShelfPick     = shelf.Pick
+	ShelfImage    = shelf.Image
+	ShelfServing  = shelf.Serving
+	ShelfAllergen = shelf.Allergen
+	Tag           = shelf.Tag
+	PricedItem    = shelf.PricedItem
+)
+
+// The headings of what is in no section, and of words that are held.
+const Unsectioned = rules.Unsectioned
+
+// Shelves is what customers are shown at outlets, by outlet id, and what can be
+// had of it at an instant; an outlet with nothing listable is absent. Read on db.
+func (m *Module) Shelves(ctx context.Context, db DB, ask ShelfAsk) (map[string]Shelf, error) {
+	return shelf.Reader{Images: m.env.Images}.Read(ctx, db, ask)
+}
+
+// OutletOfOffering is the outlet an offering is at; "" when there is none.
+func (*Module) OutletOfOffering(ctx context.Context, db DB, offeringID string) (string, error) {
+	return shelf.OutletOf(ctx, db, offeringID)
+}
+
+// Cuisines names cuisines, by id. Read on db.
+func (*Module) Cuisines(ctx context.Context, db DB, ids []string) (map[string]Tag, error) {
+	return shelf.Cuisines(ctx, db, ids)
+}
+
+// DietaryTags names dietary tags, by id. Read on db.
+func (*Module) DietaryTags(ctx context.Context, db DB, ids []string) (map[string]Tag, error) {
+	return shelf.DietaryTags(ctx, db, ids)
+}
+
+// PricedItems are a merchant's own items with what each outlet lists them at, in
+// the order asked; one that is not the merchant's is absent. Read on db.
+func (*Module) PricedItems(ctx context.Context, db DB, merchantID string, itemIDs []string) ([]PricedItem, error) {
+	return shelf.PricedItems(ctx, db, merchantID, itemIDs)
+}
+
+// AllergensApproved is whether the country's allergen list stands approved. Read
+// on db.
+func (*Module) AllergensApproved(ctx context.Context, db DB, countryID string) (bool, error) {
+	return taxonomy.Approved(ctx, db, countryID)
+}
+
+// HoldAllergenApproval is the same, asked in a transaction: until that ends,
+// nobody ends the approval.
+func (*Module) HoldAllergenApproval(ctx context.Context, tx DB, countryID string) (bool, error) {
+	return taxonomy.Hold(ctx, tx, countryID)
 }
 
 var _ iam.MealNavFlags = (*Module)(nil)
