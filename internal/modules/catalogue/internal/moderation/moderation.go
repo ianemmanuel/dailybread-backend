@@ -19,6 +19,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/storefront"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/reasons"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
 
@@ -138,8 +139,8 @@ func (h *Handlers) photo(key string) *string {
 
 // ─── Reasons ─────────────────────────────────────────────────────────────────
 
-// The actions a governed reason justifies: each is its audit verb, as
-// AdminActionReason.appliesTo stores it and the ERP offers it (MealReasonActions).
+// The actions a governed reason justifies: each is its audit verb, as the reasons
+// module knows it (docs/reasons.md).
 const (
 	sendBackItem  = "menu_item.sent_back"
 	banItem       = "menu_item.banned"
@@ -151,11 +152,7 @@ const (
 
 var reasonActions = []string{sendBackItem, banItem, suspendItem, sendBackGroup, hideOffering, suspendOffer}
 
-const (
-	otherReason  = "OTHER"
-	otherAtLeast = 20
-	reasonText   = 1000
-)
+const reasonText = 1000
 
 // verdict is the body of every decision: the state the admin was looking at, and
 // a reason where the action needs one.
@@ -195,46 +192,13 @@ func decide(w http.ResponseWriter, r *http.Request) (verdict, error) {
 }
 
 // reason is a snapshot of why: a later edit of the library never rewrites what
-// an action was justified by. The shape is the audit trail's.
-type reason struct {
-	ReasonID        *string `json:"reasonId"`
-	Code            string  `json:"code"`
-	Label           string  `json:"label"`
-	MerchantMessage string  `json:"merchantMessage"`
-	IsOther         bool    `json:"isOther"`
-}
+// an action was justified by.
+type reason = reasons.Reason
 
-// choose checks the reason of an action on a target in a country. A reason of the
-// library brings its own explanation for the merchant; "Other" needs one written,
-// and is not for a market admin, who escalates instead.
-func choose(ctx context.Context, q *sqlc.Queries, a admin, b verdict, action, countryID string) (reason, error) {
-	switch b.ReasonCode {
-	case "":
-		return reason{}, refuse(http.StatusBadRequest, "REASON_REQUIRED", "Choose a reason for this action")
-	case otherReason:
-		if !a.scope.IsCountryWide() {
-			return reason{}, refuse(http.StatusForbidden, "OTHER_REASON_NOT_ALLOWED", "Market admins choose a predefined reason. If none fits, escalate to a country admin.")
-		}
-		if len([]rune(b.MerchantMessage)) < otherAtLeast {
-			return reason{}, refuse(http.StatusBadRequest, "OTHER_NEEDS_EXPLANATION", `"Other" needs an explanation for the merchant of at least 20 characters`)
-		}
-		return reason{Code: otherReason, Label: "Other", MerchantMessage: b.MerchantMessage, IsOther: true}, nil
-	}
-	if b.MerchantMessage != "" {
-		return reason{}, refuse(http.StatusBadRequest, "MERCHANT_MESSAGE_ONLY_FOR_OTHER", `A predefined reason carries its own explanation; only "Other" takes one`)
-	}
-	row, err := q.ActionReasonByCode(ctx, sqlc.ActionReasonByCodeParams{Code: b.ReasonCode, CountryID: countryID})
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return reason{}, refuse(http.StatusBadRequest, "INVALID_REASON_CODE", "Unknown or inactive reason")
-	case err != nil:
-		return reason{}, err
-	case !slices.Contains(row.AppliesTo, action):
-		return reason{}, refuse(http.StatusBadRequest, "REASON_NOT_APPLICABLE", `"`+row.Label+`" is not a reason for this action`)
-	case strings.TrimSpace(row.Description) == "":
-		return reason{}, refuse(http.StatusBadRequest, "REASON_HAS_NO_EXPLANATION", `"`+row.Label+`" has no merchant explanation configured`)
-	}
-	return reason{ReasonID: &row.ID, Code: row.Code, Label: row.Label, MerchantMessage: strings.TrimSpace(row.Description)}, nil
+// choose checks the reason of an action on a target in a country: the rule is the
+// reasons module's, one for the whole platform.
+func (h *Handlers) choose(ctx context.Context, c *core.Change, a admin, b verdict, action, countryID string) (reason, error) {
+	return h.Reasons.Resolve(ctx, c.Tx.Tx, reasons.Choice{Action: action, CountryID: countryID, Code: b.ReasonCode, Words: b.MerchantMessage, Scope: a.scope})
 }
 
 // noted is the metadata of a decision.

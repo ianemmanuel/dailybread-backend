@@ -55,36 +55,28 @@ SELECT @profile_id, x FROM unnest(@ids::text[]) AS x;
 INSERT INTO "MerchantProfileBusinessCategory" ("merchantProfileId", "businessCategoryId")
 SELECT @profile_id, x FROM unnest(@ids::text[]) AS x;
 
--- name: ProfileCuisines :many
-SELECT c."id", c."slug", c."name", c."description"
-FROM "MerchantProfileCuisine" pc JOIN "Cuisine" c ON c."id" = pc."cuisineId"
-WHERE pc."merchantProfileId" = @profile_id
-ORDER BY c."name", c."id";
+-- name: ProfileCuisineIDs :many
+SELECT "cuisineId" FROM "MerchantProfileCuisine" WHERE "merchantProfileId" = @profile_id;
 
--- name: ProfileDietaryTags :many
-SELECT t."id", t."slug", t."name", t."description"
-FROM "MerchantProfileDietaryTag" pt JOIN "DietaryTag" t ON t."id" = pt."dietaryTagId"
-WHERE pt."merchantProfileId" = @profile_id
-ORDER BY t."name", t."id";
+-- name: ProfileDietaryTagIDs :many
+SELECT "dietaryTagId" FROM "MerchantProfileDietaryTag" WHERE "merchantProfileId" = @profile_id;
+
+-- name: ProfilesIn :one
+-- The merchants of the countries (NULL: of every one) that have a profile.
+SELECT count(*)::int FROM "MerchantProfile" p JOIN "MerchantAccount" a ON a."id" = p."merchantAccountId"
+WHERE a."deletedAt" IS NULL AND (sqlc.narg(countries)::text[] IS NULL OR a."countryId" = ANY(sqlc.narg(countries)::text[]));
+
+-- name: ProfileTagCounts :many
+SELECT x."tagId"::text AS "tagId", count(*)::int AS "profiles" FROM (
+    SELECT c."merchantProfileId", c."cuisineId" AS "tagId" FROM "MerchantProfileCuisine" c
+    UNION ALL SELECT d."merchantProfileId", d."dietaryTagId" FROM "MerchantProfileDietaryTag" d
+) x JOIN "MerchantProfile" p ON p."id" = x."merchantProfileId" JOIN "MerchantAccount" a ON a."id" = p."merchantAccountId"
+WHERE a."deletedAt" IS NULL AND (sqlc.narg(countries)::text[] IS NULL OR a."countryId" = ANY(sqlc.narg(countries)::text[]))
+GROUP BY x."tagId";
 
 -- name: ProfileBusinessCategoryIDs :many
 SELECT "businessCategoryId" FROM "MerchantProfileBusinessCategory"
 WHERE "merchantProfileId" = @profile_id ORDER BY "businessCategoryId";
-
--- name: AvailableCuisines :many
--- Active in the catalogue AND switched on for the merchant's country.
-SELECT c."id", c."slug", c."name", c."description"
-FROM "Cuisine" c
-WHERE c."deletedAt" IS NULL AND c."status" = 'ACTIVE'
-  AND EXISTS (SELECT 1 FROM "CuisineCountry" k WHERE k."cuisineId" = c."id" AND k."countryId" = @country_id AND k."status" = 'ACTIVE')
-ORDER BY c."name", c."id";
-
--- name: AvailableDietaryTags :many
-SELECT t."id", t."slug", t."name", t."description"
-FROM "DietaryTag" t
-WHERE t."deletedAt" IS NULL AND t."status" = 'ACTIVE'
-  AND EXISTS (SELECT 1 FROM "DietaryTagCountry" k WHERE k."dietaryTagId" = t."id" AND k."countryId" = @country_id AND k."status" = 'ACTIVE')
-ORDER BY t."name", t."id";
 
 -- name: AvailableBusinessCategories :many
 SELECT bc."id", bc."code", bc."name", bc."slug", bc."description"
@@ -114,4 +106,3 @@ WHERE "id" = @id;
 
 -- name: MerchantCountryForAdmin :one
 SELECT "id", "countryId", "legalBusinessName" FROM "MerchantAccount" WHERE "id" = @merchant_id AND "deletedAt" IS NULL;
-

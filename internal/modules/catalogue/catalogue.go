@@ -16,6 +16,7 @@ import (
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/addons"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/core"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/foodtags"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/groups"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/images"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/items"
@@ -41,6 +42,7 @@ type (
 	Merchants = core.Merchants
 	Geography = core.Geography
 	Admins    = core.Admins
+	Reasons   = core.Reasons
 	Member    = core.Member
 	Outlet    = core.Outlet
 	Country   = core.Country
@@ -97,6 +99,9 @@ func (m *Module) UseGeography(g Geography) { m.env.Geography = g }
 // UseAdmins wires IAM.
 func (m *Module) UseAdmins(a Admins) { m.env.Admins = a }
 
+// UseReasons wires the platform's controlled reasons.
+func (m *Module) UseReasons(x Reasons) { m.env.Reasons = x }
+
 // UsePolicies wires who may call the merchant app's routes.
 func (m *Module) UsePolicies(p Policies) { m.policies = p }
 
@@ -114,6 +119,9 @@ func (*Module) Name() string { return "catalogue" }
 func (m *Module) RegisterRoutes(r httpx.Routes) {
 	m.merchantRoutes(r)
 	m.adminRoutes(r)
+	c := foodtags.Handlers{Env: m.env, Kind: foodtags.Cuisine}
+	r.Customer.Handle("GET /api/customer/v1/catalog/cuisines", auth.Public, c.PublicList)
+	r.Customer.Handle("GET /api/customer/v1/catalog/cuisines/{slug}", auth.Public, c.PublicGet)
 }
 
 func (m *Module) merchantRoutes(r httpx.Routes) {
@@ -221,6 +229,8 @@ func (m *Module) adminRoutes(r httpx.Routes) {
 	r.Admin.Handle("GET"+p+"/menus", read, h.Menus)
 	r.Admin.Handle("GET"+p+"/menus/{menuId}", read, h.Menu)
 	r.Admin.Handle("GET"+p+"/scheduled-changes", read, h.ScheduledChanges)
+	r.Admin.Handle("GET"+p+"/history/{kind}", read, h.Histories)
+	r.Admin.Handle("GET"+p+"/history/{kind}/{id}", read, h.History)
 	r.Admin.Handle("GET"+p+"/escalations", read, h.Escalations)
 	r.Admin.Handle("POST"+p+"/escalations/{id}/resolve", moderate, h.Resolve)
 
@@ -228,6 +238,25 @@ func (m *Module) adminRoutes(r httpx.Routes) {
 	r.Admin.Handle("GET"+p+"/item-types", lists, t.ItemTypes)
 	r.Admin.Handle("POST"+p+"/item-types", change, t.CreateItemType)
 	r.Admin.Handle("PATCH"+p+"/item-types/{typeId}", change, t.UpdateItemType)
+	r.Admin.Handle("GET"+p+"/dish-types", lists, t.DishTypes)
+	r.Admin.Handle("POST"+p+"/dish-types", change, t.CreateDishType)
+	r.Admin.Handle("PUT"+p+"/dish-types/order", change, t.OrderDishTypes)
+	r.Admin.Handle("PATCH"+p+"/dish-types/{typeId}", change, t.UpdateDishType)
+	for path, kind := range map[string]foodtags.Kind{"cuisines": foodtags.Cuisine, "dietary-tags": foodtags.Dietary} {
+		f, q := foodtags.Handlers{Env: m.env, Kind: kind}, p+"/"+path
+		r.Admin.Handle("GET"+q, lists, f.List)
+		r.Admin.Handle("POST"+q, change, f.Create)
+		r.Admin.Handle("GET"+q+"/adoption", lists, f.Adoption)
+		r.Admin.Handle("GET"+q+"/{tagId}", lists, f.Get)
+		r.Admin.Handle("PATCH"+q+"/{tagId}", change, f.Update)
+		r.Admin.Handle("PUT"+q+"/{tagId}/countries/{countryId}", change, f.Offer)
+		r.Admin.Handle("PUT"+p+"/countries/{countryId}/"+path, change, f.OfferAll)
+		if kind == foodtags.Cuisine {
+			r.Admin.Handle("POST"+q+"/{tagId}/image/uploads", change, f.Upload)
+			r.Admin.Handle("PUT"+q+"/{tagId}/image", change, f.SetImage)
+			r.Admin.Handle("DELETE"+q+"/{tagId}/image", change, f.RemoveImage)
+		}
+	}
 	r.Admin.Handle("GET"+p+"/allergens", lists, t.Allergens)
 	r.Admin.Handle("POST"+p+"/allergens", change, t.CreateAllergen)
 	r.Admin.Handle("PATCH"+p+"/allergens/{allergenId}", change, t.UpdateAllergen)
@@ -251,6 +280,13 @@ func (m *Module) RunScheduledChanges(ctx context.Context) (made, failed int, err
 // screened (cmd/screenlabels): once, at the release that shows menus.
 func (m *Module) ScreenLabels(ctx context.Context) (screened, held int, err error) {
 	return (&moderation.Handlers{Env: m.env}).ScreenLabels(ctx)
+}
+
+// PurgeStorefront asks, in the caller's transaction, for the customer app to stop
+// showing what it kept of a merchant: whether it or one of its outlets may be shown
+// changed.
+func (*Module) PurgeStorefront(ctx context.Context, tx DB, merchantID string) error {
+	return storefront.PurgeIn(ctx, tx, merchantID)
 }
 
 // HasFlaggedMeals implements iam.MealNavFlags.
@@ -288,6 +324,7 @@ type (
 	ShelfServing  = shelf.Serving
 	ShelfAllergen = shelf.Allergen
 	Tag           = shelf.Tag
+	DescribedTag  = shelf.DescribedTag
 	PricedItem    = shelf.PricedItem
 )
 
@@ -308,6 +345,18 @@ func (*Module) OutletOfOffering(ctx context.Context, db DB, offeringID string) (
 // Cuisines names cuisines, by id. Read on db.
 func (*Module) Cuisines(ctx context.Context, db DB, ids []string) (map[string]Tag, error) {
 	return shelf.Cuisines(ctx, db, ids)
+}
+
+// TagsOffered are the cuisines and the dietary tags a country offers its
+// merchants, by name. Read on db.
+func (*Module) TagsOffered(ctx context.Context, db DB, countryID string) (cuisines, dietary []DescribedTag, err error) {
+	return shelf.TagsOffered(ctx, db, countryID)
+}
+
+// TagsByID are cuisines and dietary tags, by name, withdrawn ones too: what chose
+// one keeps it. Read on db.
+func (*Module) TagsByID(ctx context.Context, db DB, ids []string) ([]DescribedTag, error) {
+	return shelf.TagsByID(ctx, db, ids)
 }
 
 // DietaryTags names dietary tags, by id. Read on db.

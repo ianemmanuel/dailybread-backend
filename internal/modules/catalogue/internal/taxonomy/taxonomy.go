@@ -1,5 +1,5 @@
-// Package taxonomy is the platform's lists a merchant chooses from: item types
-// and allergens, and which allergens each country's law asks for, approved with
+// Package taxonomy is the platform's lists a merchant chooses from: item types,
+// dish types and allergens, and which allergens each country's law asks for, approved with
 // the source relied on (menu architecture §5.2, §5.3). Entries are withdrawn by
 // status and never deleted.
 package taxonomy
@@ -59,7 +59,7 @@ type entry struct {
 	Description *string `json:"description,omitempty"`
 	Position    int     `json:"position"`
 	Status      string  `json:"status"`
-	// UsedBy: how many live items have the type, or how many countries list the allergen.
+	// UsedBy: how many live items have the type or the dish type, or how many countries list the allergen.
 	UsedBy    int        `json:"usedBy"`
 	UpdatedAt httpx.Time `json:"updatedAt"`
 }

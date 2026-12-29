@@ -10,6 +10,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/reviewtest"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/testdb"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/reasons"
 )
 
 type appFx struct {
@@ -24,7 +25,7 @@ func newAppFx(t *testing.T, db store.TxDB) *appFx {
 	f := reviewtest.New(t, db)
 	g := &regGeo{allowed: true}
 	k := &Kind{Reg: &Registration{Store: f.Store, Geography: g, Now: f.Now}, Documents: f.Docs}
-	out := &appFx{Fx: f, geo: g, h: &Applications{Kind: k, Admins: f.Admins}, e: &review.Engine{Store: f.Store, Kind: k, Documents: f.Docs, Admins: f.Admins, Now: f.Now}}
+	out := &appFx{Fx: f, geo: g, h: &Applications{Kind: k, Admins: f.Admins}, e: &review.Engine{Reasons: reasons.New(nil, nil), Store: f.Store, Kind: k, Documents: f.Docs, Admins: f.Admins, Now: f.Now}}
 	out.format = f.One(`INSERT INTO "OperatingFormat" ("code","name") VALUES ('ZZ_KITCHEN','ZZ Kitchen') RETURNING "id"`)
 	f.Exec(`INSERT INTO "OperatingFormatCountry" ("operatingFormatId","countryId","status") VALUES ($1,$2,'ACTIVE')`, out.format, f.Country)
 	out.permit = f.DocType("OUTLET", "CRITICAL", true)

@@ -185,6 +185,12 @@ func (*Module) CountryNames(ctx context.Context, db DB, ids []string) (map[strin
 	return store.CountryNames(ctx, db, ids)
 }
 
+// CustomerCountries are the countries customers can order in: active, and ready
+// for customers.
+func (*Module) CustomerCountries(ctx context.Context, db DB) ([]string, error) {
+	return store.CustomerCountries(ctx, db)
+}
+
 // CityNames names cities; an unknown one is absent.
 func (*Module) CityNames(ctx context.Context, db DB, ids []string) (map[string]string, error) {
 	return store.CityNames(ctx, db, ids)

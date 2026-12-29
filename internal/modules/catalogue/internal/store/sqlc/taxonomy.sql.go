@@ -349,6 +349,134 @@ func (q *Queries) DietaryTagsOffered(ctx context.Context, countryID string) ([]D
 	return items, nil
 }
 
+const dishTypeForUpdate = `-- name: DishTypeForUpdate :one
+SELECT id, code, name, description, position, status, "createdAt", "updatedAt" FROM "DishType" WHERE "id" = $1 FOR UPDATE
+`
+
+func (q *Queries) DishTypeForUpdate(ctx context.Context, id string) (DishType, error) {
+	row := q.db.QueryRow(ctx, dishTypeForUpdate, id)
+	var i DishType
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Name,
+		&i.Description,
+		&i.Position,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const dishTypes = `-- name: DishTypes :many
+SELECT t.id, t.code, t.name, t.description, t.position, t.status, t."createdAt", t."updatedAt", (SELECT count(*) FROM "MenuItemDishType" x JOIN "MenuItem" i ON i."id" = x."menuItemId" WHERE x."dishTypeId" = t."id" AND i."deletedAt" IS NULL)::int AS "items"
+FROM "DishType" t ORDER BY t."position", t."name", t."id"
+`
+
+type DishTypesRow struct {
+	ID          string
+	Code        string
+	Name        string
+	Description pgtype.Text
+	Position    int32
+	Status      TaxonomyStatus
+	CreatedAt   pgtype.Timestamp
+	UpdatedAt   pgtype.Timestamp
+	Items       int32
+}
+
+func (q *Queries) DishTypes(ctx context.Context) ([]DishTypesRow, error) {
+	rows, err := q.db.Query(ctx, dishTypes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DishTypesRow
+	for rows.Next() {
+		var i DishTypesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Name,
+			&i.Description,
+			&i.Position,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Items,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const dishTypesChoosable = `-- name: DishTypesChoosable :many
+SELECT t."id" FROM "DishType" t WHERE t."id" = ANY($1::text[])
+  AND (t."status" = 'ACTIVE' OR EXISTS (SELECT 1 FROM "MenuItemDishType" x WHERE x."dishTypeId" = t."id" AND x."menuItemId" = $2)) FOR SHARE OF t
+`
+
+type DishTypesChoosableParams struct {
+	Ids    []string
+	ItemID string
+}
+
+// Held, so that none is withdrawn while an item takes it. One the item has may stay.
+func (q *Queries) DishTypesChoosable(ctx context.Context, arg DishTypesChoosableParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, dishTypesChoosable, arg.Ids, arg.ItemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const dishTypesOffered = `-- name: DishTypesOffered :many
+SELECT "id", "name", "description" FROM "DishType" WHERE "status" = 'ACTIVE' ORDER BY "position", "name", "id"
+`
+
+type DishTypesOfferedRow struct {
+	ID          string
+	Name        string
+	Description pgtype.Text
+}
+
+func (q *Queries) DishTypesOffered(ctx context.Context) ([]DishTypesOfferedRow, error) {
+	rows, err := q.db.Query(ctx, dishTypesOffered)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DishTypesOfferedRow
+	for rows.Next() {
+		var i DishTypesOfferedRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Description); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const endAllergenReview = `-- name: EndAllergenReview :exec
 UPDATE "CountryAllergenReview" SET "endedAt" = $1::timestamp, "updatedAt" = $1::timestamp WHERE "id" = $2
 `
@@ -418,6 +546,39 @@ func (q *Queries) InsertAllergenReview(ctx context.Context, arg InsertAllergenRe
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const insertDishType = `-- name: InsertDishType :one
+INSERT INTO "DishType" ("code", "name", "description", "position", "createdAt", "updatedAt")
+VALUES ($1, $2, $3, (SELECT COALESCE(max(t."position"), -1) + 1 FROM "DishType" t), $4, $4) RETURNING id, code, name, description, position, status, "createdAt", "updatedAt"
+`
+
+type InsertDishTypeParams struct {
+	Code        string
+	Name        string
+	Description pgtype.Text
+	Now         pgtype.Timestamp
+}
+
+func (q *Queries) InsertDishType(ctx context.Context, arg InsertDishTypeParams) (DishType, error) {
+	row := q.db.QueryRow(ctx, insertDishType,
+		arg.Code,
+		arg.Name,
+		arg.Description,
+		arg.Now,
+	)
+	var i DishType
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Name,
+		&i.Description,
+		&i.Position,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const insertItemType = `-- name: InsertItemType :one
@@ -531,6 +692,16 @@ func (q *Queries) LockCountryAllergens(ctx context.Context, countryID string) er
 	return err
 }
 
+const lockDishTypes = `-- name: LockDishTypes :exec
+SELECT pg_advisory_xact_lock(hashtext('catalogue:dish-types'))
+`
+
+// Two of one name are told apart by nothing: one is added or renamed at a time.
+func (q *Queries) LockDishTypes(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockDishTypes)
+	return err
+}
+
 const openAllergenReview = `-- name: OpenAllergenReview :one
 SELECT id, "countryId", source, "approvedByAdminId", "approvedAt", "endedAt", "createdAt", "updatedAt" FROM "CountryAllergenReview" WHERE "countryId" = $1 AND "endedAt" IS NULL
 `
@@ -565,6 +736,59 @@ func (q *Queries) RemoveCountryAllergens(ctx context.Context, arg RemoveCountryA
 	return err
 }
 
+const reorderDishTypes = `-- name: ReorderDishTypes :exec
+UPDATE "DishType" t SET "position" = (o."n" - 1)::int, "updatedAt" = GREATEST($1, t."updatedAt" + interval '1 millisecond')
+FROM unnest($2::text[]) WITH ORDINALITY AS o("id", "n") WHERE t."id" = o."id" AND t."position" <> o."n" - 1
+`
+
+type ReorderDishTypesParams struct {
+	Now pgtype.Timestamp
+	Ids []string
+}
+
+func (q *Queries) ReorderDishTypes(ctx context.Context, arg ReorderDishTypesParams) error {
+	_, err := q.db.Exec(ctx, reorderDishTypes, arg.Now, arg.Ids)
+	return err
+}
+
+const tagsByID = `-- name: TagsByID :many
+SELECT "id", "slug", "name", "description" FROM "Cuisine" WHERE "id" = ANY($1::text[])
+UNION ALL SELECT "id", "slug", "name", "description" FROM "DietaryTag" WHERE "id" = ANY($1::text[])
+ORDER BY 3, 1
+`
+
+type TagsByIDRow struct {
+	ID          string
+	Slug        string
+	Name        string
+	Description pgtype.Text
+}
+
+func (q *Queries) TagsByID(ctx context.Context, ids []string) ([]TagsByIDRow, error) {
+	rows, err := q.db.Query(ctx, tagsByID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TagsByIDRow
+	for rows.Next() {
+		var i TagsByIDRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Name,
+			&i.Description,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateAllergen = `-- name: UpdateAllergen :one
 UPDATE "Allergen" SET "name" = $1, "description" = $2, "position" = $3, "status" = $4,
   "updatedAt" = GREATEST($5, "updatedAt" + interval '1 millisecond') WHERE "id" = $6 RETURNING id, code, name, description, position, status, "createdAt", "updatedAt"
@@ -589,6 +813,43 @@ func (q *Queries) UpdateAllergen(ctx context.Context, arg UpdateAllergenParams) 
 		arg.ID,
 	)
 	var i Allergen
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Name,
+		&i.Description,
+		&i.Position,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateDishType = `-- name: UpdateDishType :one
+UPDATE "DishType" SET "name" = $1, "description" = $2, "position" = $3, "status" = $4,
+  "updatedAt" = GREATEST($5, "updatedAt" + interval '1 millisecond') WHERE "id" = $6 RETURNING id, code, name, description, position, status, "createdAt", "updatedAt"
+`
+
+type UpdateDishTypeParams struct {
+	Name        string
+	Description pgtype.Text
+	Position    int32
+	Status      TaxonomyStatus
+	Now         pgtype.Timestamp
+	ID          string
+}
+
+func (q *Queries) UpdateDishType(ctx context.Context, arg UpdateDishTypeParams) (DishType, error) {
+	row := q.db.QueryRow(ctx, updateDishType,
+		arg.Name,
+		arg.Description,
+		arg.Position,
+		arg.Status,
+		arg.Now,
+		arg.ID,
+	)
+	var i DishType
 	err := row.Scan(
 		&i.ID,
 		&i.Code,

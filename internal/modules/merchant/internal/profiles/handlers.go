@@ -17,6 +17,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/access"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/events"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/ports"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/screening"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
@@ -35,6 +36,7 @@ var (
 type Handlers struct {
 	Store   *store.Store
 	Objects ObjectStore
+	Tags    ports.FoodTags
 	Now     func() time.Time
 }
 
@@ -91,7 +93,7 @@ func load(ctx context.Context, q *sqlc.Queries, outletID, merchantID string) (Me
 	return p.merchant, p.override, p.version, err
 }
 
-func (h *Handlers) render(ctx context.Context, q *sqlc.Queries, outletID string, m Merchant, o Override, version *time.Time) (response, error) {
+func (h *Handlers) render(ctx context.Context, db store.DB, outletID string, m Merchant, o Override, version *time.Time) (response, error) {
 	e := Resolve(m, o)
 	var r response
 	r.OutletID = outletID
@@ -107,11 +109,18 @@ func (h *Handlers) render(ctx context.Context, q *sqlc.Queries, outletID string,
 		r.UpdatedAt = &t
 	}
 	r.Names, r.Images = map[string]string{}, map[string]string{}
-	names, err := q.TaxonomyNames(ctx, slices.Concat(m.CategoryIDs, m.CuisineIDs, allIDs(o.Categories), allIDs(o.Cuisines)))
+	categories, err := sqlc.New(db).BusinessCategoryNames(ctx, slices.Concat(m.CategoryIDs, allIDs(o.Categories)))
 	if err != nil {
 		return r, err
 	}
-	for _, n := range names {
+	for _, n := range categories {
+		r.Names[n.ID] = n.Name
+	}
+	cuisines, err := h.Tags.TagsByID(ctx, db, slices.Concat(m.CuisineIDs, allIDs(o.Cuisines)))
+	if err != nil {
+		return r, err
+	}
+	for _, n := range cuisines {
 		r.Names[n.ID] = n.Name
 	}
 	for _, key := range []*string{m.LogoKey, m.CoverKey, o.LogoKey, o.CoverKey} {
@@ -137,7 +146,7 @@ func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	out, err := h.render(ctx, h.Store.Q, id, m, ov, version)
+	out, err := h.render(ctx, h.Store.DB(), id, m, ov, version)
 	if err != nil {
 		return err
 	}
@@ -162,7 +171,7 @@ func (h *Handlers) AdminGet(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	out, err := h.render(ctx, h.Store.Q, id, m, ov, version)
+	out, err := h.render(ctx, h.Store.DB(), id, m, ov, version)
 	if err != nil {
 		return err
 	}
@@ -325,12 +334,12 @@ func (h *Handlers) Put(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		cuis, err := tx.Q.UsableCuisines(ctx, sqlc.UsableCuisinesParams{Ids: allIDs(in.Cuisines), CountryID: o.CountryId})
+		cuis, _, err := h.Tags.TagsOffered(ctx, tx.Tx, o.CountryId)
 		if err != nil {
 			return err
 		}
 		fields = append(fields, check("businessCategories", in.BusinessCategories, asSet(cats), asSet(m.CategoryIDs))...)
-		fields = append(fields, check("cuisines", in.Cuisines, asSet(cuis), asSet(m.CuisineIDs))...)
+		fields = append(fields, check("cuisines", in.Cuisines, asSet(tagIDs(cuis)), asSet(m.CuisineIDs))...)
 		if len(fields) > 0 {
 			return httpx.Validation(fields...)
 		}
@@ -399,7 +408,7 @@ func (h *Handlers) Put(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		out, err = h.render(ctx, tx.Q, id, m, after, v2)
+		out, err = h.render(ctx, tx.Tx, id, m, after, v2)
 		return err
 	})
 	if err != nil {

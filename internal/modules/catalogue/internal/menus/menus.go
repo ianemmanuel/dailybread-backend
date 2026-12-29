@@ -311,7 +311,7 @@ func (h *Handlers) save(w http.ResponseWriter, r *http.Request, id string, statu
 			return err
 		}
 		var err error
-		if published, err = h.Images.Publish(ctx, m.MerchantID, []string{b.Image.UploadID}, images.MenuEdge); err != nil {
+		if published, err = h.Images.Publish(ctx, m.MerchantID, []string{b.Image.UploadID}, images.Menu); err != nil {
 			return err
 		}
 	}

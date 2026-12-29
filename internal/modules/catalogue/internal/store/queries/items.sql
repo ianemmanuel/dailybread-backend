@@ -83,6 +83,16 @@ WHERE x."menuItemId" = ANY(@ids::text[]) ORDER BY c."name";
 SELECT x."menuItemId", c."id", c."name", c."slug" FROM "MenuItemDietaryTag" x JOIN "DietaryTag" c ON c."id" = x."dietaryTagId"
 WHERE x."menuItemId" = ANY(@ids::text[]) ORDER BY c."name";
 
+-- name: DishTypesOfItems :many
+SELECT x."menuItemId", t."id", t."name", lower(replace(t."code", '_', '-'))::text AS "slug", (t."status" <> 'ACTIVE')::boolean AS "withdrawn"
+FROM "MenuItemDishType" x JOIN "DishType" t ON t."id" = x."dishTypeId" WHERE x."menuItemId" = ANY(@ids::text[]) ORDER BY x."menuItemId", x."position";
+
+-- name: ClearItemDishTypes :exec
+DELETE FROM "MenuItemDishType" WHERE "menuItemId" = @id;
+
+-- name: AddItemDishTypes :exec
+INSERT INTO "MenuItemDishType" ("menuItemId", "dishTypeId", "position") SELECT @id, o."id", (o."n" - 1)::int FROM unnest(@type_ids::text[]) WITH ORDINALITY AS o("id", "n");
+
 -- name: AllergensOfItems :many
 SELECT x."menuItemId", x."presence"::text AS "presence", a."id", a."name" FROM "MenuItemAllergen" x JOIN "Allergen" a ON a."id" = x."allergenId"
 WHERE x."menuItemId" = ANY(@ids::text[]) ORDER BY a."position", a."name";

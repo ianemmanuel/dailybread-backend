@@ -185,7 +185,7 @@ func (h *Handlers) judgeGroup(w http.ResponseWriter, r *http.Request, approve bo
 			return errApproved
 		}
 		if !approve {
-			x, err := choose(ctx, c.Q, a, b, sendBackGroup, x.Merchant.CountryID)
+			x, err := h.choose(ctx, c, a, b, sendBackGroup, x.Merchant.CountryID)
 			if err != nil {
 				return err
 			}
@@ -326,7 +326,7 @@ func (h *Handlers) judgeAddOn(w http.ResponseWriter, r *http.Request, approve bo
 			return errApproved
 		}
 		if !approve {
-			y, err := choose(ctx, c.Q, a, b, sendBackGroup, x.Merchant.CountryID)
+			y, err := h.choose(ctx, c, a, b, sendBackGroup, x.Merchant.CountryID)
 			if err != nil {
 				return err
 			}
@@ -340,7 +340,11 @@ func (h *Handlers) judgeAddOn(w http.ResponseWriter, r *http.Request, approve bo
 		if err := tell(ctx, c, kind, title, message); err != nil {
 			return err
 		}
-		return c.Log(ctx, action, "AddOn", id, review(was.ReviewStatus, string(p.ReviewStatus)), noted(why, b.InternalNote, nil))
+		items, err := c.Q.ItemsOfAddOn(ctx, id)
+		if err != nil {
+			return err
+		}
+		return c.Log(ctx, action, "AddOn", id, review(was.ReviewStatus, string(p.ReviewStatus)), noted(why, b.InternalNote, map[string]any{"menuItemIds": items}))
 	})
 	if err != nil {
 		return err

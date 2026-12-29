@@ -334,7 +334,7 @@ func (h *Handlers) judgeItem(w http.ResponseWriter, r *http.Request, approve boo
 		}
 		p := sqlc.SetItemVerdictParams{ID: item.ID, AdminID: a.id, Now: store.TS(c.Now)}
 		if !approve {
-			why, err := choose(ctx, c.Q, a, b, sendBackItem, countryID)
+			why, err := h.choose(ctx, c, a, b, sendBackItem, countryID)
 			if err != nil {
 				return err
 			}
@@ -416,7 +416,7 @@ func (h *Handlers) SanctionItem(w http.ResponseWriter, r *http.Request) error {
 		s := sanctions[action]
 		var why *reason
 		if s.reason != "" {
-			x, err := choose(ctx, c.Q, a, b, s.reason, countryID)
+			x, err := h.choose(ctx, c, a, b, s.reason, countryID)
 			if err != nil {
 				return err
 			}

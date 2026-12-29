@@ -196,6 +196,14 @@ func (m *Module) UseReviewAdmins(a ReviewAdmins) {
 	m.appeals.Admins = a
 }
 
+// Reasons is the one rule of what an admin may give for a decision (the reasons
+// module).
+type Reasons = review.Reasons
+
+// UseReasons sets the source of the reasons an application is refused or sent
+// back with.
+func (m *Module) UseReasons(x Reasons) { m.appReview.Reasons, m.outReview.Reasons = x, x }
+
 // What Compliance answers about application documents; internal/app adapts it.
 type (
 	DB                     = store.DB

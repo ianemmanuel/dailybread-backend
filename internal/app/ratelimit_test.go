@@ -84,7 +84,7 @@ func TestRateLimitPolicy(t *testing.T) {
 		{"POST", "/api/merchant/v1/documents/presign", true}, {"GET", "/api/admin/v1/audit/export", true},
 		{"POST", "/api/merchant/v1/catalogue/items", true}, {"PUT", "/api/merchant/v1/catalogue/items/i1", true},
 		{"POST", "/api/merchant/v1/catalogue/images/uploads", true}, {"PUT", "/api/merchant/v1/catalogue/items/i1/offerings", false},
-		{"PUT", "/api/merchant/v1/catalogue/items/order", false}, {"PUT", "/api/admin/v1/food-tags/cuisines/c1/image", true},
+		{"PUT", "/api/merchant/v1/catalogue/items/order", false}, {"PUT", "/api/admin/v1/catalogue/cuisines/c1/image", true},
 		{"PATCH", "/api/admin/v1/marketing/hero-promotions/h1", true}, {"GET", "/api/admin/v1/users", false},
 	} {
 		if got := isExpensiveRoute(httptest.NewRequest(c.method, c.path, nil)); got != c.want {

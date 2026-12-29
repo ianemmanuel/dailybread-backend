@@ -53,6 +53,3 @@ FROM "Outlet" o JOIN "City" c ON c."id" = o."cityId"
 WHERE o."merchantId" = @merchant_id AND o."deletedAt" IS NULL
   AND (sqlc.narg(outlet_ids)::text[] IS NULL OR o."id" = ANY(sqlc.narg(outlet_ids)::text[]))
 ORDER BY c."name", c."id";
-
--- name: CuisineNames :many
-SELECT "id", "slug", "name" FROM "Cuisine" WHERE "id" = ANY(@ids::text[]) ORDER BY "name", "id";

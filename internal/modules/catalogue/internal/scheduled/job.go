@@ -23,6 +23,7 @@ const Job = "job:catalogue-scheduled-changes"
 // its own: one that cannot be made takes no other with it. One that is late,
 // because nothing ran, is made as soon as something does.
 //
+// One that changes nothing, since it is so already, is said to have had no effect.
 // A change the catalogue refuses has failed: that is recorded, and the merchant
 // told. Anything else (a lost connection) leaves it waiting for the next run.
 func (h *Handlers) Run(ctx context.Context) (made, failed int, err error) {
@@ -93,7 +94,13 @@ func (h *Handlers) one(ctx context.Context, tx *store.Tx, due sqlc.NextDueRow) (
 	}
 	var refused *httpx.Error
 	switch {
-	case err == nil, errors.Is(err, core.ErrSame):
+	case errors.Is(err, core.ErrSame):
+		if err := tx.Q.EndScheduled(ctx, sqlc.EndScheduledParams{ID: x.ID, Status: noEffect, Now: store.TS(c.Now)}); err != nil {
+			return "", err
+		}
+		return noEffect, c.Log(ctx, "scheduled_change.no_effect", "CatalogueScheduledChange", x.ID,
+			map[string]any{"before": map[string]any{"status": x.Status}, "after": map[string]any{"status": noEffect}}, nil)
+	case err == nil:
 		return "APPLIED", tx.Q.EndScheduled(ctx, sqlc.EndScheduledParams{ID: x.ID, Status: "APPLIED", Now: store.TS(c.Now)})
 	case errors.As(err, &refused) && refused.Status < http.StatusInternalServerError:
 		return "FAILED", h.fail(ctx, c, x, refused)

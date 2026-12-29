@@ -31,6 +31,9 @@ FROM "MenuItemModifierGroup" x JOIN "MenuItem" i ON i."id" = x."menuItemId"
 WHERE x."groupId" = ANY(@group_ids::text[]) AND i."deletedAt" IS NULL
 ORDER BY x."groupId", lower(i."name"), i."id";
 
+-- name: ItemsOfGroup :many
+SELECT x."menuItemId" FROM "MenuItemModifierGroup" x JOIN "MenuItem" i ON i."id" = x."menuItemId" WHERE x."groupId" = @group_id AND i."deletedAt" IS NULL ORDER BY 1;
+
 -- name: GroupForUpdate :one
 SELECT * FROM "ModifierGroup" WHERE "id" = @id AND "merchantId" = @merchant_id AND "deletedAt" IS NULL FOR UPDATE;
 

@@ -124,3 +124,32 @@ func (o outletCatalogue) SellableListings(ctx context.Context, db merchant.DB, o
 func (o outletCatalogue) Cuisines(ctx context.Context, db merchant.DB, outletIDs []string) (map[string][]string, error) {
 	return o.m.OutletCuisines(ctx, db, outletIDs)
 }
+
+// merchantFoodTags answers Merchant about the cuisines and dietary tags Catalogue
+// owns.
+type merchantFoodTags struct{ m *catalogue.Module }
+
+func foodTags(in []catalogue.DescribedTag) []merchant.FoodTag {
+	out := make([]merchant.FoodTag, len(in))
+	for i, t := range in {
+		out[i] = merchant.FoodTag(t)
+	}
+	return out
+}
+
+func (f merchantFoodTags) TagsOffered(ctx context.Context, db merchant.DB, countryID string) (cuisines, dietary []merchant.FoodTag, err error) {
+	cs, ds, err := f.m.TagsOffered(ctx, db, countryID)
+	return foodTags(cs), foodTags(ds), err
+}
+
+func (f merchantFoodTags) TagsByID(ctx context.Context, db merchant.DB, ids []string) ([]merchant.FoodTag, error) {
+	ts, err := f.m.TagsByID(ctx, db, ids)
+	return foodTags(ts), err
+}
+
+// merchantStorefront passes on what customers may no longer be shown.
+type merchantStorefront struct{ m *catalogue.Module }
+
+func (s merchantStorefront) PurgeStorefront(ctx context.Context, tx merchant.DB, merchantID string) error {
+	return s.m.PurgeStorefront(ctx, tx, merchantID)
+}

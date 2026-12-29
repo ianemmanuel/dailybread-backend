@@ -124,24 +124,6 @@ CREATE TYPE "HeroPromotionStatus" AS ENUM ('DRAFT', 'PUBLISHED', 'ARCHIVED');
 CREATE TYPE "MealEscalationStatus" AS ENUM ('PENDING', 'RESOLVED');
 -- Create enum type "AdminPermissionSetupStatus"
 CREATE TYPE "AdminPermissionSetupStatus" AS ENUM ('PENDING', 'COMPLETED', 'CANCELLED');
--- Create "AdminActionReason" table
-CREATE TABLE "AdminActionReason" (
-  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
-  "code" text NOT NULL,
-  "label" text NOT NULL,
-  "description" text NULL,
-  "appliesTo" text[] NULL,
-  "isActive" boolean NOT NULL DEFAULT true,
-  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "countryId" text NULL,
-  PRIMARY KEY ("id")
-);
--- Create index "AdminActionReason_code_countryId_key" to table: "AdminActionReason"
-CREATE UNIQUE INDEX "AdminActionReason_code_countryId_key" ON "AdminActionReason" ("code", "countryId");
--- Create index "AdminActionReason_countryId_idx" to table: "AdminActionReason"
-CREATE INDEX "AdminActionReason_countryId_idx" ON "AdminActionReason" ("countryId");
--- Create index "AdminActionReason_isActive_idx" to table: "AdminActionReason"
-CREATE INDEX "AdminActionReason_isActive_idx" ON "AdminActionReason" ("isActive");
 -- Create "AdminRole" table
 CREATE TABLE "AdminRole" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -394,6 +376,28 @@ CREATE INDEX "Country_slug_idx" ON "Country" ("slug");
 CREATE UNIQUE INDEX "Country_slug_key" ON "Country" ("slug");
 -- Create index "Country_status_idx" to table: "Country"
 CREATE INDEX "Country_status_idx" ON "Country" ("status");
+-- Create "AdminActionReason" table
+CREATE TABLE "AdminActionReason" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "code" text NOT NULL,
+  "label" text NOT NULL,
+  "description" text NULL,
+  "appliesTo" text[] NULL,
+  "isActive" boolean NOT NULL DEFAULT true,
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "countryId" text NULL,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "AdminActionReason_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
+);
+-- Create index "AdminActionReason_code_countryId_key" to table: "AdminActionReason"
+CREATE UNIQUE INDEX "AdminActionReason_code_countryId_key" ON "AdminActionReason" ("code", "countryId");
+-- Create index "AdminActionReason_countryId_idx" to table: "AdminActionReason"
+CREATE INDEX "AdminActionReason_countryId_idx" ON "AdminActionReason" ("countryId");
+-- Hand-written (ADR-0006 §6): one platform reason per code (NULLs are distinct in the key above).
+CREATE UNIQUE INDEX "AdminActionReason_code_platform_key" ON "AdminActionReason" ("code") WHERE ("countryId" IS NULL);
+-- Create index "AdminActionReason_isActive_idx" to table: "AdminActionReason"
+CREATE INDEX "AdminActionReason_isActive_idx" ON "AdminActionReason" ("isActive");
 -- Create "City" table
 CREATE TABLE "City" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -761,6 +765,7 @@ CREATE TABLE "CuisineCountry" (
   "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
   "createdByAdminId" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "CuisineCountry_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "CuisineCountry_cuisineId_fkey" FOREIGN KEY ("cuisineId") REFERENCES "Cuisine" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
@@ -803,6 +808,7 @@ CREATE TABLE "DietaryTagCountry" (
   "status" "GeoStatus" NOT NULL DEFAULT 'ACTIVE',
   "createdByAdminId" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
   CONSTRAINT "DietaryTagCountry_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "DietaryTagCountry_dietaryTagId_fkey" FOREIGN KEY ("dietaryTagId") REFERENCES "DietaryTag" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
@@ -1126,7 +1132,7 @@ CREATE TABLE "Discount" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
-  CONSTRAINT "Discount_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "Discount_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "Discount_deletedAt_idx" to table: "Discount"
 CREATE INDEX "Discount_deletedAt_idx" ON "Discount" ("deletedAt");
@@ -1157,7 +1163,7 @@ CREATE TABLE "MenuSection" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
-  CONSTRAINT "MenuSection_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MenuSection_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MenuSection_deletedAt_idx" to table: "MenuSection"
 CREATE INDEX "MenuSection_deletedAt_idx" ON "MenuSection" ("deletedAt");
@@ -1169,6 +1175,20 @@ CREATE INDEX "MenuSection_merchantId_idx" ON "MenuSection" ("merchantId");
 CREATE INDEX "MenuSection_reviewStatus_idx" ON "MenuSection" ("reviewStatus");
 -- Create index "MenuSection_merchantId_name_live_key" to table: "MenuSection"
 CREATE UNIQUE INDEX "MenuSection_merchantId_name_live_key" ON "MenuSection" ("merchantId", "name") WHERE ("deletedAt" IS NULL);
+-- Create "DishType" table
+CREATE TABLE "DishType" (
+  "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  "code" text NOT NULL,
+  "name" text NOT NULL,
+  "description" text NULL,
+  "position" integer NOT NULL DEFAULT 0,
+  "status" "TaxonomyStatus" NOT NULL DEFAULT 'ACTIVE',
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id")
+);
+-- Create index "DishType_code_key" to table: "DishType"
+CREATE UNIQUE INDEX "DishType_code_key" ON "DishType" ("code");
 -- Create "MenuItemType" table
 CREATE TABLE "MenuItemType" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -1219,7 +1239,7 @@ CREATE TABLE "MenuItem" (
   "isCombo" boolean NOT NULL DEFAULT false,
   PRIMARY KEY ("id"),
   CONSTRAINT "MenuItem_typeId_fkey" FOREIGN KEY ("typeId") REFERENCES "MenuItemType" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT "MenuItem_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MenuItem_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "MenuItem_sectionId_merchantId_fkey" FOREIGN KEY ("sectionId", "merchantId") REFERENCES "MenuSection" ("id", "merchantId") ON UPDATE CASCADE ON DELETE NO ACTION,
   CONSTRAINT "MenuItem_taxCategoryId_fkey" FOREIGN KEY ("taxCategoryId") REFERENCES "TaxCategory" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
@@ -1250,8 +1270,8 @@ CREATE TABLE "DiscountMenuItem" (
   "discountId" text NOT NULL,
   "menuItemId" text NOT NULL,
   PRIMARY KEY ("discountId", "menuItemId"),
-  CONSTRAINT "DiscountMenuItem_discountId_fkey" FOREIGN KEY ("discountId") REFERENCES "Discount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "DiscountMenuItem_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "DiscountMenuItem_discountId_fkey" FOREIGN KEY ("discountId") REFERENCES "Discount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "DiscountMenuItem_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "DiscountMenuItem_menuItemId_idx" to table: "DiscountMenuItem"
 CREATE INDEX "DiscountMenuItem_menuItemId_idx" ON "DiscountMenuItem" ("menuItemId");
@@ -1354,8 +1374,8 @@ CREATE TABLE "DiscountOutlet" (
   "discountId" text NOT NULL,
   "outletId" text NOT NULL,
   PRIMARY KEY ("discountId", "outletId"),
-  CONSTRAINT "DiscountOutlet_discountId_fkey" FOREIGN KEY ("discountId") REFERENCES "Discount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "DiscountOutlet_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "DiscountOutlet_discountId_fkey" FOREIGN KEY ("discountId") REFERENCES "Discount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "DiscountOutlet_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "DiscountOutlet_outletId_idx" to table: "DiscountOutlet"
 CREATE INDEX "DiscountOutlet_outletId_idx" ON "DiscountOutlet" ("outletId");
@@ -1484,8 +1504,8 @@ CREATE TABLE "Meal" (
     AND ("priceAdjustmentMinor" IS NULL OR "priceAdjustmentMinor" <> 0)
     AND ("priceAdjustmentBps" IS NULL OR ("priceAdjustmentBps" <> 0 AND "priceAdjustmentBps" > -10000))),
   CONSTRAINT "Meal_soldOutUntil_check" CHECK ("soldOutUntil" IS NULL OR NOT "isAvailable"),
-  CONSTRAINT "Meal_menuItemId_merchantId_fkey" FOREIGN KEY ("menuItemId", "merchantId") REFERENCES "MenuItem" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "Meal_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "Meal_menuItemId_merchantId_fkey" FOREIGN KEY ("menuItemId", "merchantId") REFERENCES "MenuItem" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "Meal_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "Meal_adminStatus_idx" to table: "Meal"
 CREATE INDEX "Meal_adminStatus_idx" ON "Meal" ("adminStatus");
@@ -1525,7 +1545,7 @@ CREATE TABLE "MealEscalation" (
   PRIMARY KEY ("id"),
   CONSTRAINT "MealEscalation_assignedToId_fkey" FOREIGN KEY ("assignedToId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "MealEscalation_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT "MealEscalation_mealId_fkey" FOREIGN KEY ("mealId") REFERENCES "Meal" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MealEscalation_mealId_fkey" FOREIGN KEY ("mealId") REFERENCES "Meal" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "MealEscalation_resolvedById_fkey" FOREIGN KEY ("resolvedById") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL
 );
 -- Create index "MealEscalation_assignedToId_status_idx" to table: "MealEscalation"
@@ -1557,7 +1577,7 @@ CREATE TABLE "MealPlan" (
   "subscriptionWindowEnd" timestamp(3) NULL,
   "priceMinor" integer NULL,
   PRIMARY KEY ("id"),
-  CONSTRAINT "MealPlan_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MealPlan_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MealPlan_adminStatus_idx" to table: "MealPlan"
 CREATE INDEX "MealPlan_adminStatus_idx" ON "MealPlan" ("adminStatus");
@@ -1586,7 +1606,7 @@ CREATE TABLE "MealPlanBatchZone" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
-  CONSTRAINT "MealPlanBatchZone_mealPlanId_fkey" FOREIGN KEY ("mealPlanId") REFERENCES "MealPlan" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MealPlanBatchZone_mealPlanId_fkey" FOREIGN KEY ("mealPlanId") REFERENCES "MealPlan" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MealPlanBatchZone_cityId_idx" to table: "MealPlanBatchZone"
 CREATE INDEX "MealPlanBatchZone_cityId_idx" ON "MealPlanBatchZone" ("cityId");
@@ -1601,8 +1621,8 @@ CREATE TABLE "MealPlanMeal" (
   "mealPlanId" text NOT NULL,
   "mealId" text NOT NULL,
   PRIMARY KEY ("mealPlanId", "mealId"),
-  CONSTRAINT "MealPlanMeal_mealId_fkey" FOREIGN KEY ("mealId") REFERENCES "Meal" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "MealPlanMeal_mealPlanId_fkey" FOREIGN KEY ("mealPlanId") REFERENCES "MealPlan" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MealPlanMeal_mealId_fkey" FOREIGN KEY ("mealId") REFERENCES "Meal" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MealPlanMeal_mealPlanId_fkey" FOREIGN KEY ("mealPlanId") REFERENCES "MealPlan" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MealPlanMeal_mealId_idx" to table: "MealPlanMeal"
 CREATE INDEX "MealPlanMeal_mealId_idx" ON "MealPlanMeal" ("mealId");
@@ -1622,7 +1642,7 @@ CREATE TABLE "MealPlanSubscription" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
-  CONSTRAINT "MealPlanSubscription_mealPlanId_fkey" FOREIGN KEY ("mealPlanId") REFERENCES "MealPlan" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MealPlanSubscription_mealPlanId_fkey" FOREIGN KEY ("mealPlanId") REFERENCES "MealPlan" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MealPlanSubscription_batchZoneId_idx" to table: "MealPlanSubscription"
 CREATE INDEX "MealPlanSubscription_batchZoneId_idx" ON "MealPlanSubscription" ("batchZoneId");
@@ -1649,7 +1669,7 @@ CREATE TABLE "Menu" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
-  CONSTRAINT "Menu_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "Menu_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "Menu_id_outletId_key" to table: "Menu"
 CREATE UNIQUE INDEX "Menu_id_outletId_key" ON "Menu" ("id", "outletId");
@@ -1665,7 +1685,7 @@ CREATE TABLE "MenuItemCuisine" (
   "cuisineId" text NOT NULL,
   PRIMARY KEY ("menuItemId", "cuisineId"),
   CONSTRAINT "MenuItemCuisine_cuisineId_fkey" FOREIGN KEY ("cuisineId") REFERENCES "Cuisine" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT "MenuItemCuisine_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MenuItemCuisine_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MenuItemCuisine_cuisineId_idx" to table: "MenuItemCuisine"
 CREATE INDEX "MenuItemCuisine_cuisineId_idx" ON "MenuItemCuisine" ("cuisineId");
@@ -1675,10 +1695,26 @@ CREATE TABLE "MenuItemDietaryTag" (
   "dietaryTagId" text NOT NULL,
   PRIMARY KEY ("menuItemId", "dietaryTagId"),
   CONSTRAINT "MenuItemDietaryTag_dietaryTagId_fkey" FOREIGN KEY ("dietaryTagId") REFERENCES "DietaryTag" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT "MenuItemDietaryTag_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MenuItemDietaryTag_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MenuItemDietaryTag_dietaryTagId_idx" to table: "MenuItemDietaryTag"
 CREATE INDEX "MenuItemDietaryTag_dietaryTagId_idx" ON "MenuItemDietaryTag" ("dietaryTagId");
+-- Create "MenuItemDishType" table: what form an item takes. "position" is its place among the item's
+-- own, which the key and the CHECK hold to three.
+CREATE TABLE "MenuItemDishType" (
+  "menuItemId" text NOT NULL,
+  "dishTypeId" text NOT NULL,
+  "position" integer NOT NULL,
+  PRIMARY KEY ("menuItemId", "dishTypeId"),
+  CONSTRAINT "MenuItemDishType_dishTypeId_fkey" FOREIGN KEY ("dishTypeId") REFERENCES "DishType" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MenuItemDishType_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "MenuItemDishType_position_check" CHECK ("position" BETWEEN 0 AND 2)
+);
+-- Create index "MenuItemDishType_dishTypeId_idx" to table: "MenuItemDishType"
+CREATE INDEX "MenuItemDishType_dishTypeId_idx" ON "MenuItemDishType" ("dishTypeId");
+-- Create index "MenuItemDishType_menuItemId_position_key" to table: "MenuItemDishType"
+CREATE UNIQUE INDEX "MenuItemDishType_menuItemId_position_key" ON "MenuItemDishType" ("menuItemId", "position");
 -- Create "MenuItemImage" table
 CREATE TABLE "MenuItemImage" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -1691,7 +1727,7 @@ CREATE TABLE "MenuItemImage" (
   "blurDataUrl" text NOT NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
-  CONSTRAINT "MenuItemImage_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MenuItemImage_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MenuItemImage_imageKey_key" to table: "MenuItemImage"
 CREATE UNIQUE INDEX "MenuItemImage_imageKey_key" ON "MenuItemImage" ("imageKey");
@@ -1719,7 +1755,7 @@ CREATE TABLE "ModifierGroup" (
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "kind" "ModifierGroupKind" NOT NULL DEFAULT 'MODIFIER',
   PRIMARY KEY ("id"),
-  CONSTRAINT "ModifierGroup_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "ModifierGroup_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   -- Hand-written (ADR-0006 §6): a variant picks exactly one; an add-on is always optional.
   CONSTRAINT "ModifierGroup_selection_check" CHECK (
     "minSelect" >= 0 AND "maxSelect" >= 1 AND "minSelect" <= "maxSelect"
@@ -1742,8 +1778,8 @@ CREATE TABLE "MenuItemModifierGroup" (
   -- Of both sides: the composite foreign keys refuse a link across merchants.
   "merchantId" text NOT NULL,
   PRIMARY KEY ("menuItemId", "groupId"),
-  CONSTRAINT "MenuItemModifierGroup_groupId_merchantId_fkey" FOREIGN KEY ("groupId", "merchantId") REFERENCES "ModifierGroup" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "MenuItemModifierGroup_menuItemId_merchantId_fkey" FOREIGN KEY ("menuItemId", "merchantId") REFERENCES "MenuItem" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MenuItemModifierGroup_groupId_merchantId_fkey" FOREIGN KEY ("groupId", "merchantId") REFERENCES "ModifierGroup" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MenuItemModifierGroup_menuItemId_merchantId_fkey" FOREIGN KEY ("menuItemId", "merchantId") REFERENCES "MenuItem" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MenuItemModifierGroup_groupId_idx" to table: "MenuItemModifierGroup"
 CREATE INDEX "MenuItemModifierGroup_groupId_idx" ON "MenuItemModifierGroup" ("groupId");
@@ -1754,8 +1790,8 @@ CREATE TABLE "MenuMeal" (
   "outletId" text NOT NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("menuId", "mealId"),
-  CONSTRAINT "MenuMeal_mealId_outletId_fkey" FOREIGN KEY ("mealId", "outletId") REFERENCES "Meal" ("id", "outletId") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "MenuMeal_menuId_outletId_fkey" FOREIGN KEY ("menuId", "outletId") REFERENCES "Menu" ("id", "outletId") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MenuMeal_mealId_outletId_fkey" FOREIGN KEY ("mealId", "outletId") REFERENCES "Meal" ("id", "outletId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "MenuMeal_menuId_outletId_fkey" FOREIGN KEY ("menuId", "outletId") REFERENCES "Menu" ("id", "outletId") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MenuMeal_mealId_idx" to table: "MenuMeal"
 CREATE INDEX "MenuMeal_mealId_idx" ON "MenuMeal" ("mealId");
@@ -1821,7 +1857,7 @@ CREATE TABLE "MerchantCommissionRateHistory" (
   "previousRateBps" integer NULL,
   "newRateBps" integer NOT NULL,
   PRIMARY KEY ("id"),
-  CONSTRAINT "MerchantCommissionRateHistory_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MerchantCommissionRateHistory_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MerchantCommissionRateHistory_createdAt_idx" to table: "MerchantCommissionRateHistory"
 CREATE INDEX "MerchantCommissionRateHistory_createdAt_idx" ON "MerchantCommissionRateHistory" ("createdAt");
@@ -1950,7 +1986,7 @@ CREATE TABLE "MerchantPayoutAccount" (
   "deactivatedById" text NULL,
   PRIMARY KEY ("id"),
   CONSTRAINT "MerchantPayoutAccount_countryPaymentMethodId_fkey" FOREIGN KEY ("countryPaymentMethodId") REFERENCES "CountryPaymentMethod" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT "MerchantPayoutAccount_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MerchantPayoutAccount_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MerchantPayoutAccount_accountNumberHash_idx" to table: "MerchantPayoutAccount"
 CREATE INDEX "MerchantPayoutAccount_accountNumberHash_idx" ON "MerchantPayoutAccount" ("accountNumberHash");
@@ -2050,7 +2086,7 @@ CREATE TABLE "MerchantNotification" (
   "readAt" timestamp(3) NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
-  CONSTRAINT "MerchantNotification_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MerchantNotification_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MerchantNotification_createdAt_idx" to table: "MerchantNotification"
 CREATE INDEX "MerchantNotification_createdAt_idx" ON "MerchantNotification" ("createdAt");
@@ -2094,7 +2130,7 @@ CREATE TABLE "MerchantProfile" (
   "staleNotifiedAt" timestamp(3) NULL,
   "flagDetails" jsonb NULL,
   PRIMARY KEY ("id"),
-  CONSTRAINT "MerchantProfile_merchantAccountId_fkey" FOREIGN KEY ("merchantAccountId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "MerchantProfile_merchantAccountId_fkey" FOREIGN KEY ("merchantAccountId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "MerchantProfile_primaryCuisineId_fkey" FOREIGN KEY ("primaryCuisineId") REFERENCES "Cuisine" ("id") ON UPDATE CASCADE ON DELETE SET NULL
 );
 -- Create index "MerchantProfile_averageRating_idx" to table: "MerchantProfile"
@@ -2207,7 +2243,7 @@ CREATE TABLE "ModifierOption" (
   "addOnId" text NULL,
   PRIMARY KEY ("id"),
   CONSTRAINT "ModifierOption_addOnId_merchantId_fkey" FOREIGN KEY ("addOnId", "merchantId") REFERENCES "AddOn" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT "ModifierOption_groupId_merchantId_fkey" FOREIGN KEY ("groupId", "merchantId") REFERENCES "ModifierGroup" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "ModifierOption_groupId_merchantId_fkey" FOREIGN KEY ("groupId", "merchantId") REFERENCES "ModifierGroup" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
   -- Hand-written (ADR-0006 §6): a choice of its own, or an add-on; never a mix.
   -- An add-on choice is never sold out by itself: the add-on is.
   CONSTRAINT "ModifierOption_choice_check" CHECK (
@@ -2280,7 +2316,7 @@ CREATE TABLE "MenuItemAllergen" (
   "presence" "AllergenPresence" NOT NULL,
   PRIMARY KEY ("menuItemId", "allergenId"),
   CONSTRAINT "MenuItemAllergen_allergenId_fkey" FOREIGN KEY ("allergenId") REFERENCES "Allergen" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT "MenuItemAllergen_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "MenuItemAllergen_menuItemId_fkey" FOREIGN KEY ("menuItemId") REFERENCES "MenuItem" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "MenuItemAllergen_allergenId_idx" to table: "MenuItemAllergen"
 CREATE INDEX "MenuItemAllergen_allergenId_idx" ON "MenuItemAllergen" ("allergenId");
@@ -2290,7 +2326,7 @@ CREATE TABLE "AddOnAllergen" (
   "allergenId" text NOT NULL,
   "presence" "AllergenPresence" NOT NULL,
   PRIMARY KEY ("addOnId", "allergenId"),
-  CONSTRAINT "AddOnAllergen_addOnId_fkey" FOREIGN KEY ("addOnId") REFERENCES "AddOn" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "AddOnAllergen_addOnId_fkey" FOREIGN KEY ("addOnId") REFERENCES "AddOn" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "AddOnAllergen_allergenId_fkey" FOREIGN KEY ("allergenId") REFERENCES "Allergen" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "AddOnAllergen_allergenId_idx" to table: "AddOnAllergen"
@@ -2376,7 +2412,7 @@ CREATE TABLE "OutletDocumentInheritance" (
   PRIMARY KEY ("id"),
   CONSTRAINT "OutletDocumentInheritance_documentTypeId_fkey" FOREIGN KEY ("documentTypeId") REFERENCES "DocumentTypeConfig" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "OutletDocumentInheritance_merchantDocumentId_fkey" FOREIGN KEY ("merchantDocumentId") REFERENCES "MerchantDocument" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "OutletDocumentInheritance_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "OutletDocumentInheritance_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "OutletDocumentInheritance_documentTypeId_idx" to table: "OutletDocumentInheritance"
 CREATE INDEX "OutletDocumentInheritance_documentTypeId_idx" ON "OutletDocumentInheritance" ("documentTypeId");
@@ -2441,7 +2477,7 @@ CREATE TABLE "OutletOperatingHours" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
-  CONSTRAINT "OutletOperatingHours_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "OutletOperatingHours_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "OutletOperatingHours_outletId_dayOfWeek_validFrom_key" to table: "OutletOperatingHours"
 CREATE UNIQUE INDEX "OutletOperatingHours_outletId_dayOfWeek_validFrom_key" ON "OutletOperatingHours" ("outletId", "dayOfWeek", "validFrom");
@@ -3455,7 +3491,7 @@ CREATE TYPE "CatalogueMenuStatus" AS ENUM ('DRAFT', 'PUBLISHED', 'RETIRED');
 -- Create enum type "CatalogueChangeKind"
 CREATE TYPE "CatalogueChangeKind" AS ENUM ('MENU_PUBLISH', 'MENU_RETIRE', 'ITEM_PRICE', 'OFFERING_PRICE');
 -- Create enum type "CatalogueChangeStatus"
-CREATE TYPE "CatalogueChangeStatus" AS ENUM ('PENDING', 'APPLIED', 'CANCELLED', 'FAILED');
+CREATE TYPE "CatalogueChangeStatus" AS ENUM ('PENDING', 'APPLIED', 'CANCELLED', 'FAILED', 'NO_EFFECT');
 -- Create "OutletSection" table
 -- How an outlet arranges its merchant's sections, for all its menus. No row, or
 -- a NULL place: as the merchant has it.
@@ -3468,8 +3504,8 @@ CREATE TABLE "OutletSection" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("outletId", "sectionId"),
-  CONSTRAINT "OutletSection_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "OutletSection_sectionId_merchantId_fkey" FOREIGN KEY ("sectionId", "merchantId") REFERENCES "MenuSection" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "OutletSection_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OutletSection_sectionId_merchantId_fkey" FOREIGN KEY ("sectionId", "merchantId") REFERENCES "MenuSection" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "OutletSection_sectionId_idx" to table: "OutletSection"
 CREATE INDEX "OutletSection_sectionId_idx" ON "OutletSection" ("sectionId");
@@ -3484,8 +3520,8 @@ CREATE TABLE "OutletChoiceSoldOut" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("outletId", "optionId"),
-  CONSTRAINT "OutletChoiceSoldOut_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "OutletChoiceSoldOut_optionId_merchantId_fkey" FOREIGN KEY ("optionId", "merchantId") REFERENCES "ModifierOption" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "OutletChoiceSoldOut_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OutletChoiceSoldOut_optionId_merchantId_fkey" FOREIGN KEY ("optionId", "merchantId") REFERENCES "ModifierOption" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "OutletChoiceSoldOut_optionId_idx" to table: "OutletChoiceSoldOut"
 CREATE INDEX "OutletChoiceSoldOut_optionId_idx" ON "OutletChoiceSoldOut" ("optionId");
@@ -3498,8 +3534,8 @@ CREATE TABLE "OutletAddOnSoldOut" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("outletId", "addOnId"),
-  CONSTRAINT "OutletAddOnSoldOut_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "OutletAddOnSoldOut_addOnId_merchantId_fkey" FOREIGN KEY ("addOnId", "merchantId") REFERENCES "AddOn" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "OutletAddOnSoldOut_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "OutletAddOnSoldOut_addOnId_merchantId_fkey" FOREIGN KEY ("addOnId", "merchantId") REFERENCES "AddOn" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "OutletAddOnSoldOut_addOnId_idx" to table: "OutletAddOnSoldOut"
 CREATE INDEX "OutletAddOnSoldOut_addOnId_idx" ON "OutletAddOnSoldOut" ("addOnId");
@@ -3515,7 +3551,7 @@ CREATE TABLE "ComboSlot" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
-  CONSTRAINT "ComboSlot_comboId_merchantId_fkey" FOREIGN KEY ("comboId", "merchantId") REFERENCES "MenuItem" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "ComboSlot_comboId_merchantId_fkey" FOREIGN KEY ("comboId", "merchantId") REFERENCES "MenuItem" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "ComboSlot_comboId_idx" to table: "ComboSlot"
 CREATE INDEX "ComboSlot_comboId_idx" ON "ComboSlot" ("comboId");
@@ -3565,7 +3601,7 @@ CREATE TABLE "CatalogueMenu" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
-  CONSTRAINT "CatalogueMenu_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "CatalogueMenu_merchantId_fkey" FOREIGN KEY ("merchantId") REFERENCES "MerchantAccount" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   -- Hand-written (ADR-0006 §6): a picture is whole, or there is none.
   CONSTRAINT "CatalogueMenu_image_check" CHECK (num_nonnulls("imageOriginalKey", "imageKey", "imageWidth", "imageHeight", "imageBlurDataUrl") IN (0, 5))
 );
@@ -3586,8 +3622,8 @@ CREATE TABLE "CatalogueMenuItem" (
   "merchantId" text NOT NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("menuId", "menuItemId"),
-  CONSTRAINT "CatalogueMenuItem_menuId_merchantId_fkey" FOREIGN KEY ("menuId", "merchantId") REFERENCES "CatalogueMenu" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "CatalogueMenuItem_menuItemId_merchantId_fkey" FOREIGN KEY ("menuItemId", "merchantId") REFERENCES "MenuItem" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "CatalogueMenuItem_menuId_merchantId_fkey" FOREIGN KEY ("menuId", "merchantId") REFERENCES "CatalogueMenu" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "CatalogueMenuItem_menuItemId_merchantId_fkey" FOREIGN KEY ("menuItemId", "merchantId") REFERENCES "MenuItem" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "CatalogueMenuItem_menuItemId_idx" to table: "CatalogueMenuItem"
 CREATE INDEX "CatalogueMenuItem_menuItemId_idx" ON "CatalogueMenuItem" ("menuItemId");
@@ -3601,8 +3637,8 @@ CREATE TABLE "CatalogueMenuOutlet" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("menuId", "outletId"),
-  CONSTRAINT "CatalogueMenuOutlet_menuId_merchantId_fkey" FOREIGN KEY ("menuId", "merchantId") REFERENCES "CatalogueMenu" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "CatalogueMenuOutlet_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "CatalogueMenuOutlet_menuId_merchantId_fkey" FOREIGN KEY ("menuId", "merchantId") REFERENCES "CatalogueMenu" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "CatalogueMenuOutlet_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create index "CatalogueMenuOutlet_outletId_idx" to table: "CatalogueMenuOutlet"
 CREATE INDEX "CatalogueMenuOutlet_outletId_idx" ON "CatalogueMenuOutlet" ("outletId");
@@ -3618,7 +3654,7 @@ CREATE TABLE "OutletCatalogue" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("outletId"),
-  CONSTRAINT "OutletCatalogue_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "OutletCatalogue_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Create "CatalogueMenuWindow" table
 -- When a menu is served each week, on the clock of the outlet serving it. One
@@ -3632,7 +3668,7 @@ CREATE TABLE "CatalogueMenuWindow" (
   "openTime" text NOT NULL,
   "closeTime" text NOT NULL,
   PRIMARY KEY ("id"),
-  CONSTRAINT "CatalogueMenuWindow_menuId_fkey" FOREIGN KEY ("menuId") REFERENCES "CatalogueMenu" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "CatalogueMenuWindow_menuId_fkey" FOREIGN KEY ("menuId") REFERENCES "CatalogueMenu" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "CatalogueMenuWindow_menuId_outletId_fkey" FOREIGN KEY ("menuId", "outletId") REFERENCES "CatalogueMenuOutlet" ("menuId", "outletId") ON UPDATE CASCADE ON DELETE CASCADE,
   -- Hand-written (ADR-0006 §6).
   CONSTRAINT "CatalogueMenuWindow_time_check" CHECK ("openTime" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' AND "closeTime" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$')
@@ -3651,7 +3687,7 @@ CREATE TABLE "CatalogueMenuDate" (
   "openTime" text NULL,
   "closeTime" text NULL,
   PRIMARY KEY ("id"),
-  CONSTRAINT "CatalogueMenuDate_menuId_fkey" FOREIGN KEY ("menuId") REFERENCES "CatalogueMenu" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "CatalogueMenuDate_menuId_fkey" FOREIGN KEY ("menuId") REFERENCES "CatalogueMenu" ("id") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "CatalogueMenuDate_menuId_outletId_fkey" FOREIGN KEY ("menuId", "outletId") REFERENCES "CatalogueMenuOutlet" ("menuId", "outletId") ON UPDATE CASCADE ON DELETE CASCADE,
   -- Hand-written (ADR-0006 §6).
   CONSTRAINT "CatalogueMenuDate_time_check" CHECK (
@@ -3686,9 +3722,9 @@ CREATE TABLE "CatalogueScheduledChange" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY ("id"),
-  CONSTRAINT "CatalogueScheduledChange_menuId_merchantId_fkey" FOREIGN KEY ("menuId", "merchantId") REFERENCES "CatalogueMenu" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "CatalogueScheduledChange_menuItemId_merchantId_fkey" FOREIGN KEY ("menuItemId", "merchantId") REFERENCES "MenuItem" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "CatalogueScheduledChange_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE CASCADE,
+  CONSTRAINT "CatalogueScheduledChange_menuId_merchantId_fkey" FOREIGN KEY ("menuId", "merchantId") REFERENCES "CatalogueMenu" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "CatalogueScheduledChange_menuItemId_merchantId_fkey" FOREIGN KEY ("menuItemId", "merchantId") REFERENCES "MenuItem" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT "CatalogueScheduledChange_outletId_merchantId_fkey" FOREIGN KEY ("outletId", "merchantId") REFERENCES "Outlet" ("id", "merchantId") ON UPDATE CASCADE ON DELETE RESTRICT,
   CONSTRAINT "CatalogueScheduledChange_createdByMerchantUserId_fkey" FOREIGN KEY ("createdByMerchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
   CONSTRAINT "CatalogueScheduledChange_cancelledByMerchantUserId_fkey" FOREIGN KEY ("cancelledByMerchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
   -- Hand-written (ADR-0006 §6): what each kind names, and what each end records.

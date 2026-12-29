@@ -32,6 +32,7 @@ var (
 	errBanned     = refuse(http.StatusForbidden, "MEAL_BANNED", "This item has been removed by DailyBread and can't be changed.")
 	errName       = refuse(http.StatusConflict, "DUPLICATE_MEAL_NAME", "You already have an item with that name.")
 	errType       = refuse(http.StatusBadRequest, "ITEM_TYPE_NOT_AVAILABLE", "That type of item can't be chosen any more. Pick another.")
+	errDishType   = refuse(http.StatusBadRequest, "DISH_TYPE_NOT_AVAILABLE", "One of the dish types is no longer available. Reload and try again.")
 	errTag        = refuse(http.StatusBadRequest, "TAG_NOT_AVAILABLE", "One of the cuisines or dietary tags is no longer available in your country. Reload and try again.")
 	errImage      = refuse(http.StatusNotFound, "IMAGE_NOT_FOUND", "One of those photos is no longer on this item. Reload and try again.")
 	errImageTwice = refuse(http.StatusBadRequest, "DUPLICATE_IMAGE", "The same photo was added twice.")
@@ -76,6 +77,10 @@ func (h *Handlers) Context(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	dishes, err := q.DishTypesOffered(ctx)
+	if err != nil {
+		return err
+	}
 	allergens, err := q.AllergensOffered(ctx, country)
 	if err != nil {
 		return err
@@ -91,12 +96,13 @@ func (h *Handlers) Context(w http.ResponseWriter, r *http.Request) error {
 		Types        []core.Ref      `json:"types"`
 		Cuisines     []option        `json:"cuisines"`
 		DietaryTags  []option        `json:"dietaryTags"`
+		DishTypes    []option        `json:"dishTypes"`
 		Allergens    []option        `json:"allergens"`
 		Capabilities map[string]bool `json:"capabilities"`
 		Limits       map[string]int  `json:"limits"`
-	}{Currency: at.Currency, Outlets: outlets, Sections: []core.Ref{}, Types: []core.Ref{}, Cuisines: []option{}, DietaryTags: []option{}, Allergens: []option{},
+	}{Currency: at.Currency, Outlets: outlets, Sections: []core.Ref{}, Types: []core.Ref{}, Cuisines: []option{}, DietaryTags: []option{}, DishTypes: []option{}, Allergens: []option{},
 		Capabilities: map[string]bool{"author": m.Author, "soldOut": m.SoldOut, "soldOutEverywhere": m.Author},
-		Limits: map[string]int{"images": rules.MaxImages, "cuisines": rules.MaxCuisines, "dietaryTags": rules.MaxDietaryTags, "groupsPerItem": rules.MaxGroupsPerItem,
+		Limits: map[string]int{"images": rules.MaxImages, "cuisines": rules.MaxCuisines, "dietaryTags": rules.MaxDietaryTags, "dishTypes": rules.MaxDishTypes, "groupsPerItem": rules.MaxGroupsPerItem,
 			"choicesPerGroup": rules.MaxChoicesPerGroup, "name": rules.MaxName, "description": rules.MaxDescription, "portionSize": rules.MaxPortion,
 			"ingredients": rules.MaxIngredients, "prepTimeMinutes": rules.MaxPrepMinutes, "groupName": rules.MaxGroupName, "groupDescription": rules.MaxGroupDescription,
 			"choiceName": rules.MaxChoiceName, "addOnName": rules.MaxAddOnName, "addOnDescription": rules.MaxAddOnDescription, "sectionName": rules.MaxSectionName,
@@ -115,6 +121,9 @@ func (h *Handlers) Context(w http.ResponseWriter, r *http.Request) error {
 	}
 	for _, t := range tags {
 		out.DietaryTags = append(out.DietaryTags, option{core.Ref{ID: t.ID, Name: t.Name}, core.Str(t.Description)})
+	}
+	for _, t := range dishes {
+		out.DishTypes = append(out.DishTypes, option{core.Ref{ID: t.ID, Name: t.Name}, core.Str(t.Description)})
 	}
 	for _, a := range allergens {
 		out.Allergens = append(out.Allergens, option{core.Ref{ID: a.ID, Name: a.Name}, core.Str(a.Description)})
@@ -209,19 +218,22 @@ type slot struct {
 
 type body struct {
 	// IsCombo makes a new item a combo; an item never becomes one, or stops being one.
-	IsCombo           bool               `json:"isCombo"`
-	Slots             []slot             `json:"slots"`
-	Name              string             `json:"name"`
-	Description       *string            `json:"description"`
-	PortionSize       *string            `json:"portionSize"`
-	Ingredients       *string            `json:"ingredients"`
-	PrepTimeMinutes   *int               `json:"prepTimeMinutes"`
-	BasePriceMinor    *int               `json:"basePriceMinor"`
-	TypeID            *string            `json:"typeId"`
-	SectionID         *string            `json:"sectionId"`
-	Allergens         core.Declaration   `json:"allergens"`
-	CuisineIDs        []string           `json:"cuisineIds"`
-	DietaryTagIDs     []string           `json:"dietaryTagIds"`
+	IsCombo         bool             `json:"isCombo"`
+	Slots           []slot           `json:"slots"`
+	Name            string           `json:"name"`
+	Description     *string          `json:"description"`
+	PortionSize     *string          `json:"portionSize"`
+	Ingredients     *string          `json:"ingredients"`
+	PrepTimeMinutes *int             `json:"prepTimeMinutes"`
+	BasePriceMinor  *int             `json:"basePriceMinor"`
+	TypeID          *string          `json:"typeId"`
+	SectionID       *string          `json:"sectionId"`
+	Allergens       core.Declaration `json:"allergens"`
+	CuisineIDs      []string         `json:"cuisineIds"`
+	DietaryTagIDs   []string         `json:"dietaryTagIds"`
+	// DishTypeIDs, in the merchant's order. Absent, they stay: a client from before
+	// there were any does not take them away.
+	DishTypeIDs       *[]string          `json:"dishTypeIds"`
 	GroupIDs          []string           `json:"groupIds"`
 	Images            []photo            `json:"images"`
 	ExpectedUpdatedAt *httpx.Time        `json:"expectedUpdatedAt"`
@@ -260,6 +272,13 @@ func (b *body) clean() (err error) {
 	}
 	if b.DietaryTagIDs, err = rules.Tags(b.DietaryTagIDs, rules.MaxDietaryTags, "dietary tags"); err != nil {
 		return err
+	}
+	if b.DishTypeIDs != nil {
+		ids, err := rules.Tags(*b.DishTypeIDs, rules.MaxDishTypes, "dish types")
+		if err != nil {
+			return err
+		}
+		b.DishTypeIDs = &ids
 	}
 	if b.GroupIDs = rules.Unique(b.GroupIDs); len(b.GroupIDs) > rules.MaxGroupsPerItem {
 		return refuse(http.StatusBadRequest, "TOO_MANY_GROUPS", "An item can use up to "+strconv.Itoa(rules.MaxGroupsPerItem)+" groups.")
@@ -344,7 +363,7 @@ func (h *Handlers) save(ctx context.Context, m core.Member, id string, b *body) 
 		if _, _, err := h.write(ctx, m, country, id, b, pending, true); !errors.Is(err, core.ErrPreview) && !errors.Is(err, core.ErrSame) {
 			return "", err
 		}
-		if published, err = h.Images.Publish(ctx, m.MerchantID, uploads, images.ItemEdge); err != nil {
+		if published, err = h.Images.Publish(ctx, m.MerchantID, uploads, images.Item); err != nil {
 			return "", err
 		}
 	}
@@ -554,6 +573,15 @@ func (h *Handlers) references(ctx context.Context, c *core.Change, country strin
 			}
 		}
 	}
+	if b.DishTypeIDs != nil && len(*b.DishTypeIDs) > 0 {
+		ok, err := c.Q.DishTypesChoosable(ctx, sqlc.DishTypesChoosableParams{Ids: *b.DishTypeIDs, ItemID: item.ID})
+		if err != nil {
+			return err
+		}
+		if len(ok) != len(*b.DishTypeIDs) {
+			return errDishType
+		}
+	}
 	declared, err := c.Q.AllergensOfItems(ctx, []string{item.ID})
 	if err != nil {
 		return err
@@ -637,6 +665,14 @@ func (h *Handlers) fields(ctx context.Context, c *core.Change, item *sqlc.MenuIt
 	if err := c.Q.AddItemDietaryTags(ctx, sqlc.AddItemDietaryTagsParams{ID: item.ID, TagIds: b.DietaryTagIDs}); err != nil {
 		return err
 	}
+	if b.DishTypeIDs != nil {
+		if err := c.Q.ClearItemDishTypes(ctx, item.ID); err != nil {
+			return err
+		}
+		if err := c.Q.AddItemDishTypes(ctx, sqlc.AddItemDishTypesParams{ID: item.ID, TypeIds: *b.DishTypeIDs}); err != nil {
+			return err
+		}
+	}
 	if err := c.Q.ClearItemAllergens(ctx, item.ID); err != nil {
 		return err
 	}
@@ -699,7 +735,10 @@ func (h *Handlers) snapshot(ctx context.Context, q *sqlc.Queries, id string) (ma
 		return nil, core.ErrItemNotFound
 	}
 	v := vs[0]
-	groups, photos := []core.Ref{}, []string{}
+	groups, dishes, photos := []core.Ref{}, []core.Ref{}, []string{}
+	for _, t := range v.DishTypes {
+		dishes = append(dishes, core.Ref{ID: t.ID, Name: t.Name})
+	}
 	for _, g := range v.Groups {
 		groups = append(groups, core.Ref{ID: g.ID, Name: g.Name})
 	}
@@ -708,7 +747,7 @@ func (h *Handlers) snapshot(ctx context.Context, q *sqlc.Queries, id string) (ma
 	}
 	out := map[string]any{"name": v.Name, "description": text(v.Description), "portionSize": text(v.PortionSize), "ingredients": text(v.Ingredients),
 		"prepTimeMinutes": number(v.PrepTimeMinutes), "basePriceMinor": v.BasePriceMinor, "type": nil, "section": nil,
-		"allergens": nil, "cuisines": v.Cuisines, "dietaryTags": v.DietaryTags, "groups": groups, "images": photos}
+		"allergens": nil, "cuisines": v.Cuisines, "dietaryTags": v.DietaryTags, "dishTypes": dishes, "groups": groups, "images": photos}
 	if v.IsCombo {
 		out["slots"] = v.Slots
 	}

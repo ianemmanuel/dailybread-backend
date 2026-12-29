@@ -574,7 +574,11 @@ func (h *Handlers) SetChoiceAvailability(w http.ResponseWriter, r *http.Request)
 				}
 			}
 		}
-		return c.Log(ctx, "modifier_option.availability_changed", "ModifierOption", id, core.Switched(*b.IsAvailable), map[string]any{"groupId": o.GroupId})
+		items, err := c.Q.ItemsOfGroup(ctx, o.GroupId)
+		if err != nil {
+			return err
+		}
+		return c.Log(ctx, "modifier_option.availability_changed", "ModifierOption", id, core.Switched(*b.IsAvailable), map[string]any{"groupId": o.GroupId, "affectedItemIds": items})
 	})
 	if err := core.Done(err); err != nil {
 		return err

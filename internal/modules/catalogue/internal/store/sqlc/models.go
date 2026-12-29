@@ -104,6 +104,7 @@ const (
 	CatalogueChangeStatusAPPLIED   CatalogueChangeStatus = "APPLIED"
 	CatalogueChangeStatusCANCELLED CatalogueChangeStatus = "CANCELLED"
 	CatalogueChangeStatusFAILED    CatalogueChangeStatus = "FAILED"
+	CatalogueChangeStatusNOEFFECT  CatalogueChangeStatus = "NO_EFFECT"
 )
 
 func (e *CatalogueChangeStatus) Scan(src interface{}) error {
@@ -664,6 +665,49 @@ type CountryAllergenReview struct {
 	EndedAt           pgtype.Timestamp
 	CreatedAt         pgtype.Timestamp
 	UpdatedAt         pgtype.Timestamp
+}
+
+type Cuisine struct {
+	ID               string
+	Code             string
+	Name             string
+	Description      pgtype.Text
+	Status           TaxonomyStatus
+	DeletedAt        pgtype.Timestamp
+	CreatedByAdminId pgtype.Text
+	CreatedAt        pgtype.Timestamp
+	UpdatedAt        pgtype.Timestamp
+	Slug             string
+	ImageKey         pgtype.Text
+	OriginalImageKey pgtype.Text
+	ImageWidth       pgtype.Int4
+	ImageHeight      pgtype.Int4
+	ImageBlurDataUrl pgtype.Text
+	ImageAlt         pgtype.Text
+}
+
+type DietaryTag struct {
+	ID               string
+	Code             string
+	Slug             string
+	Name             string
+	Description      pgtype.Text
+	Status           TaxonomyStatus
+	CreatedByAdminId pgtype.Text
+	DeletedAt        pgtype.Timestamp
+	CreatedAt        pgtype.Timestamp
+	UpdatedAt        pgtype.Timestamp
+}
+
+type DishType struct {
+	ID          string
+	Code        string
+	Name        string
+	Description pgtype.Text
+	Position    int32
+	Status      TaxonomyStatus
+	CreatedAt   pgtype.Timestamp
+	UpdatedAt   pgtype.Timestamp
 }
 
 type Meal struct {

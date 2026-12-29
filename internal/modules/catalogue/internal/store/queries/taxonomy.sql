@@ -84,3 +84,39 @@ SELECT "id", "name", "slug" FROM "Cuisine" WHERE "id" = ANY(@ids::text[]);
 
 -- name: DietaryTagsByID :many
 SELECT "id", "name", "slug" FROM "DietaryTag" WHERE "id" = ANY(@ids::text[]);
+
+-- name: TagsByID :many
+SELECT "id", "slug", "name", "description" FROM "Cuisine" WHERE "id" = ANY(@ids::text[])
+UNION ALL SELECT "id", "slug", "name", "description" FROM "DietaryTag" WHERE "id" = ANY(@ids::text[])
+ORDER BY 3, 1;
+
+-- name: DishTypes :many
+SELECT t.*, (SELECT count(*) FROM "MenuItemDishType" x JOIN "MenuItem" i ON i."id" = x."menuItemId" WHERE x."dishTypeId" = t."id" AND i."deletedAt" IS NULL)::int AS "items"
+FROM "DishType" t ORDER BY t."position", t."name", t."id";
+
+-- name: LockDishTypes :exec
+-- Two of one name are told apart by nothing: one is added or renamed at a time.
+SELECT pg_advisory_xact_lock(hashtext('catalogue:dish-types'));
+
+-- name: DishTypeForUpdate :one
+SELECT * FROM "DishType" WHERE "id" = @id FOR UPDATE;
+
+-- name: InsertDishType :one
+INSERT INTO "DishType" ("code", "name", "description", "position", "createdAt", "updatedAt")
+VALUES (@code, @name, sqlc.narg(description), (SELECT COALESCE(max(t."position"), -1) + 1 FROM "DishType" t), @now, @now) RETURNING *;
+
+-- name: UpdateDishType :one
+UPDATE "DishType" SET "name" = @name, "description" = sqlc.narg(description), "position" = @position, "status" = @status,
+  "updatedAt" = GREATEST(@now, "updatedAt" + interval '1 millisecond') WHERE "id" = @id RETURNING *;
+
+-- name: ReorderDishTypes :exec
+UPDATE "DishType" t SET "position" = (o."n" - 1)::int, "updatedAt" = GREATEST(@now, t."updatedAt" + interval '1 millisecond')
+FROM unnest(@ids::text[]) WITH ORDINALITY AS o("id", "n") WHERE t."id" = o."id" AND t."position" <> o."n" - 1;
+
+-- name: DishTypesOffered :many
+SELECT "id", "name", "description" FROM "DishType" WHERE "status" = 'ACTIVE' ORDER BY "position", "name", "id";
+
+-- name: DishTypesChoosable :many
+-- Held, so that none is withdrawn while an item takes it. One the item has may stay.
+SELECT t."id" FROM "DishType" t WHERE t."id" = ANY(@ids::text[])
+  AND (t."status" = 'ACTIVE' OR EXISTS (SELECT 1 FROM "MenuItemDishType" x WHERE x."dishTypeId" = t."id" AND x."menuItemId" = @item_id)) FOR SHARE OF t;

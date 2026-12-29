@@ -1,6 +1,6 @@
 # DailyBread: Menu & Catalogue Management Architecture
 
-**Version 0.2, revised 27 December 2026 with the product owner's decisions of that day, and on 29 December 2026 with those of Part 3 (§20.1). Parts 1 and 2 are merged and Part 3 is implemented (`PLAN.md`, `../catalogue.md`, `../storefront.md`); nothing is released. Part 4 is not started.** What the revision changed is in §1.1; what is still open is in §20.4.
+**Version 0.2, revised 27 December 2026 with the product owner's decisions of that day, and on 29 December 2026 with those of Part 3 (§20.1). Parts 1 to 3 are merged. Part 4 is implemented and waits for two approvals: the names of the first dish types, and the removal of the old tables (`PLAN.md` §21, `../catalogue.md`, `../storefront.md`, `../reasons.md`). Nothing is released.** What the revision changed is in §1.1; what is still open is in §20.4.
 
 v0.1, approved on 26 December 2026, is kept unchanged as the historical reference. It is a PDF the product owner holds; it is not in this repository. This document is the working architecture. Where it goes further than v0.1 or settles something v0.1 left open, it says so. It consolidates v0.1, the Phase 1 reconnaissance, the reconciliation and the implementation blueprint. Implementation detail for Part 1 is in [`PLAN.md`](PLAN.md).
 
@@ -139,7 +139,7 @@ Every arrow stays inside one Merchant.
   - The ERP adds, renames, orders and withdraws types from Part 1. A type is never deleted; an item keeps a withdrawn type until it is next edited.
   - A type guides the form. It never imposes a template. [Approved: v0.1 §4.1]
   - Items that predate it have none, and the merchant picks one at the next edit. The system does not guess.
-- **Platform classifications** are separate from item type: cuisine, dietary tag and **dish type**. [Approved: v0.1 §4.2] Cuisine and dietary tag exist. Dish type is a new taxonomy, added in Part 4 with its administration; it only adds to the item.
+- **Platform classifications** are separate from item type: cuisine, dietary tag and **dish type**. [Approved: v0.1 §4.2] Cuisine and dietary tag exist. Dish type is the form the food takes (a soup, a wrap): one list for every country, up to three on an item, never required, and customers filter by it. Part 4 added it with its administration; its first names wait for approval.
 - **New: ingredients**, free text, screened like the description.
 
 ### 5.3 Allergens
@@ -341,7 +341,7 @@ Three levels, each overriding the one before only where it says something:
 - Lifecycle: Draft, Published, Retired. [Approved: v0.1 §6.2] The state exists from Part 2, and since Part 3 it decides what customers see (§11.2).
 - **An outlet that never published a menu sells everything it offers, always.** From its first published menu, its published menus say what it sells. [Approved: 29 Dec, B]
 - Only the merchant's authors change menus, their assignment and outlet arrangements. Outlet managers and staff change availability only. [Approved: v0.1 §3.3]
-- The old `Menu` and `MenuMeal` were owned by an outlet and read by no customer route. Part 2 replaced them; Part 4 drops them.
+- The old `Menu` and `MenuMeal` were owned by an outlet and read by no customer route. Part 2 replaced them; they are dropped once that is approved (`PLAN.md` §21.9).
 
 ## 10. Combos (Part 2)
 
@@ -521,7 +521,7 @@ Part 1's exact columns, constraints and migrations are in `PLAN.md` §4. Princip
 | 1 | `AddOn`, `MenuItemType`, `Allergen`, `AllergenCountry`, `CountryAllergenReview`, `MenuItemAllergen`, `AddOnAllergen` | `MenuItem`, `ModifierGroup`, `ModifierOption`, `MenuItemModifierGroup`, `MealEscalation` (`cityId` nullable) |
 | 2 | Merchant-owned menus with their state, items, outlet assignment and schedules; outlet sections; outlet availability of choices and of add-ons; combo slots; scheduled changes | `Meal` (price mode, section override) |
 | 3 | `OutletCatalogue` (the outlets that sell by their menus) | `CatalogueMenu`, `MenuSection` (the review of their names) |
-| 4 | Dish type | Drops of retired columns and tables |
+| 4 | `DishType`, `MenuItemDishType` | `AdminActionReason` and the country lists of cuisines and tags (`updatedAt`); foreign keys that refuse to delete history. Drops of retired columns and tables are a migration of their own, not yet approved |
 
 The Part 2 table shapes are deliberately not fixed here. They depend on D-12.
 

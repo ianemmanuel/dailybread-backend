@@ -1,13 +1,13 @@
 # Menu & Catalogue Management: plan and progress record
 
-**Status: Part 3 (Publication and Marketplace Integration) implemented 29 December 2026 on the branch `catalogue-part-3` of both repositories; not merged (§20).** Part 2 merged 29 December 2026 (Go #63, DailyBread #97; §19). Part 1 merged 27 December 2026 (Go #62, DailyBread #96). Nothing is released or deployed. What runs: `../catalogue.md`, `../storefront.md`. What the implementation changed from this plan: §18.
+**Status: Part 4 (Governance Completion and Legacy Retirement) implemented 29 December 2026 on the branch `catalogue-part-4` of both repositories; not merged, and two approvals are open (§21).** Part 3 merged 29 December 2026 (§20). Part 2 merged 29 December 2026 (Go #63, DailyBread #97; §19). Part 1 merged 27 December 2026 (Go #62, DailyBread #96). Nothing is released or deployed. What runs: `../catalogue.md`, `../storefront.md`. What the implementation changed from this plan: §18.
 
 - **Architecture:** [`DailyBread_Menu_and_Catalogue_Management_Architecture_v0.2.md`](DailyBread_Menu_and_Catalogue_Management_Architecture_v0.2.md), cited as "arch §n". Decisions `D-n` are in arch §20.
 - **Checked against:** Go `2ffe611`, DailyBread `464a9be`.
 - **Revised with:** the product owner's decisions of 27 December 2026 and `RECONCILIATION.md` §6.3. §17 lists what changed.
 - **Part 1 is one assignment:** one branch and one pull request per repository, with its tests, review and fixes, as Merchant Parts 1 to 4 were. §12 is a working order inside it, not a set of phases.
 - **Rules that apply throughout:** `docs/merchant/PLAN.md` § *Before any part* (paired pull requests, one transaction per write, sole-writer tests, 404 for out-of-scope ids).
-- §1 to §18 are Part 1. Part 2 is recorded in §19 and Part 3 in §20. Part 4 is outlined in arch §19 and planned in detail when its turn comes.
+- §1 to §18 are Part 1. Part 2 is recorded in §19, Part 3 in §20 and Part 4 in §21.
 
 | § | Contents |
 |---|---|
@@ -44,7 +44,7 @@
 | `Menu`, `MenuMeal` and their screens | Part 2 (replaced) |
 | Customer storefront, discovery, `/cart/price` | Part 3 |
 | Offers (`Discount*`) and tax calculation | Their own modules |
-| Cuisine and dietary-tag administration, the reason library | Part 4, with dish types |
+| Cuisine and dietary-tag administration, the reason library | Done in Part 4, with dish types (§21) |
 | Showing allergens to customers, and the country launch gate | Part 3 |
 | Staff marking a choice or an add-on sold out at their outlet; the merchant-wide switch becoming the author's | Part 2 (arch §11.4) |
 | Meal plans | Their own module |
@@ -79,7 +79,7 @@
 | `MenuSection`, `MenuItemImage`, `MenuItemCuisine`, `MenuItemDietaryTag` | Unchanged structure | Go |
 | `AddOn`, `MenuItemType`, the five allergen tables | New | Go; the item types and the starting allergens are rows of the migration |
 | `Menu`, `MenuMeal` | Untouched | Express until Part 2 |
-| `AdminActionReason` | Read by Go | Express until Part 4 |
+| `AdminActionReason` | Read by Go | Express until Part 4; Go since (§21) |
 
 ### 3.2 Go
 
@@ -613,7 +613,7 @@ Each needs the product owner's explicit approval. Approving this plan does not g
 | **G2** | `catalogue_foundation` on the local development database: rewrites rows (none today), replaces two indexes and three foreign keys | **Approved and done**, 27 December 2026 |
 | **G2b** | `offering_merchant` on the local development database: adds a column, replaces two foreign keys with stricter ones | **Approved and done**, 27 December 2026 |
 | **G3** | `catalogue_foundation` and `offering_merchant` on any other database | At that time |
-| **G4** | `catalogue_foundation_contract`: drops `MenuItem.isArchived` | After acceptance |
+| **G4** | Drops `Menu`, `MenuMeal`, `MenuItem.isArchived` and `MealEscalation.cityId` (§21.9) | **Not approved.** No such migration exists |
 | **G5** | Restoring a dump over a database | At that time |
 
 No step resets a Docker volume, truncates a table, deletes a merchant's row or removes an existing photo.
@@ -729,7 +729,7 @@ What runs: `../catalogue.md`. The product owner's decisions of 28 December 2026 
 
 ### Migration `20261228202009_outlet_catalogue`
 
-It adds, and drops nothing. Existing menus, their items and their pictures are copied into the new tables with their ids. `Menu`, `MenuMeal` and `MenuItem.isArchived` stay until Part 4.
+It adds, and drops nothing. Existing menus, their items and their pictures are copied into the new tables with their ids. `Menu`, `MenuMeal` and `MenuItem.isArchived` stay until their removal is approved (§21.9).
 
 - **Rehearsed** on an empty database, on one filled with legacy menus and related rows, and against invalid data, where it stopped and changed nothing (`TestOutletCatalogueMigration`).
 - **Applied to the local development database only**, after a dump: 24 of 24 migrations. The 117 tables that existed before held the same rows afterwards. No constraint is unvalidated, no index invalid, and `pnpm db:check` exits 0. That database holds no merchant, outlet, item or menu, so the copying of menus is proved by the rehearsal, not there.
@@ -784,7 +784,7 @@ It adds the review columns of `CatalogueMenu` and `MenuSection` and the table `O
 
 - **Gone:** the discovery, outlet, meal and `/cart/price` routes, `/menu-pricing`, the delivery radius, the visibility rule, list prices, cart and line pricing, and `lib/outlets`. The internal routes they used are gone from Go: `/internal/v1/customer/outlets/trading`, `/internal/v1/geography/{delivery-policy,market}`.
 - **Stays** (`../storefront.md` § *What Express keeps*): the writing of offers and tax settings, cuisines, hero promotions, the customer's account, addresses and markets. One internal route was added for the offer pages, `POST /internal/v1/merchants/selling`; it is narrower than the one it replaced.
-- **No table was dropped.** `Menu`, `MenuMeal` and `MenuItem.isArchived` are Part 4.
+- **No table was dropped.** `Menu`, `MenuMeal` and `MenuItem.isArchived` wait for approval (§21.9).
 
 ### Tests
 
@@ -824,7 +824,111 @@ A browser, a disposable database since dropped, real development sign-ins: Merch
 ### Left for later
 
 - **Orders:** baskets, checkout, limited quantities (contract only), and what a customer sees of an order.
-- **Before Orders:** the foreign keys that would delete catalogue history with a merchant or an outlet become `RESTRICT` (arch §16).
-- **Part 4:** the old tables and columns, and the administration of cuisines, dietary tags and reasons.
+- ~~The foreign keys that would delete catalogue history become `RESTRICT`~~: done in Part 4 (§21.6).
+- ~~The administration of cuisines, dietary tags and reasons~~: done in Part 4. The old tables and columns wait for approval (§21.9).
 - **Offer and tax administration** stay in Express until those capabilities move. The merchants-selling route goes with them.
 - **An index for discovery**, when a market outgrows 2,000 outlets or 5,000 items in one feed. The limit is logged when it is reached.
+
+## 21. Part 4 record: Governance Completion and Legacy Retirement (29 December 2026)
+
+Two things wait for the product owner: **the names of the first dish types** (§21.4) and **the removal of the old tables and columns** (§21.9). Until both are settled the module is not complete.
+
+### 21.1 What it added
+
+- **Cuisines and dietary tags** are the Go backend's: their administration, their countries, the cuisine photographs, and what customers read of them.
+- **The reasons for admins' decisions** are a module of their own (`../reasons.md`), asked by catalogue moderation and by the review of merchant and outlet applications.
+- **Dish types** (§21.4), from the ERP to the customer's filter.
+- **History** in the ERP for items, offerings, option groups, add-ons and menus, including what was removed (§21.5).
+- **Deletion safety** (§21.6), and a purge of the customer app when a merchant or an outlet stops trading.
+- A scheduled change that found its value already so says that (`NO_EFFECT`), and no longer reads as applied.
+
+### 21.2 Migration `20261229121537_catalogue_governance`
+
+It adds, and drops no table and no column. Every `DROP` in it is a constraint or an index replaced in the same transaction.
+
+- It **refuses to run**, changing nothing, where a reason names a country that does not exist or two platform-wide reasons share a code. Those are data to look at, not to repair silently.
+- It puts in the starting cuisines, dietary tags and platform reasons that Express's seed used to, where they are missing. What is there already is left as it is.
+- Tested on an empty database, on a filled one, and against data it must refuse (`TestCatalogueGovernanceMigration`).
+- Not applied to the shared development database: Express on `main` still writes some of these tables.
+
+### 21.3 Cuisines and dietary tags
+
+- A name can change; the **slug never does**, so a customer's link keeps working.
+- Saves carry the version that was read. A stale one is 409 and nothing typed is lost.
+- A photograph is checked and re-encoded, saved, and only then is the old one queued for deletion.
+- Offering a tag in a country needs authority over that country. Outside it the answer is 404.
+
+### 21.4 Dish types
+
+- **What one is:** the form the food takes. It is not the cuisine, not the item type (a drink, a side) and not a dietary promise.
+- One list for every country, ordered by hand. An item has up to three, in the merchant's order, and needs none.
+- An item without one is sold and found exactly as before. Nothing is filled in for items that exist.
+- One that is withdrawn stays on the items that have it for their merchant to see, is no longer shown to customers, and cannot be newly chosen.
+- **The list is empty.** The first names need approval, and are then a migration of their own. Until then nothing about dish types shows to merchants or customers.
+
+### 21.5 History
+
+- Read-only, from `AuditLog`, by `GET /api/admin/v1/catalogue/history/{kind}[/{id}]`; ERP *Meals → History*. The Portal has none.
+- A change to a shared group or add-on is in the history of the items it touches.
+- A market admin sees what is placed in their market. Something deleted, or an archived add-on, that no outlet links to any more has no place, so only country and global admins see it.
+- **Nothing is deleted for its age.** Express's audit-archive job, which had a step that deleted rows and was never scheduled, is removed whole. The `AuditLogArchive` table stays, and history reads it too. How long records must be kept is a legal decision nobody has made.
+
+### 21.6 Deletion safety
+
+- Some fifty foreign keys around merchants, outlets, people, documents and the catalogue changed from `CASCADE` to `RESTRICT`. The database refuses to delete what has a history (`TestHardDeletesAreRefused`).
+- `CASCADE` is left where a row is only a part of its parent, such as the hours of a menu.
+- There is no route that deletes a merchant or an outlet. Suspending, banning and closing are unchanged.
+- Fixtures and clean-up scripts delete children first, by name.
+
+### 21.7 Express: what went and what stays
+
+- **Went:** the administration of reasons, cuisines and dietary tags, the public cuisine routes, their services and seeds, and `modules/meals`. Its sole-writer guard moved to `modules/offers` and covers the new tables.
+- **Moved inside Express:** the offer rules and outlet clocks, to `modules/offers`; the ERP's waiting mark, to `modules/admin/services/admin.catalogueSignal.service.ts`, which is there only while Express's own session route is (`cmd/sessiondiff` compares it with Go's).
+- **Stays, as a transitional exception:** Express reads `MenuItem` for the pages where offers are administered, and to count the items of a tax category. It ends when Offers and Tax move. Express writes no catalogue table.
+
+### 21.8 Release
+
+1. `atlas migrate apply`. It is additive: the versions already running keep working.
+2. Go.
+3. The gateway's routing (`@goCuisines`, `@goReasons`) and Express, together.
+4. ERP, Portal, customer app.
+5. Verify, signed in.
+6. The removal of §21.9, only after its own approval.
+
+- **One short window for steps 2 to 4.** The old ERP calls the Express routes that step 3 removes, and the new ERP calls Go's. Nobody should edit cuisines, tags or reasons in between.
+
+- **Going back** is the previous version of all of them together. The migration can stay.
+- **If a production database exists** (D-14, still unanswered), a rehearsal on a copy of it is a condition of the release. If there is none, the first deployment builds the database from empty with the same migrations.
+
+- **The Go backend needs `CUSTOMER_APP_URL` and `STOREFRONT_REVALIDATE_SECRET`** (the customer app's own value). Without them a purge is only logged, and customers read an old page for up to a minute, or an hour for cuisines.
+- The local gateway reads its routing at start: `docker compose restart gateway`.
+
+### 21.9 What waits to be removed (gate G4)
+
+`Menu`, `MenuMeal`, `MenuItem.isArchived` and `MealEscalation.cityId`. **Not approved, and no migration for it exists.**
+
+- **Who still names them:** Go's `OldMenuHasImage`, which keeps a photograph that only an old menu names; generated queries that select whole rows; and DailyBread's `schema.prisma`. Express's code names none of them.
+- **Order:** a release of the code that names them nowhere; then, once no older version runs anywhere, the migration, in a pull request of its own.
+- **Recovery** is a dump of the two tables and the two columns taken just before. Dropping them cannot be undone by going back a version.
+
+### 21.10 The browser walk
+
+Walked on 29 December 2026 on a throwaway database, signed in to the ERP, the Portal and the customer app with development accounts.
+
+| What | Seen |
+|---|---|
+| Cuisines and dietary tags | Created, renamed, offered in Kenya. After a rename the customer's link was the same |
+| Cuisine photograph | Uploaded, shown, replaced, removed. One that is too small is refused |
+| A Kenyan admin | Tanzania is 404, singly and in bulk; a platform cuisine cannot be renamed |
+| Two people editing | The later save is refused and keeps what was typed |
+| Reasons | One reason, in its Kenyan wording, offered by moderation and by application review, and the same code stored by both. A Tanzanian reason is not listed, and is 404 by its address |
+| Dish types, **with test names only** | Created, ordered, given to an item in the Portal, filtered by customers, withdrawn. The approved names are still to be walked |
+| History | All five kinds, each with something removed |
+| Hard deletes | A merchant, an outlet, an item, an admin, a dish type and a cuisine in use: each refused by the database |
+| Suspension and closure | An outlet suspended, then closed, and a merchant suspended: customers no longer find them, within a few seconds. Reinstating the outlet brought it back |
+| Offers | Created in the Portal, seen by customers, stopped and released in the ERP |
+| Parts 1 to 3 | Prices, options, a quote, menus, scheduled changes and the moderation pages |
+
+The merchant's own changes behind the history and the offers were partly sent from the Portal's page by script, through its own routes, rather than typed into its forms.
+
+**What it found, now fixed:** the customer's dish filter did nothing on the meals pages; the first visit after a purge still got the old page; a menu link in the ERP led nowhere; the ERP named the wrong picture format; and a global admin was not offered the country picker when only one country was active.

@@ -78,13 +78,6 @@ JOIN "BusinessCategoryCountry" bcc ON bcc."businessCategoryId" = bc."id"
 WHERE bc."id" = ANY(@ids::text[]) AND bc."status" = 'ACTIVE'
   AND bcc."countryId" = @country_id AND bcc."status" = 'ACTIVE';
 
--- name: UsableCuisines :many
--- Of the ids, those that are ACTIVE and enabled in the country, as for the
--- merchant's own profile.
-SELECT c."id" FROM "Cuisine" c
-WHERE c."id" = ANY(@ids::text[]) AND c."status" = 'ACTIVE' AND c."deletedAt" IS NULL
-  AND EXISTS (SELECT 1 FROM "CuisineCountry" k WHERE k."cuisineId" = c."id" AND k."countryId" = @country_id AND k."status" = 'ACTIVE');
-
 -- name: OutletProfileForScreening :one
 -- What an outlet says of itself in place of its merchant, and whether its name
 -- is another merchant's public name in the country.
@@ -106,7 +99,5 @@ SELECT k::text FROM unnest(@keys::text[]) AS k
 WHERE EXISTS (SELECT 1 FROM "MerchantProfile" p WHERE p."merchantAccountId" = @merchant_id AND k IN (p."logoStorageKey", p."coverStorageKey"))
    OR EXISTS (SELECT 1 FROM "OutletProfile" o WHERE o."merchantId" = @merchant_id AND k IN (o."logoStorageKey", o."coverStorageKey"));
 
--- name: TaxonomyNames :many
-SELECT "id", "name" FROM "BusinessCategory" WHERE "id" = ANY(@ids::text[])
-UNION ALL
-SELECT "id", "name" FROM "Cuisine" WHERE "id" = ANY(@ids::text[]);
+-- name: BusinessCategoryNames :many
+SELECT "id", "name" FROM "BusinessCategory" WHERE "id" = ANY(@ids::text[]);

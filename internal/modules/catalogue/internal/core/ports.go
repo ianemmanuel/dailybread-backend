@@ -12,6 +12,7 @@ import (
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/images"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/store"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/reasons"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
 
@@ -56,6 +57,9 @@ type Merchants interface {
 	Active(ctx context.Context, db store.DB, merchantID string) (bool, error)
 	// Trading is whether customers can be offered the outlet, and order from it now.
 	Trading(ctx context.Context, db store.DB, outletID string, at time.Time) (trading, open bool, err error)
+	// ProfileTags is how many merchants of the countries have a profile, and how many
+	// of them chose each cuisine or dietary tag, by its id; nil: every country.
+	ProfileTags(ctx context.Context, db store.DB, countryIDs []string) (profiles int, chosen map[string]int, err error)
 	// UserNames names the merchant's people; an unknown one is absent.
 	UserNames(ctx context.Context, db store.DB, ids []string) (map[string]string, error)
 }
@@ -81,6 +85,10 @@ var ErrNoCountry = errors.New("catalogue: no such country")
 type Geography interface {
 	// Country is a country's name and currency; ErrNoCountry when there is none.
 	Country(ctx context.Context, db store.DB, id string) (Country, error)
+	// CustomerCountries are the countries customers can order in now.
+	CustomerCountries(ctx context.Context, db store.DB) ([]string, error)
+	// CountryNames names countries, by id.
+	CountryNames(ctx context.Context, db store.DB, ids []string) (map[string]string, error)
 	// OutletsInMarkets are the outlets of a country placed in any of the areas now.
 	OutletsInMarkets(ctx context.Context, db store.DB, countryID string, areaIDs []string) ([]string, error)
 }
@@ -98,12 +106,19 @@ type Admins interface {
 	Names(ctx context.Context, ids []string) (map[string]string, error)
 }
 
+// Reasons is the one rule of what an admin may give for an action (the reasons
+// module).
+type Reasons interface {
+	Resolve(ctx context.Context, db reasons.DB, c reasons.Choice) (reasons.Reason, error)
+}
+
 // Env is what every handler of the module works with.
 type Env struct {
 	Store     *store.Store
 	Merchants Merchants
 	Geography Geography
 	Admins    Admins
+	Reasons   Reasons
 	Images    *images.Service
 	Clock     func() time.Time
 }

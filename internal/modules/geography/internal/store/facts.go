@@ -83,3 +83,8 @@ func CityNames(ctx context.Context, db DB, ids []string) (map[string]string, err
 func CityInCountry(ctx context.Context, db DB, cityID, countryID string) (bool, error) {
 	return sqlc.New(db).CityIsInCountry(ctx, sqlc.CityIsInCountryParams{CityID: cityID, CountryID: countryID})
 }
+
+// CustomerCountries are the ids of the countries open to customers.
+func CustomerCountries(ctx context.Context, db DB) ([]string, error) {
+	return sqlc.New(db).CustomerCountries(ctx)
+}

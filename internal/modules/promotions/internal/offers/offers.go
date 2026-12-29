@@ -1,6 +1,6 @@
 // Package offers decides which of a merchant's offers prices something, at an
 // outlet, at a moment, and what it takes off. Pure. It is a port of the Express
-// backend's lib/pricing/discount.ts and modules/meals/lib/pricing/offers.ts, held
+// backend's lib/pricing/discount.ts and modules/offers/offers.ts, held
 // to them by testdata/cases.json, which that code wrote.
 //
 // Offers never stack: one wins, by a fixed order, so that it is the same one

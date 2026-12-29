@@ -15,11 +15,6 @@ import (
 )
 
 const (
-	// An item is sold by its photo. A menu may be shown by a small logo, as it
-	// could be when Express kept them.
-	ItemEdge = 600
-	MenuEdge = 256
-
 	maxEdge   = 1600
 	maxPixels = 40_000_000
 	quality   = 85
@@ -35,9 +30,9 @@ type master struct {
 }
 
 // transform makes the master of a photo: turned the way it was taken, on white,
-// at least minEdge on its shorter side and at most maxEdge long, as a JPEG with nothing of the original but its pixels.
+// at least its shape's edge on the shorter side and at most maxEdge long, as a JPEG with nothing of the original but its pixels.
 // Its header is read first, so a file that claims to be enormous is never decoded.
-func transform(b []byte, minEdge int) (master, error) {
+func transform(b []byte, as Shape) (master, error) {
 	head, format, err := image.DecodeConfig(bytes.NewReader(b))
 	if err != nil {
 		return master{}, errKind
@@ -45,28 +40,39 @@ func transform(b []byte, minEdge int) (master, error) {
 	switch short := min(head.Width, head.Height); {
 	case head.Width*head.Height > maxPixels:
 		return master{}, bad("IMAGE_TOO_LARGE", "That photo has too many pixels. The most is 40 megapixels.")
-	case short < minEdge:
-		return master{}, bad("IMAGE_TOO_SMALL", fmt.Sprintf("That photo is too small. Its shorter side must be at least %d pixels.", minEdge))
+	case short < as.minEdge:
+		return master{}, bad("IMAGE_TOO_SMALL", fmt.Sprintf("That photo is too small. Its shorter side must be at least %d pixels.", as.minEdge))
 	}
 	src, _, err := image.Decode(bytes.NewReader(b))
 	if err != nil {
 		return master{}, errKind
 	}
-	out := orient(fit(src, maxEdge), orientation(format, b))
+	edge, from := maxEdge, src.Bounds()
+	if as.square > 0 {
+		edge, from = as.square, middle(from)
+	}
+	out := orient(fit(src, from, edge), orientation(format, b))
 	var full, small bytes.Buffer
 	if err := jpeg.Encode(&full, out, &jpeg.Options{Quality: quality}); err != nil {
 		return master{}, err
 	}
-	if err := jpeg.Encode(&small, fit(out, blurEdge), &jpeg.Options{Quality: 60}); err != nil {
+	if err := jpeg.Encode(&small, fit(out, out.Bounds(), blurEdge), &jpeg.Options{Quality: 60}); err != nil {
 		return master{}, err
 	}
 	return master{jpeg: full.Bytes(), width: out.Bounds().Dx(), height: out.Bounds().Dy(), source: "image/" + format,
 		blur: "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(small.Bytes())}, nil
 }
 
-// fit scales src down to at most edge on its longer side, on white.
-func fit(src image.Image, edge int) *image.RGBA {
-	b := src.Bounds()
+// middle is the largest square in the centre of b.
+func middle(b image.Rectangle) image.Rectangle {
+	n := min(b.Dx(), b.Dy())
+	at := image.Pt(b.Min.X+(b.Dx()-n)/2, b.Min.Y+(b.Dy()-n)/2)
+	return image.Rectangle{Min: at, Max: at.Add(image.Pt(n, n))}
+}
+
+// fit scales what is inside b of src down to at most edge on its longer side, on
+// white.
+func fit(src image.Image, b image.Rectangle, edge int) *image.RGBA {
 	w, h := b.Dx(), b.Dy()
 	if long := max(w, h); long > edge {
 		w, h = max(1, (w*edge+long/2)/long), max(1, (h*edge+long/2)/long)

@@ -34,7 +34,7 @@ Customer routes are public (`auth.Public`). A signed-in customer is known only t
 | `GET /api/merchant/v1/menu-pricing` | The Portal's preview: the country's tax, and the offers running on the merchant's items |
 | `POST /internal/v1/merchants/selling` | For Express's offer pages only: which of up to 200 merchants sell at all. Never routed by the gateway. It ends when those pages move |
 
-- **Filters** of the feeds: `search`, `cuisineId`, `dietaryTagId`, `openNow`, `hasOffer`, `freeDelivery`, `maxDeliveryMinutes`, `minRating`, `sort` (`RELEVANCE`, `DISTANCE`, `RATING`, `DELIVERY_TIME`), `page`, `pageSize` (up to 50). A value that cannot be read is ignored, so an edited link still opens.
+- **Filters** of the feeds: `search`, `cuisineId`, `dietaryTagId`, `dishTypeId`, `openNow`, `hasOffer`, `freeDelivery`, `maxDeliveryMinutes`, `minRating`, `sort` (`RELEVANCE`, `DISTANCE`, `RATING`, `DELIVERY_TIME`), `page`, `pageSize` (up to 50). A value that cannot be read is ignored, so an edited link still opens.
 - **Nothing internal is in an answer:** no review state, flag, admin field, membership or reason why something is not shown. An outlet or an item that may not be shown is 404, whatever the reason (`TestCustomerAnswersArePublic`).
 - **Bounds:** one feed weighs up to 2,000 outlets and 5,000 items. What is over is left out, and a warning is logged. That is the signal to build an index.
 - The response types are in DailyBread's `packages/types/src/domain/customer.ts`.
@@ -146,11 +146,11 @@ A change that commits while that transaction runs does not change what it read. 
 
 ## Freshness
 
-Every read is live. The customer app keeps a page for up to 60 seconds. Publishing or retiring a menu, a verdict, a sanction or an archive purges it at once (`catalogue.storefront.purge`). A quote is never cached.
+Every read is live. The customer app keeps a page for up to 60 seconds. Publishing or retiring a menu, a verdict, a sanction or an archive purges it at once, and so, within a few seconds, does a merchant or an outlet that is suspended or closed (`catalogue.storefront.purge`). Cuisines are kept for an hour under a tag of their own, purged when an admin changes one. A quote is never cached.
 
 ## What Express keeps
 
-Customer accounts, addresses, chosen markets, cuisines and the hero promotion; **writing** offers (merchant and ERP) and their lifecycle labels; **writing** tax settings and categories. For those pages it keeps small copies of how an offer and a rate read (below). It prices nothing for customers and decides nothing about availability.
+Customer accounts, addresses, chosen markets and the hero promotion; **writing** offers (merchant and ERP) and their lifecycle labels; **writing** tax settings and categories. For those pages it keeps small copies of how an offer and a rate read (below). It prices nothing for customers and decides nothing about availability.
 
 ## Fixtures
 
@@ -159,7 +159,7 @@ The rules that moved were proved by cases the **Express code wrote** before it w
 | Fixture | Holds | Also in DailyBread |
 |---|---|---|
 | `delivery/internal/reach/testdata/cases.json` | Distance, radius, estimate | |
-| `promotions/internal/offers/testdata/cases.json` | Which offers apply, win and take off what | `apps/backend/src/modules/meals/lib/pricing/testdata/cases.json`, for the offer pages |
+| `promotions/internal/offers/testdata/cases.json` | Which offers apply, win and take off what | `apps/backend/src/modules/offers/testdata/cases.json`, for the offer pages |
 | `tax/internal/rates/testdata/cases.json` | Tax of an amount | |
 | `storefront/internal/discovery/testdata/ranking.json` | The order of results | |
 | `catalogue/internal/rules/testdata/prices.json` | List prices | `apps/merchant-dashboard/lib/menu/testdata/prices.json`, for the Portal's preview |

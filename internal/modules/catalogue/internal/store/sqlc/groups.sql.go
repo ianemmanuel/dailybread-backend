@@ -362,6 +362,30 @@ func (q *Queries) InsertGroup(ctx context.Context, arg InsertGroupParams) (strin
 	return id, err
 }
 
+const itemsOfGroup = `-- name: ItemsOfGroup :many
+SELECT x."menuItemId" FROM "MenuItemModifierGroup" x JOIN "MenuItem" i ON i."id" = x."menuItemId" WHERE x."groupId" = $1 AND i."deletedAt" IS NULL ORDER BY 1
+`
+
+func (q *Queries) ItemsOfGroup(ctx context.Context, groupID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, itemsOfGroup, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var menuItemId string
+		if err := rows.Scan(&menuItemId); err != nil {
+			return nil, err
+		}
+		items = append(items, menuItemId)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const itemsOfGroups = `-- name: ItemsOfGroups :many
 SELECT x."groupId", i."id", i."name", i."status"::text AS "status"
 FROM "MenuItemModifierGroup" x JOIN "MenuItem" i ON i."id" = x."menuItemId"

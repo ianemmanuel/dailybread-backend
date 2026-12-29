@@ -18,6 +18,9 @@ type (
 	Compliance      = ports.Compliance
 	Finance         = ports.Finance
 	Catalogue       = ports.Catalogue
+	FoodTags        = ports.FoodTags
+	FoodTag         = ports.FoodTag
+	Storefront      = ports.Storefront
 	Point           = ports.Point
 	Place           = ports.Place
 	PlaceName       = ports.Named
@@ -38,6 +41,8 @@ type Sources struct {
 	Compliance Compliance
 	Finance    Finance
 	Catalogue  Catalogue
+	FoodTags   FoodTags
+	Storefront Storefront
 }
 
 // UseSources sets them (they are built after this module). Without one, what
@@ -47,6 +52,15 @@ func (m *Module) UseSources(s Sources) {
 	m.readiness.Compliance, m.readiness.Finance = s.Compliance, s.Finance
 	m.policies.Geography = s.Geography
 	m.sessions.Finance = s.Finance
+	m.lifecycle.Storefront = s.Storefront
+	m.profile.Tags, m.profiles.Tags, m.views.Tags = s.FoodTags, s.FoodTags, s.FoodTags
+}
+
+// ProfileTags is how many merchants of the countries (nil: of every one) have a
+// profile, and how many of them chose each cuisine or dietary tag, by its id. Read
+// on db.
+func (*Module) ProfileTags(ctx context.Context, db DB, countryIDs []string) (profiled int, chosen map[string]int, err error) {
+	return profiles.TagCounts(ctx, db, countryIDs)
 }
 
 // What other modules ask about outlets (merchant PLAN 4.9).
