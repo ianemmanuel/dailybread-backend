@@ -83,6 +83,11 @@ const (
 	PermMerchantsMealsEnforce                        = admin.PermMerchantsMealsEnforce
 	PermSettingsFoodTagsRead                         = admin.PermSettingsFoodTagsRead
 	PermSettingsFoodTagsWrite                        = admin.PermSettingsFoodTagsWrite
+	PermSettingsActionReasonsWrite                   = admin.PermSettingsActionReasonsWrite
+	PermCustomersOrdersRefund                        = admin.PermCustomersOrdersRefund
+	PermCustomersAccountsSuspend                     = admin.PermCustomersAccountsSuspend
+	PermAdminUsersAccountsSuspend                    = admin.PermAdminUsersAccountsSuspend
+	PermAdminUsersAccountsDeactivate                 = admin.PermAdminUsersAccountsDeactivate
 	PermSettingsAllergensApprove                     = admin.PermSettingsAllergensApprove
 	PermMerchantsAccountsRead                        = admin.PermMerchantsAccountsRead
 	PermMerchantsAccountsExport                      = admin.PermMerchantsAccountsExport

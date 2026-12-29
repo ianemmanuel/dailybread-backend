@@ -107,5 +107,26 @@ type Catalogue interface {
 	Cuisines(ctx context.Context, db store.DB, outletIDs []string) (map[string][]string, error)
 }
 
+// FoodTag is a cuisine or a dietary tag of the platform's lists.
+type FoodTag struct {
+	ID, Slug, Name string
+	Description    *string
+}
+
+// FoodTags answers about the platform's cuisines and dietary tags (Catalogue owns
+// them).
+type FoodTags interface {
+	// TagsOffered are what the country offers its merchants of each list, by name.
+	TagsOffered(ctx context.Context, db store.DB, countryID string) (cuisines, dietary []FoodTag, err error)
+	// TagsByID are entries of either list, by name, withdrawn ones too.
+	TagsByID(ctx context.Context, db store.DB, ids []string) ([]FoodTag, error)
+}
+
+// Storefront is told when a merchant, or one of its outlets, may be shown to
+// customers or may no longer be.
+type Storefront interface {
+	PurgeStorefront(ctx context.Context, tx store.DB, merchantID string) error
+}
+
 // ErrNoCountry is CountryRules' answer for a country that does not exist.
 var ErrNoCountry = errors.New("no such country")

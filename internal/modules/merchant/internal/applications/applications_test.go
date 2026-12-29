@@ -13,6 +13,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/session"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/testdb"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/reasons"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
 
@@ -26,7 +27,7 @@ func setup(t *testing.T, db store.TxDB) *fx {
 	f := reviewtest.New(t, db)
 	k := &Kind{Store: f.Store, Documents: f.Docs, Now: f.Now}
 	return &fx{f, &Handlers{Store: f.Store, Geography: f.Gate, Documents: f.Docs, Admins: f.Admins, Now: f.Now},
-		&review.Engine{Store: f.Store, Kind: k, Documents: f.Docs, Admins: f.Admins, Now: f.Now}}
+		&review.Engine{Reasons: reasons.New(nil, nil), Store: f.Store, Kind: k, Documents: f.Docs, Admins: f.Admins, Now: f.Now}}
 }
 
 var reviewer = []iam.PermissionKey{iam.PermMerchantsApplicationsRead, iam.PermMerchantsApplicationsReview, iam.PermMerchantsApplicationsApprove,
@@ -80,7 +81,7 @@ func TestApplyReviseApprove(t *testing.T) {
 	f.Want(f.As(rev, f.e.Claim, id, ""), 200, "")
 	f.Want(f.As(rev, f.e.Claim, id, ""), 409, "ALREADY_CLAIMED")
 	f.Want(f.As(rev, f.e.Approve, id, f.Reviewed(id, "")), 400, "DOCUMENTS_NOT_APPROVED")
-	f.Want(f.As(rev, f.e.RequestRevision, id, f.Reviewed(id, `{}`)), 400, "MISSING_FIELDS")
+	f.Want(f.As(rev, f.e.RequestRevision, id, f.Reviewed(id, `{}`)), 400, "REASON_REQUIRED")
 	f.Want(f.As(rev, f.e.RequestRevision, id, f.Reviewed(id, `{"reasonCode":"OTHER","revisionNotes":"short"}`)), 400, "OTHER_NEEDS_EXPLANATION")
 	f.Want(f.As(rev, f.e.RequestRevision, id, f.Reviewed(id, `{"reasonCode":"OTHER","revisionNotes":"Please correct your tax number.","items":[{"target":"FIELD","field":"nope","message":"x"}]}`)), 400, "VALIDATION_ERROR")
 	f.Want(f.As(rev, f.e.RequestRevision, id, f.Reviewed(id, `{"reasonCode":"OTHER","revisionNotes":"Please correct your tax number.","internalNote":"SECRET-NOTE",

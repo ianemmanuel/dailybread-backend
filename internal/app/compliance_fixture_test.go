@@ -134,6 +134,24 @@ func pdf(s string) []byte { return []byte("%PDF-1.7\n" + s + "\n%%EOF") }
 // emptyDB is a new database, dropped at the end, and the migrations in order.
 func emptyDB(t *testing.T) (dbURL string, migrations []string) {
 	t.Helper()
+	u, drop := newDB(t, "template0")
+	t.Cleanup(drop)
+	return u, migrationFiles(t)
+}
+
+func migrationFiles(t *testing.T) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join("..", "..", "db", "migrations", "*.sql"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no migrations (%v)", err)
+	}
+	sort.Strings(files)
+	return files
+}
+
+// newDB copies a database nobody is connected to.
+func newDB(t *testing.T, template string) (dbURL string, drop func()) {
+	t.Helper()
 	base := os.Getenv("DATABASE_URL")
 	if base == "" {
 		t.Skip("DATABASE_URL not set")
@@ -146,25 +164,34 @@ func emptyDB(t *testing.T) (dbURL string, migrations []string) {
 	r := make([]byte, 6)
 	_, _ = rand.Read(r)
 	name := "app_test_" + hex.EncodeToString(r)
-	if _, err := admin.Exec(ctx, `CREATE DATABASE `+name+` TEMPLATE template0`); err != nil {
+	if _, err := admin.Exec(ctx, `CREATE DATABASE `+name+` TEMPLATE `+template); err != nil {
 		_ = admin.Close(ctx)
 		t.Skipf("cannot create a throwaway database (needs CREATEDB): %v", err)
 	}
-	t.Cleanup(func() {
-		_, _ = admin.Exec(context.Background(), `DROP DATABASE IF EXISTS `+name+` WITH (FORCE)`)
-		_ = admin.Close(context.Background())
-	})
 	u, err := url.Parse(base)
 	if err != nil {
 		t.Fatal(err)
 	}
 	u.Path = "/" + name
-	files, err := filepath.Glob(filepath.Join("..", "..", "db", "migrations", "*.sql"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no migrations (%v)", err)
+	return u.String(), func() {
+		_, _ = admin.Exec(context.Background(), `DROP DATABASE IF EXISTS `+name+` WITH (FORCE)`)
+		_ = admin.Close(context.Background())
 	}
-	sort.Strings(files)
-	return u.String(), files
+}
+
+// built is a database with every migration, made by the first test that needs one
+// and copied for each: replaying them all takes seconds. TestMain drops it.
+var built struct {
+	name string
+	drop func()
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if built.drop != nil {
+		built.drop()
+	}
+	os.Exit(code)
 }
 
 func migrate(t *testing.T, dbURL string, files []string) {
@@ -199,12 +226,22 @@ func openDB(t *testing.T, dbURL string) *pgxpool.Pool {
 	return pool
 }
 
-// throwaway is a pool on a new database built from every migration. pool is
+// throwaway is a pool on a new database with every migration. pool is
 // more of its URL, such as "pool_max_conns=3".
 func throwaway(t *testing.T, pool ...string) *pgxpool.Pool {
 	t.Helper()
-	u, files := emptyDB(t)
-	migrate(t, u, files)
+	if built.name == "" {
+		files := migrationFiles(t)
+		at, drop := newDB(t, "template0")
+		migrate(t, at, files)
+		parsed, err := url.Parse(at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		built.name, built.drop = strings.TrimPrefix(parsed.Path, "/"), drop
+	}
+	u, drop := newDB(t, built.name)
+	t.Cleanup(drop)
 	return openDB(t, strings.Join(append([]string{u}, pool...), "&"))
 }
 

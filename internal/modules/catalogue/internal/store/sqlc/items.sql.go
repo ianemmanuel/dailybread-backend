@@ -54,6 +54,20 @@ func (q *Queries) AddItemDietaryTags(ctx context.Context, arg AddItemDietaryTags
 	return err
 }
 
+const addItemDishTypes = `-- name: AddItemDishTypes :exec
+INSERT INTO "MenuItemDishType" ("menuItemId", "dishTypeId", "position") SELECT $1, o."id", (o."n" - 1)::int FROM unnest($2::text[]) WITH ORDINALITY AS o("id", "n")
+`
+
+type AddItemDishTypesParams struct {
+	ID      string
+	TypeIds []string
+}
+
+func (q *Queries) AddItemDishTypes(ctx context.Context, arg AddItemDishTypesParams) error {
+	_, err := q.db.Exec(ctx, addItemDishTypes, arg.ID, arg.TypeIds)
+	return err
+}
+
 const allergensOfItems = `-- name: AllergensOfItems :many
 SELECT x."menuItemId", x."presence"::text AS "presence", a."id", a."name" FROM "MenuItemAllergen" x JOIN "Allergen" a ON a."id" = x."allergenId"
 WHERE x."menuItemId" = ANY($1::text[]) ORDER BY a."position", a."name"
@@ -125,6 +139,15 @@ type ClearItemDietaryTagsParams struct {
 
 func (q *Queries) ClearItemDietaryTags(ctx context.Context, arg ClearItemDietaryTagsParams) error {
 	_, err := q.db.Exec(ctx, clearItemDietaryTags, arg.ID, arg.Keep)
+	return err
+}
+
+const clearItemDishTypes = `-- name: ClearItemDishTypes :exec
+DELETE FROM "MenuItemDishType" WHERE "menuItemId" = $1
+`
+
+func (q *Queries) ClearItemDishTypes(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, clearItemDishTypes, id)
 	return err
 }
 
@@ -207,6 +230,45 @@ func (q *Queries) DietaryTagsOfItems(ctx context.Context, ids []string) ([]Dieta
 			&i.ID,
 			&i.Name,
 			&i.Slug,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const dishTypesOfItems = `-- name: DishTypesOfItems :many
+SELECT x."menuItemId", t."id", t."name", lower(replace(t."code", '_', '-'))::text AS "slug", (t."status" <> 'ACTIVE')::boolean AS "withdrawn"
+FROM "MenuItemDishType" x JOIN "DishType" t ON t."id" = x."dishTypeId" WHERE x."menuItemId" = ANY($1::text[]) ORDER BY x."menuItemId", x."position"
+`
+
+type DishTypesOfItemsRow struct {
+	MenuItemId string
+	ID         string
+	Name       string
+	Slug       string
+	Withdrawn  bool
+}
+
+func (q *Queries) DishTypesOfItems(ctx context.Context, ids []string) ([]DishTypesOfItemsRow, error) {
+	rows, err := q.db.Query(ctx, dishTypesOfItems, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DishTypesOfItemsRow
+	for rows.Next() {
+		var i DishTypesOfItemsRow
+		if err := rows.Scan(
+			&i.MenuItemId,
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+			&i.Withdrawn,
 		); err != nil {
 			return nil, err
 		}

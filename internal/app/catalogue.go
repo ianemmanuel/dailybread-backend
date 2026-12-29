@@ -57,6 +57,10 @@ func (c catalogueMerchants) Trading(ctx context.Context, db catalogue.DB, outlet
 	return found[0].Operational(), found[0].Operational() && found[0].AcceptingOrders, nil
 }
 
+func (c catalogueMerchants) ProfileTags(ctx context.Context, db catalogue.DB, countryIDs []string) (profiles int, chosen map[string]int, err error) {
+	return c.m.ProfileTags(ctx, db, countryIDs)
+}
+
 func (c catalogueMerchants) UserNames(ctx context.Context, db catalogue.DB, ids []string) (map[string]string, error) {
 	return c.m.UserEmails(ctx, db, ids)
 }
@@ -72,6 +76,14 @@ func (c catalogueGeography) Country(ctx context.Context, db catalogue.DB, id str
 		return catalogue.Country{}, catalogue.ErrNoCountry
 	}
 	return catalogue.Country{ID: f.ID, Name: f.Name, Currency: catalogue.Currency{Code: f.Currency.Code, Symbol: f.Currency.Symbol, MinorUnitDigits: f.Currency.MinorUnitDigits}}, err
+}
+
+func (c catalogueGeography) CustomerCountries(ctx context.Context, db catalogue.DB) ([]string, error) {
+	return c.g.CustomerCountries(ctx, db)
+}
+
+func (c catalogueGeography) CountryNames(ctx context.Context, db catalogue.DB, ids []string) (map[string]string, error) {
+	return c.g.CountryNames(ctx, db, ids)
 }
 
 // OutletsInMarkets places the country's outlets now: a market is never stored on

@@ -16,6 +16,7 @@ import (
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/access"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/controls"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/ports"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/profiles"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/readiness"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
@@ -32,6 +33,7 @@ type Handlers struct {
 	Trading   *trading.Service
 	Readiness *readiness.Assessor
 	Controls  *controls.Handlers
+	Tags      ports.FoodTags
 	Now       func() time.Time
 }
 
@@ -286,7 +288,7 @@ func (h *Handlers) detail(ctx context.Context, e entry, now time.Time) (detail, 
 	if err != nil {
 		return d, trading.Refusal(ctx, &trading.Unavailable{Of: "catalogue", Err: err})
 	}
-	names, err := h.Store.Q.CuisineNames(ctx, append(slices.Clone(profile[id].CuisineIDs), dishes[id]...))
+	names, err := h.Tags.TagsByID(ctx, db, append(slices.Clone(profile[id].CuisineIDs), dishes[id]...))
 	if err != nil {
 		return d, err
 	}

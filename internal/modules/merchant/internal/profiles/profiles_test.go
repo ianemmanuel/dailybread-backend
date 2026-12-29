@@ -83,7 +83,7 @@ func (f *fx) one(sql string, args ...any) string {
 func newFx(t *testing.T) *fx {
 	tx := testdb.Tx(t)
 	f := &fx{t: t, db: tx}
-	f.h = &Handlers{Store: store.New(tx, nil), Now: func() time.Time { return time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC) }}
+	f.h = &Handlers{Tags: realTags{}, Store: store.New(tx, nil), Now: func() time.Time { return time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC) }}
 	f.country = f.one(`INSERT INTO "Country" ("name","code","currency","phoneCode","slug") VALUES ('ZZ Prof','ZZPF','KES','+99971','zz-prof') RETURNING "id"`)
 	city := f.one(`INSERT INTO "City" ("name","countryId","status") VALUES ('ZZ Prof City',$1,'ACTIVE') RETURNING "id"`, f.country)
 	mtype := f.one(`INSERT INTO "MerchantType" ("name","slug") VALUES ('ZZ Prof Type','zz-prof-type') RETURNING "id"`)

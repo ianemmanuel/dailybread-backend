@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -37,7 +38,10 @@ const (
 const farthest = 366 * 24 * time.Hour
 
 // Statuses are what a change can be in.
-var Statuses = []string{"PENDING", "APPLIED", "CANCELLED", "FAILED"}
+var Statuses = []string{"PENDING", "APPLIED", noEffect, "CANCELLED", "FAILED"}
+
+// noEffect: when its time came, it was so already.
+const noEffect = "NO_EFFECT"
 
 func refuse(status int, code, msg string) error { return httpx.NewError(status, code, msg) }
 
@@ -94,7 +98,7 @@ func ViewOf(r sqlc.ScheduledChangesRow) View {
 func Status(r *http.Request) (string, error) {
 	v := core.Query(r, "status")
 	if v != "" && !slices.Contains(Statuses, v) {
-		return "", httpx.Validation(httpx.FieldError{Field: "status", Message: "must be PENDING, APPLIED, CANCELLED or FAILED"})
+		return "", httpx.Validation(httpx.FieldError{Field: "status", Message: "must be one of " + strings.Join(Statuses, ", ")})
 	}
 	return v, nil
 }

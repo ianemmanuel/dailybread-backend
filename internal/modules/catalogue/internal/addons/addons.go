@@ -446,7 +446,11 @@ func (h *Handlers) SetAvailability(w http.ResponseWriter, r *http.Request) error
 		if err := tx.Q.SetAddOnAvailability(ctx, sqlc.SetAddOnAvailabilityParams{ID: id, IsAvailable: *b.IsAvailable, Now: store.TS(now)}); err != nil {
 			return err
 		}
-		return tx.Audit(ctx, store.MerchantUser(m.UserID), "add_on.availability_changed", "AddOn", id, core.Switched(*b.IsAvailable), nil, now)
+		items, err := tx.Q.ItemsOfAddOn(ctx, id)
+		if err != nil {
+			return err
+		}
+		return tx.Audit(ctx, store.MerchantUser(m.UserID), "add_on.availability_changed", "AddOn", id, core.Switched(*b.IsAvailable), map[string]any{"affectedItemIds": items}, now)
 	})
 	if err := core.Done(err); err != nil {
 		return err

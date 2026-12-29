@@ -37,7 +37,7 @@ type counted struct {
 	Count int `json:"count"`
 }
 
-// tally counts how many of what is listed carry each cuisine, over the whole
+// tally counts how many of what is listed carry each cuisine, or each dish type, over the whole
 // result: a filter never offers what would find nothing.
 type tally map[string]*counted
 
@@ -66,6 +66,7 @@ type paging struct {
 	Page     int       `json:"page"`
 	PageSize int       `json:"pageSize"`
 	Cuisines []counted `json:"availableCuisines"`
+	Dishes   []counted `json:"availableDishTypes"`
 }
 
 // set is the outlets of one answer, with what is true of them now.
@@ -117,7 +118,8 @@ type outletPage struct {
 
 // matches is what can be said of a place without knowing where the customer is. A
 // dish it sells answers for it: "pizza" finds the place that sells pizza. A
-// dietary tag is a claim about a dish, so only a dish can answer it.
+// dietary tag is a claim about a dish and a dish type is what a dish is, so only a
+// dish can answer them.
 func (q query) matches(o market.Outlet) bool {
 	sells := func(is func(catalogue.ShelfItem) bool) bool { return slices.ContainsFunc(o.Shelf.Items, is) }
 	if q.search != "" && !contains(o.Name, q.search) && !contains(o.DisplayName(), q.search) &&
@@ -129,6 +131,9 @@ func (q query) matches(o market.Outlet) bool {
 		return false
 	}
 	if len(q.dietary) > 0 && !sells(func(i catalogue.ShelfItem) bool { return hasAny(i.DietaryTags, q.dietary) }) {
+		return false
+	}
+	if len(q.dishTypes) > 0 && !sells(func(i catalogue.ShelfItem) bool { return hasAny(i.DishTypes, q.dishTypes) }) {
 		return false
 	}
 	// A fee nobody set is no promise that there is none.
@@ -162,12 +167,13 @@ func (h *Handlers) places(ctx context.Context, db market.DB, s set, q query) (ou
 	if err != nil {
 		return outletPage{}, err
 	}
-	tally := tally{}
+	kitchens, dishes := tally{}, tally{}
 	for _, o := range all {
-		tally.add(cooks(o.Outlet, named))
+		kitchens.add(cooks(o.Outlet, named))
+		dishes.add(makes(o.Outlet))
 	}
 	page := cut(all, q)
-	out := outletPage{Outlets: []outletCard{}, paging: paging{len(all), q.page, q.size, tally.list()}}
+	out := outletPage{Outlets: []outletCard{}, paging: paging{len(all), q.page, q.size, kitchens.list(), dishes.list()}}
 	outlets := make([]market.Outlet, len(page))
 	for i, o := range page {
 		outlets[i] = o.Outlet
@@ -226,6 +232,19 @@ func cooks(o market.Outlet, named map[string]catalogue.Tag) []catalogue.Tag {
 	return out
 }
 
+// makes is what the dishes a place sells are, each once.
+func makes(o market.Outlet) []catalogue.Tag {
+	out, seen := []catalogue.Tag{}, map[string]bool{}
+	for _, i := range o.Shelf.Items {
+		for _, t := range i.DishTypes {
+			if !seen[t.ID] {
+				seen[t.ID], out = true, append(out, t)
+			}
+		}
+	}
+	return out
+}
+
 // ---- dishes ----------------------------------------------------------------
 
 type mealOutlet struct {
@@ -250,6 +269,7 @@ type mealCard struct {
 	Image             *till.Image     `json:"image"`
 	Cuisines          []catalogue.Tag `json:"cuisines"`
 	DietaryTags       []catalogue.Tag `json:"dietaryTags"`
+	DishTypes         []catalogue.Tag `json:"dishTypes"`
 	IsCombo           bool            `json:"isCombo"`
 	PriceMinor        int             `json:"priceMinor"`
 	WasPriceMinor     *int            `json:"wasPriceMinor"`
@@ -301,7 +321,7 @@ func (h *Handlers) dishes(ctx context.Context, db market.DB, s set, q query) (me
 	if err != nil {
 		return mealPage{}, err
 	}
-	found, tally := []dish{}, tally{}
+	found, kitchens, kinds := []dish{}, tally{}, tally{}
 	weighed := 0
 scan:
 	for at, o := range all {
@@ -314,7 +334,8 @@ scan:
 		named := q.search != "" && (contains(o.Name, q.search) || contains(o.DisplayName(), q.search))
 		for _, i := range items {
 			if !i.Orderable() || q.search != "" && !named && !contains(i.Name, q.search) ||
-				len(q.cuisines) > 0 && !hasAny(i.Cuisines, q.cuisines) || len(q.dietary) > 0 && !hasAny(i.DietaryTags, q.dietary) {
+				len(q.cuisines) > 0 && !hasAny(i.Cuisines, q.cuisines) || len(q.dietary) > 0 && !hasAny(i.DietaryTags, q.dietary) ||
+				len(q.dishTypes) > 0 && !hasAny(i.DishTypes, q.dishTypes) {
 				continue
 			}
 			if weighed++; weighed > mostMeals {
@@ -327,7 +348,8 @@ scan:
 			}
 			nth++
 			found = append(found, d)
-			tally.add(i.Cuisines)
+			kitchens.add(i.Cuisines)
+			kinds.add(i.DishTypes)
 		}
 	}
 	// Open places first, then each place's first dish, then each one's second: one
@@ -340,11 +362,11 @@ scan:
 	if err != nil {
 		return mealPage{}, err
 	}
-	out := mealPage{Meals: []mealCard{}, paging: paging{len(found), q.page, q.size, tally.list()}}
+	out := mealPage{Meals: []mealCard{}, paging: paging{len(found), q.page, q.size, kitchens.list(), kinds.list()}}
 	for _, d := range page {
 		o, i := all[d.at], d.item
 		card := mealCard{MealID: i.OfferingID, MenuItemID: i.ItemID, OutletID: o.ID, Name: i.Name, Description: i.Description, Image: photos[i.OfferingID],
-			Cuisines: i.Cuisines, DietaryTags: i.DietaryTags, IsCombo: i.IsCombo, PriceMinor: d.price.Minor, WasPriceMinor: d.price.WasMinor, Offer: d.price.Offer,
+			Cuisines: i.Cuisines, DietaryTags: i.DietaryTags, DishTypes: i.DishTypes, IsCombo: i.IsCombo, PriceMinor: d.price.Minor, WasPriceMinor: d.price.WasMinor, Offer: d.price.Offer,
 			Currency: tills[o.CountryID].Currency, IsAvailable: o.AcceptingOrders,
 			Outlet: mealOutlet{o.ID, o.Name, o.DisplayName(), h.Picture(ctx, o.Profile.LogoKey)}}
 		if !o.AcceptingOrders {

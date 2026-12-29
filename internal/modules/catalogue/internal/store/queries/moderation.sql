@@ -1,9 +1,3 @@
--- name: ActionReasonByCode :one
--- A controlled reason for an action: the country's own row, else the global one.
-SELECT "id", "code", "label", COALESCE("description", '')::text AS "description", COALESCE("appliesTo", '{}')::text[] AS "appliesTo" FROM "AdminActionReason"
-WHERE "code" = @code AND "isActive" AND ("countryId" IS NULL OR "countryId" = @country_id::text)
-ORDER BY ("countryId" IS NOT NULL) DESC LIMIT 1;
-
 -- name: SetItemVerdict :exec
 UPDATE "MenuItem" SET "reviewStatus" = @review_status, "rejectionReason" = sqlc.narg(rejection_reason), "reviewedAt" = @now, "reviewedByAdminId" = @admin_id::text,
   "updatedAt" = GREATEST(@now, "updatedAt" + interval '1 millisecond') WHERE "id" = @id;

@@ -105,9 +105,14 @@ const (
 
 	// Catalogue's reference data: item types and allergens share the food tags'
 	// keys; approving a country's allergen list is a legal statement, so its own.
-	PermSettingsFoodTagsRead     PermissionKey = "settings:food_tags:read"
-	PermSettingsFoodTagsWrite    PermissionKey = "settings:food_tags:write"
-	PermSettingsAllergensApprove PermissionKey = "settings:allergens:approve"
+	PermSettingsFoodTagsRead  PermissionKey = "settings:food_tags:read"
+	PermSettingsFoodTagsWrite PermissionKey = "settings:food_tags:write"
+	// Reasons: writing the library, and the customer actions some of its
+	// entries were written for.
+	PermSettingsActionReasonsWrite PermissionKey = "settings:action_reasons:write"
+	PermCustomersOrdersRefund      PermissionKey = "customers:orders:refund"
+	PermCustomersAccountsSuspend   PermissionKey = "customers:accounts:suspend"
+	PermSettingsAllergensApprove   PermissionKey = "settings:allergens:approve"
 )
 
 // GoPermissionKeys lists every key above.
@@ -127,6 +132,9 @@ var GoPermissionKeys = []PermissionKey{
 	PermMerchantsMealsEnforce,
 	PermSettingsFoodTagsRead,
 	PermSettingsFoodTagsWrite,
+	PermSettingsActionReasonsWrite,
+	PermCustomersOrdersRefund,
+	PermCustomersAccountsSuspend,
 	PermSettingsAllergensApprove,
 	PermMerchantsReviewersManageAvailability,
 	PermMerchantsAccountsRead,

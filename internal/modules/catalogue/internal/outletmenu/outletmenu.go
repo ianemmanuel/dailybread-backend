@@ -234,7 +234,11 @@ func (h *Handlers) SetChoice(w http.ResponseWriter, r *http.Request) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return flip{}, core.ErrChoiceNotFound
 		}
-		return flip{entity: "ModifierOption", id: o.ID, action: "modifier_option.outlet_availability_changed", metadata: map[string]any{"groupId": o.GroupId},
+		if err != nil {
+			return flip{}, err
+		}
+		items, err := c.Q.ItemsOfGroup(ctx, o.GroupId)
+		return flip{entity: "ModifierOption", id: o.ID, action: "modifier_option.outlet_availability_changed", metadata: map[string]any{"groupId": o.GroupId, "affectedItemIds": items},
 			row: func(c *core.Change, outlet string) (pgtype.Timestamp, error) {
 				x, err := c.Q.ChoiceOffAt(ctx, sqlc.ChoiceOffAtParams{OutletID: outlet, OptionID: o.ID})
 				return x.Until, err
@@ -271,7 +275,11 @@ func (h *Handlers) SetAddOn(w http.ResponseWriter, r *http.Request) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return flip{}, core.ErrAddOnNotFound
 		}
-		return flip{entity: "AddOn", id: a.ID, action: "add_on.outlet_availability_changed", metadata: map[string]any{},
+		if err != nil {
+			return flip{}, err
+		}
+		items, err := c.Q.ItemsOfAddOn(ctx, a.ID)
+		return flip{entity: "AddOn", id: a.ID, action: "add_on.outlet_availability_changed", metadata: map[string]any{"affectedItemIds": items},
 			row: func(c *core.Change, outlet string) (pgtype.Timestamp, error) {
 				x, err := c.Q.AddOnOffAt(ctx, sqlc.AddOnOffAtParams{OutletID: outlet, AddOnID: a.ID})
 				return x.Until, err

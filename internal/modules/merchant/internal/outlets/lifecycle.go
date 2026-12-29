@@ -25,6 +25,7 @@ import (
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/events"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/ports"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/readiness"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
@@ -51,7 +52,9 @@ type Lifecycle struct {
 	Store *store.Store
 	// Readiness decides activation, manual and automatic, from live facts.
 	Readiness *readiness.Assessor
-	Now       func() time.Time
+	// Storefront is told of what customers may no longer see; nil: nobody is.
+	Storefront ports.Storefront
+	Now        func() time.Time
 }
 
 func (h *Lifecycle) now() time.Time {

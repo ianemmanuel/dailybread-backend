@@ -18,7 +18,7 @@ import (
 // Merchant Management's Part 1 tables (merchant PLAN 1.10) and Part 2's:
 // applications, the review record, appeals and operating formats, and Part 4's:
 // schedules, overrides and readiness policies; Compliance's (Part 3): requirements and their sets, documents and decisions, cases,
-// waivers and inspections; and Catalogue's (menu PLAN Part 1).
+// waivers and inspections; Catalogue's (menu PLAN Part 1), with the cuisines, dietary tags and dish types since Part 4; and the reasons for admins' decisions (Part 4).
 var soleWriters = []struct {
 	tables []string
 	root   string
@@ -37,7 +37,9 @@ var soleWriters = []struct {
 	{[]string{"MenuItem", "MenuItemImage", "MenuItemCuisine", "MenuItemDietaryTag", "MenuItemAllergen", "MenuItemModifierGroup", "ModifierGroup", "ModifierOption",
 		"AddOn", "AddOnAllergen", "MenuSection", "Meal", "MealEscalation", "MenuItemType", "Allergen", "AllergenCountry", "CountryAllergenReview",
 		"OutletSection", "OutletCatalogue", "OutletChoiceSoldOut", "OutletAddOnSoldOut", "ComboSlot", "ComboSlotItem",
-		"CatalogueMenu", "CatalogueMenuItem", "CatalogueMenuOutlet", "CatalogueMenuWindow", "CatalogueMenuDate", "CatalogueScheduledChange"}, "modules/catalogue/internal/store/"},
+		"CatalogueMenu", "CatalogueMenuItem", "CatalogueMenuOutlet", "CatalogueMenuWindow", "CatalogueMenuDate", "CatalogueScheduledChange",
+		"Cuisine", "CuisineCountry", "DietaryTag", "DietaryTagCountry", "DishType", "MenuItemDishType"}, "modules/catalogue/internal/store/"},
+	{[]string{"AdminActionReason"}, "modules/reasons/internal/store/"},
 }
 
 // testFixtures are the shared fixture packages that are not _test.go files;

@@ -19,6 +19,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/access"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/events"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/ports"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
@@ -63,6 +64,7 @@ type ObjectStore interface {
 type MerchantHandlers struct {
 	Store   *store.Store
 	Objects ObjectStore
+	Tags    ports.FoodTags
 	Now     func() time.Time
 }
 
@@ -191,12 +193,13 @@ func sign(ctx context.Context, objects ObjectStore, key *string) *string {
 	return &u
 }
 
-func (h *MerchantHandlers) present(ctx context.Context, q *sqlc.Queries, p sqlc.MerchantProfile) (presented, error) {
-	cs, err := q.ProfileCuisines(ctx, p.ID)
+func (h *MerchantHandlers) present(ctx context.Context, db store.DB, p sqlc.MerchantProfile) (presented, error) {
+	q := sqlc.New(db)
+	cs, err := q.ProfileCuisineIDs(ctx, p.ID)
 	if err != nil {
 		return presented{}, err
 	}
-	ds, err := q.ProfileDietaryTags(ctx, p.ID)
+	ds, err := q.ProfileDietaryTagIDs(ctx, p.ID)
 	if err != nil {
 		return presented{}, err
 	}
@@ -204,12 +207,17 @@ func (h *MerchantHandlers) present(ctx context.Context, q *sqlc.Queries, p sqlc.
 	if err != nil {
 		return presented{}, err
 	}
-	out := presented{row: toRow(p), Cuisines: []Tag{}, DietaryTags: []Tag{}, BusinessCategoryIDs: nz(bc)}
-	for _, c := range cs {
-		out.Cuisines = append(out.Cuisines, Tag{c.ID, c.Slug, c.Name, str(c.Description)})
+	chosen, err := h.Tags.TagsByID(ctx, db, slices.Concat(cs, ds))
+	if err != nil {
+		return presented{}, err
 	}
-	for _, d := range ds {
-		out.DietaryTags = append(out.DietaryTags, Tag{d.ID, d.Slug, d.Name, str(d.Description)})
+	out := presented{row: toRow(p), Cuisines: []Tag{}, DietaryTags: []Tag{}, BusinessCategoryIDs: nz(bc)}
+	for _, t := range chosen {
+		if slices.Contains(cs, t.ID) {
+			out.Cuisines = append(out.Cuisines, Tag(t))
+		} else {
+			out.DietaryTags = append(out.DietaryTags, Tag(t))
+		}
 	}
 	out.LogoURL, out.CoverImageURL = sign(ctx, h.Objects, out.LogoStorageKey), sign(ctx, h.Objects, out.CoverStorageKey)
 	return out, nil
@@ -237,7 +245,7 @@ func (h *MerchantHandlers) Get(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	v, err := h.present(ctx, q, p)
+	v, err := h.present(ctx, h.Store.DB(), p)
 	if err != nil {
 		return err
 	}
@@ -252,11 +260,7 @@ func (h *MerchantHandlers) FoodTags(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	cs, err := h.Store.Q.AvailableCuisines(ctx, m.CountryId)
-	if err != nil {
-		return err
-	}
-	ds, err := h.Store.Q.AvailableDietaryTags(ctx, m.CountryId)
+	cs, ds, err := h.Tags.TagsOffered(ctx, h.Store.DB(), m.CountryId)
 	if err != nil {
 		return err
 	}
@@ -267,10 +271,10 @@ func (h *MerchantHandlers) FoodTags(w http.ResponseWriter, r *http.Request) erro
 		MaxDietaryTags int   `json:"maxDietaryTags"`
 	}{[]Tag{}, []Tag{}, MaxCuisines, MaxDietaryTags}
 	for _, x := range cs {
-		out.Cuisines = append(out.Cuisines, Tag{x.ID, x.Slug, x.Name, str(x.Description)})
+		out.Cuisines = append(out.Cuisines, Tag(x))
 	}
 	for _, x := range ds {
-		out.DietaryTags = append(out.DietaryTags, Tag{x.ID, x.Slug, x.Name, str(x.Description)})
+		out.DietaryTags = append(out.DietaryTags, Tag(x))
 	}
 	return httpx.Success(w, http.StatusOK, "Food tags fetched", out)
 }
@@ -434,7 +438,7 @@ func deref(s *string) string {
 	return *s
 }
 
-func tagIDs(rows []Tag) []string {
+func tagIDs(rows []ports.FoodTag) []string {
 	o := make([]string, len(rows))
 	for i, t := range rows {
 		o[i] = t.ID
@@ -498,25 +502,14 @@ func (h *MerchantHandlers) Put(w http.ResponseWriter, r *http.Request) error {
 		// Food tags must be enabled in the merchant's own country: a stale
 		// page or a hand-made request gets one specific error, never a silent drop.
 		if len(cuisineIDs)+len(dietaryIDs) > 0 {
-			cs, err := q.AvailableCuisines(ctx, m.CountryId)
+			cs, ds, err := h.Tags.TagsOffered(ctx, tx.Tx, m.CountryId)
 			if err != nil {
 				return err
 			}
-			ds, err := q.AvailableDietaryTags(ctx, m.CountryId)
-			if err != nil {
-				return err
-			}
-			var cT, dT []Tag
-			for _, x := range cs {
-				cT = append(cT, Tag{ID: x.ID})
-			}
-			for _, x := range ds {
-				dT = append(dT, Tag{ID: x.ID})
-			}
-			if !allIn(cuisineIDs, tagIDs(cT)) {
+			if !allIn(cuisineIDs, tagIDs(cs)) {
 				return apiErr(400, "TAG_NOT_AVAILABLE", "One of the cuisines you selected is no longer available in your country. Reload the page and try again.")
 			}
-			if !allIn(dietaryIDs, tagIDs(dT)) {
+			if !allIn(dietaryIDs, tagIDs(ds)) {
 				return apiErr(400, "TAG_NOT_AVAILABLE", "One of the dietary tags you selected is no longer available in your country. Reload the page and try again.")
 			}
 		}
@@ -683,7 +676,7 @@ func (h *MerchantHandlers) Put(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		out, err = h.present(ctx, q, saved)
+		out, err = h.present(ctx, tx.Tx, saved)
 		return err
 	})
 	if err != nil {
@@ -897,4 +890,20 @@ func (h *MerchantHandlers) decide(w http.ResponseWriter, r *http.Request, approv
 		msg = "Profile rejected"
 	}
 	return httpx.Success(w, http.StatusOK, msg, out)
+}
+
+// TagCounts is how many merchants of the countries (nil: of every one) have a
+// profile, and how many of them chose each cuisine or dietary tag.
+func TagCounts(ctx context.Context, db store.DB, countryIDs []string) (profiled int, chosen map[string]int, err error) {
+	q := sqlc.New(db)
+	n, err := q.ProfilesIn(ctx, countryIDs)
+	if err != nil {
+		return 0, nil, err
+	}
+	rows, err := q.ProfileTagCounts(ctx, countryIDs)
+	chosen = make(map[string]int, len(rows))
+	for _, r := range rows {
+		chosen[r.TagId] = int(r.Profiles)
+	}
+	return int(n), chosen, err
 }

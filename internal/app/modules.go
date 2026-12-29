@@ -13,6 +13,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/promotions"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/reasons"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/storefront"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/tax"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
@@ -28,6 +29,9 @@ type modules struct {
 	geography  *geography.Module
 	customer   *customer.Module
 	compliance *compliance.Module
+	// reasons is why an admin acted: Catalogue's moderation and Merchant's
+	// application review ask it.
+	reasons *reasons.Module
 	// storefront is what customers read, composed from the others.
 	storefront *storefront.Module
 	// finance holds only reads: a TEMPORARY readiness copy (Go ADR-0003 decision
@@ -70,6 +74,9 @@ func newModules(d Deps) modules {
 		OSMUserAgent: d.Config.OSMUserAgent,
 	})
 	m.customer = customer.New(d.DB, m.geography)
+	m.reasons = reasons.New(d.DB, reasonCountries{m.geography})
+	m.merchant.UseReasons(m.reasons)
+	m.catalogue.UseReasons(m.reasons)
 	// IAM declares what it needs (TenantResolver, the session contributors);
 	// the owning modules answer it.
 	m.iam = iam.New(d.Config.Clerk, iam.Deps{
@@ -98,7 +105,7 @@ func newModules(d Deps) modules {
 	// Meals each answer for their part.
 	m.merchant.UseRegistrationGeography(outletGeography{m.geography})
 	m.merchant.UseSources(merchant.Sources{Geography: outletGeography{m.geography}, Compliance: outletCompliance{m.compliance},
-		Finance: outletFinance{m.finance}, Catalogue: outletCatalogue{m.catalogue}})
+		Finance: outletFinance{m.finance}, Catalogue: outletCatalogue{m.catalogue}, FoodTags: merchantFoodTags{m.catalogue}, Storefront: merchantStorefront{m.catalogue}})
 	// Applications: IAM answers who may review, Geography which countries take
 	// merchants, Compliance which documents an application needs.
 	m.merchant.UseReviewAdmins(m.iam)
@@ -144,7 +151,7 @@ func newModules(d Deps) modules {
 // enabled is THE list of modules the process runs, in mount order.
 // A module is enabled by adding it here and nowhere else.
 func (m modules) enabled() []Module {
-	return []Module{m.iam, m.merchant, m.catalogue, m.geography, m.customer, m.compliance, m.finance, m.storefront}
+	return []Module{m.iam, m.merchant, m.catalogue, m.reasons, m.geography, m.customer, m.compliance, m.finance, m.storefront}
 }
 
 // authenticators returns one Authenticator per audience (one Clerk instance

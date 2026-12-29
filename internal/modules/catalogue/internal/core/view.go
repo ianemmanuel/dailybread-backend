@@ -171,6 +171,7 @@ type ItemView struct {
 	Allergens    []DeclaredView `json:"allergens"` // null: not declared; []: declared none
 	Cuisines     []Ref          `json:"cuisines"`
 	DietaryTags  []Ref          `json:"dietaryTags"`
+	DishTypes    []TypeRef      `json:"dishTypes"`
 	Images       []images.View  `json:"images"`
 	MainImageURL *string        `json:"mainImageUrl"`
 	Groups       []GroupView    `json:"groups"`
@@ -181,7 +182,7 @@ type ItemView struct {
 	UpdatedAt     httpx.Time   `json:"updatedAt"`
 }
 
-// TypeRef is an item's type. A withdrawn one stays until the item is edited.
+// TypeRef is an item's type, or one of its dish types. A withdrawn one stays until the item is edited.
 type TypeRef struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -215,6 +216,10 @@ func (e *Env) Views(ctx context.Context, q *sqlc.Queries, ids []string, outlets 
 		return nil, err
 	}
 	tags, err := q.DietaryTagsOfItems(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	dishes, err := q.DishTypesOfItems(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -253,7 +258,7 @@ func (e *Env) Views(ctx context.Context, q *sqlc.Queries, ids []string, outlets 
 		v := &ItemView{ID: r.ID, Name: r.Name, Description: Str(r.Description), PortionSize: Str(r.PortionSize), Ingredients: Str(r.Ingredients),
 			PrepTimeMinutes: Int(r.PrepTimeMinutes), BasePriceMinor: int(r.BasePriceMinor), Position: int(r.Position), Status: string(r.Status),
 			AdminStatus: string(r.AdminStatus), ReviewView: ReviewOf(r.ReviewStatus, r.FlagReasons, r.RejectionReason),
-			Cuisines: []Ref{}, DietaryTags: []Ref{}, Images: []images.View{}, Groups: []GroupView{}, Offerings: []OfferingView{},
+			Cuisines: []Ref{}, DietaryTags: []Ref{}, DishTypes: []TypeRef{}, Images: []images.View{}, Groups: []GroupView{}, Offerings: []OfferingView{},
 			IsCombo: r.IsCombo, Slots: []SlotView{}, PendingChange: waiting[[2]string{r.ID}],
 			CreatedAt: httpx.Time(r.CreatedAt.Time), UpdatedAt: httpx.Time(r.UpdatedAt.Time)}
 		if r.TypeId.Valid {
@@ -308,6 +313,11 @@ func (e *Env) Views(ctx context.Context, q *sqlc.Queries, ids []string, outlets 
 	for _, t := range tags {
 		if v := by[t.MenuItemId]; v != nil {
 			v.DietaryTags = append(v.DietaryTags, Ref{t.ID, t.Name})
+		}
+	}
+	for _, t := range dishes {
+		if v := by[t.MenuItemId]; v != nil {
+			v.DishTypes = append(v.DishTypes, TypeRef{t.ID, t.Name, t.Withdrawn})
 		}
 	}
 	for _, a := range allergens {

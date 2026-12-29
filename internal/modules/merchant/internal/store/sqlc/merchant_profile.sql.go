@@ -71,87 +71,6 @@ func (q *Queries) AvailableBusinessCategories(ctx context.Context, countryID str
 	return items, nil
 }
 
-const availableCuisines = `-- name: AvailableCuisines :many
-SELECT c."id", c."slug", c."name", c."description"
-FROM "Cuisine" c
-WHERE c."deletedAt" IS NULL AND c."status" = 'ACTIVE'
-  AND EXISTS (SELECT 1 FROM "CuisineCountry" k WHERE k."cuisineId" = c."id" AND k."countryId" = $1 AND k."status" = 'ACTIVE')
-ORDER BY c."name", c."id"
-`
-
-type AvailableCuisinesRow struct {
-	ID          string
-	Slug        string
-	Name        string
-	Description pgtype.Text
-}
-
-// Active in the catalogue AND switched on for the merchant's country.
-func (q *Queries) AvailableCuisines(ctx context.Context, countryID string) ([]AvailableCuisinesRow, error) {
-	rows, err := q.db.Query(ctx, availableCuisines, countryID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []AvailableCuisinesRow
-	for rows.Next() {
-		var i AvailableCuisinesRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Slug,
-			&i.Name,
-			&i.Description,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const availableDietaryTags = `-- name: AvailableDietaryTags :many
-SELECT t."id", t."slug", t."name", t."description"
-FROM "DietaryTag" t
-WHERE t."deletedAt" IS NULL AND t."status" = 'ACTIVE'
-  AND EXISTS (SELECT 1 FROM "DietaryTagCountry" k WHERE k."dietaryTagId" = t."id" AND k."countryId" = $1 AND k."status" = 'ACTIVE')
-ORDER BY t."name", t."id"
-`
-
-type AvailableDietaryTagsRow struct {
-	ID          string
-	Slug        string
-	Name        string
-	Description pgtype.Text
-}
-
-func (q *Queries) AvailableDietaryTags(ctx context.Context, countryID string) ([]AvailableDietaryTagsRow, error) {
-	rows, err := q.db.Query(ctx, availableDietaryTags, countryID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []AvailableDietaryTagsRow
-	for rows.Next() {
-		var i AvailableDietaryTagsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Slug,
-			&i.Name,
-			&i.Description,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const clearProfileBusinessCategories = `-- name: ClearProfileBusinessCategories :exec
 DELETE FROM "MerchantProfileBusinessCategory" WHERE "merchantProfileId" = $1
 `
@@ -464,35 +383,78 @@ func (q *Queries) ProfileBusinessCategoryIDs(ctx context.Context, profileID stri
 	return items, nil
 }
 
-const profileCuisines = `-- name: ProfileCuisines :many
-SELECT c."id", c."slug", c."name", c."description"
-FROM "MerchantProfileCuisine" pc JOIN "Cuisine" c ON c."id" = pc."cuisineId"
-WHERE pc."merchantProfileId" = $1
-ORDER BY c."name", c."id"
+const profileCuisineIDs = `-- name: ProfileCuisineIDs :many
+SELECT "cuisineId" FROM "MerchantProfileCuisine" WHERE "merchantProfileId" = $1
 `
 
-type ProfileCuisinesRow struct {
-	ID          string
-	Slug        string
-	Name        string
-	Description pgtype.Text
-}
-
-func (q *Queries) ProfileCuisines(ctx context.Context, profileID string) ([]ProfileCuisinesRow, error) {
-	rows, err := q.db.Query(ctx, profileCuisines, profileID)
+func (q *Queries) ProfileCuisineIDs(ctx context.Context, profileID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, profileCuisineIDs, profileID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ProfileCuisinesRow
+	var items []string
 	for rows.Next() {
-		var i ProfileCuisinesRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Slug,
-			&i.Name,
-			&i.Description,
-		); err != nil {
+		var cuisineId string
+		if err := rows.Scan(&cuisineId); err != nil {
+			return nil, err
+		}
+		items = append(items, cuisineId)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const profileDietaryTagIDs = `-- name: ProfileDietaryTagIDs :many
+SELECT "dietaryTagId" FROM "MerchantProfileDietaryTag" WHERE "merchantProfileId" = $1
+`
+
+func (q *Queries) ProfileDietaryTagIDs(ctx context.Context, profileID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, profileDietaryTagIDs, profileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var dietaryTagId string
+		if err := rows.Scan(&dietaryTagId); err != nil {
+			return nil, err
+		}
+		items = append(items, dietaryTagId)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const profileTagCounts = `-- name: ProfileTagCounts :many
+SELECT x."tagId"::text AS "tagId", count(*)::int AS "profiles" FROM (
+    SELECT c."merchantProfileId", c."cuisineId" AS "tagId" FROM "MerchantProfileCuisine" c
+    UNION ALL SELECT d."merchantProfileId", d."dietaryTagId" FROM "MerchantProfileDietaryTag" d
+) x JOIN "MerchantProfile" p ON p."id" = x."merchantProfileId" JOIN "MerchantAccount" a ON a."id" = p."merchantAccountId"
+WHERE a."deletedAt" IS NULL AND ($1::text[] IS NULL OR a."countryId" = ANY($1::text[]))
+GROUP BY x."tagId"
+`
+
+type ProfileTagCountsRow struct {
+	TagId    string
+	Profiles int32
+}
+
+func (q *Queries) ProfileTagCounts(ctx context.Context, countries []string) ([]ProfileTagCountsRow, error) {
+	rows, err := q.db.Query(ctx, profileTagCounts, countries)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProfileTagCountsRow
+	for rows.Next() {
+		var i ProfileTagCountsRow
+		if err := rows.Scan(&i.TagId, &i.Profiles); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -503,43 +465,17 @@ func (q *Queries) ProfileCuisines(ctx context.Context, profileID string) ([]Prof
 	return items, nil
 }
 
-const profileDietaryTags = `-- name: ProfileDietaryTags :many
-SELECT t."id", t."slug", t."name", t."description"
-FROM "MerchantProfileDietaryTag" pt JOIN "DietaryTag" t ON t."id" = pt."dietaryTagId"
-WHERE pt."merchantProfileId" = $1
-ORDER BY t."name", t."id"
+const profilesIn = `-- name: ProfilesIn :one
+SELECT count(*)::int FROM "MerchantProfile" p JOIN "MerchantAccount" a ON a."id" = p."merchantAccountId"
+WHERE a."deletedAt" IS NULL AND ($1::text[] IS NULL OR a."countryId" = ANY($1::text[]))
 `
 
-type ProfileDietaryTagsRow struct {
-	ID          string
-	Slug        string
-	Name        string
-	Description pgtype.Text
-}
-
-func (q *Queries) ProfileDietaryTags(ctx context.Context, profileID string) ([]ProfileDietaryTagsRow, error) {
-	rows, err := q.db.Query(ctx, profileDietaryTags, profileID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ProfileDietaryTagsRow
-	for rows.Next() {
-		var i ProfileDietaryTagsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Slug,
-			&i.Name,
-			&i.Description,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+// The merchants of the countries (NULL: of every one) that have a profile.
+func (q *Queries) ProfilesIn(ctx context.Context, countries []string) (int32, error) {
+	row := q.db.QueryRow(ctx, profilesIn, countries)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const rejectProfile = `-- name: RejectProfile :exec

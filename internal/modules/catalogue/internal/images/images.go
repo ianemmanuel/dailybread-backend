@@ -1,4 +1,5 @@
-// Package images is a menu item's photos (menu PLAN §7.4; Go ADR-0007): an
+// Package images is the catalogue's photos: a menu item's, a menu's and a
+// cuisine's (menu PLAN §7.4; Go ADR-0007): an
 // upload is staged privately, checked and re-encoded, and only the result is
 // public. Re-encoding is what makes it safe: it drops the location a phone
 // writes into a photo, and anything hidden behind the pixels.
@@ -12,6 +13,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
@@ -51,10 +54,29 @@ func New() *Service { return &Service{decoding: make(chan struct{}, 2)} }
 
 const (
 	maxBytes = 5 << 20
-	// Where the Express backend keeps originals and masters; both go on.
-	originals = "meal-images/"
-	masters   = "meals/"
 )
+
+// Shape is what a photo is made into, and where it is kept: the places the
+// Express backend kept them in, which go on.
+type Shape struct {
+	// minEdge is the least its shorter side may be. square: it is cut to its middle,
+	// at most that many pixels a side; 0 keeps the whole photo.
+	minEdge, square    int
+	originals, masters string
+}
+
+var (
+	// Item is sold by its photo.
+	Item = Shape{minEdge: 600, originals: "meal-images/", masters: "meals/"}
+	// Menu may be shown by a small logo, as it could be when Express kept them.
+	Menu = Shape{minEdge: 256, originals: "meal-images/", masters: "meals/"}
+	// Cuisine is a tile of the platform's own.
+	Cuisine = Shape{minEdge: 900, square: 512, originals: "catalog/cuisine-originals/", masters: "catalog/cuisine/"}
+)
+
+// CuisineOwner owns the uploads of a cuisine's picture, as a merchant's id owns
+// its photos'.
+func CuisineOwner(cuisineID string) string { return "cuisines/" + cuisineID }
 
 func bad(code, msg string) error { return httpx.NewError(http.StatusBadRequest, code, msg) }
 
@@ -110,12 +132,11 @@ type Published struct {
 	Width, Height                         int
 }
 
-// Publish turns staged uploads into public photos, all or none. Each must be at
-// least minEdge pixels on its shorter side.
-func (s *Service) Publish(ctx context.Context, merchantID string, uploadIDs []string, minEdge int) ([]Published, error) {
+// Publish turns staged uploads into public photos of a shape, all or none.
+func (s *Service) Publish(ctx context.Context, merchantID string, uploadIDs []string, as Shape) ([]Published, error) {
 	out := []Published{}
 	for _, id := range uploadIDs {
-		p, err := s.publish(ctx, merchantID, id, minEdge)
+		p, err := s.publish(ctx, merchantID, id, as)
 		if err != nil {
 			s.Withdraw(ctx, out)
 			return nil, err
@@ -125,7 +146,7 @@ func (s *Service) Publish(ctx context.Context, merchantID string, uploadIDs []st
 	return out, nil
 }
 
-func (s *Service) publish(ctx context.Context, merchantID, uploadID string, minEdge int) (Published, error) {
+func (s *Service) publish(ctx context.Context, merchantID, uploadID string, as Shape) (Published, error) {
 	if !objectstore.IsUploadID(uploadID) {
 		return Published{}, errMissing
 	}
@@ -140,7 +161,7 @@ func (s *Service) publish(ctx context.Context, merchantID, uploadID string, minE
 	if err != nil {
 		return Published{}, err
 	}
-	m, err := s.encode(ctx, from, is, minEdge)
+	m, err := s.encode(ctx, from, is, as)
 	if err != nil {
 		var refused *httpx.Error
 		if errors.As(err, &refused) { // useless as it is: nothing to try again with
@@ -148,8 +169,8 @@ func (s *Service) publish(ctx context.Context, merchantID, uploadID string, minE
 		}
 		return Published{}, err
 	}
-	p := Published{UploadID: uploadID, ImageKey: masters + objectstore.NewUploadID() + ".jpg", Blur: m.blur, Width: m.width, Height: m.height,
-		OriginalKey: originals + merchantID + "/" + objectstore.NewUploadID() + "." + extensions[m.source]}
+	p := Published{UploadID: uploadID, ImageKey: as.masters + objectstore.NewUploadID() + ".jpg", Blur: m.blur, Width: m.width, Height: m.height,
+		OriginalKey: as.originals + merchantID + "/" + objectstore.NewUploadID() + "." + extensions[m.source]}
 	if err := s.Public.Put(ctx, p.ImageKey, "image/jpeg", m.jpeg); err != nil {
 		return Published{}, err
 	}
@@ -165,7 +186,7 @@ func (s *Service) publish(ctx context.Context, merchantID, uploadID string, minE
 }
 
 // encode reads one upload and makes its public form.
-func (s *Service) encode(ctx context.Context, key string, is objectstore.Object, minEdge int) (master, error) {
+func (s *Service) encode(ctx context.Context, key string, is objectstore.Object, as Shape) (master, error) {
 	switch {
 	case is.Size == 0:
 		return master{}, errEmpty
@@ -187,7 +208,7 @@ func (s *Service) encode(ctx context.Context, key string, is objectstore.Object,
 	case err != nil:
 		return master{}, err
 	}
-	return transform(b, minEdge)
+	return transform(b, as)
 }
 
 // Withdraw takes published photos down again: the save they were for failed.
@@ -235,6 +256,32 @@ func (s *Service) url(key string) *string {
 		}
 	}
 	return nil
+}
+
+// CuisineView renders a cuisine's picture as the platform's own apps get it: nil
+// when it has none, or while no public bucket is configured.
+func (s *Service) CuisineView(key, blur, alt pgtype.Text, width, height pgtype.Int4) *Picture {
+	u := s.url(key.String)
+	if !key.Valid || u == nil {
+		return nil
+	}
+	p := &Picture{URL: *u, Width: width.Int32, Height: height.Int32}
+	if blur.Valid {
+		p.BlurDataURL = &blur.String
+	}
+	if alt.Valid {
+		p.Alt = &alt.String
+	}
+	return p
+}
+
+// Picture is a cuisine's.
+type Picture struct {
+	URL         string  `json:"url"`
+	Width       int32   `json:"width"`
+	Height      int32   `json:"height"`
+	BlurDataURL *string `json:"blurDataUrl"`
+	Alt         *string `json:"alt"`
 }
 
 // MenuView renders a menu's picture, nil when it has none. It has no id of its own.

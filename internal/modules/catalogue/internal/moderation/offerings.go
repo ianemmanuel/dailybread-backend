@@ -409,7 +409,7 @@ func (h *Handlers) Control(action string) httpx.HandlerFunc {
 			}
 			var why *reason
 			if s.reason != "" {
-				y, err := choose(ctx, c.Q, a, b, s.reason, x.CountryId)
+				y, err := h.choose(ctx, c, a, b, s.reason, x.CountryId)
 				if err != nil {
 					return err
 				}

@@ -72,3 +72,36 @@ func DietaryTags(ctx context.Context, db store.DB, ids []string) (map[string]Tag
 	}
 	return out, err
 }
+
+// DescribedTag is a cuisine or a dietary tag as it is chosen.
+type DescribedTag struct {
+	ID, Slug, Name string
+	Description    *string
+}
+
+// TagsOffered are what a country offers its merchants of the two lists.
+func TagsOffered(ctx context.Context, db store.DB, countryID string) (cuisines, dietary []DescribedTag, err error) {
+	q := sqlc.New(db)
+	cs, err := q.CuisinesOffered(ctx, countryID)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, c := range cs {
+		cuisines = append(cuisines, DescribedTag{c.ID, c.Slug, c.Name, core.Str(c.Description)})
+	}
+	ds, err := q.DietaryTagsOffered(ctx, countryID)
+	for _, d := range ds {
+		dietary = append(dietary, DescribedTag{d.ID, d.Slug, d.Name, core.Str(d.Description)})
+	}
+	return cuisines, dietary, err
+}
+
+// TagsByID are entries of either list, by name.
+func TagsByID(ctx context.Context, db store.DB, ids []string) ([]DescribedTag, error) {
+	rows, err := sqlc.New(db).TagsByID(ctx, ids)
+	out := make([]DescribedTag, len(rows))
+	for i, t := range rows {
+		out[i] = DescribedTag{t.ID, t.Slug, t.Name, core.Str(t.Description)}
+	}
+	return out, err
+}

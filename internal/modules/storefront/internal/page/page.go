@@ -109,6 +109,7 @@ type item struct {
 	PrepTimeMinutes   *int            `json:"prepTimeMinutes"`
 	Cuisines          []catalogue.Tag `json:"cuisines"`
 	DietaryTags       []catalogue.Tag `json:"dietaryTags"`
+	DishTypes         []catalogue.Tag `json:"dishTypes"`
 	Allergens         []Allergen      `json:"allergens"`
 	PriceMinor        int             `json:"priceMinor"`
 	WasPriceMinor     *int            `json:"wasPriceMinor"`
@@ -131,7 +132,7 @@ type item struct {
 func present(o market.Outlet, i catalogue.ShelfItem, t till.Till, running []promotions.Offer) item {
 	price := t.Price(i.ItemID, i.PriceMinor, running)
 	out := item{Name: i.Name, Description: i.Description, PortionSize: i.PortionSize, Ingredients: i.Ingredients, Images: make([]till.Image, len(i.Images)),
-		PrepTimeMinutes: i.PrepTimeMinutes, Cuisines: i.Cuisines, DietaryTags: i.DietaryTags, Allergens: allergens(i.Allergens),
+		PrepTimeMinutes: i.PrepTimeMinutes, Cuisines: i.Cuisines, DietaryTags: i.DietaryTags, DishTypes: i.DishTypes, Allergens: allergens(i.Allergens),
 		PriceMinor: price.Minor, WasPriceMinor: price.WasMinor, Offer: price.Offer, Price: t.Breakdown(price.Minor, i.TaxCategoryID),
 		IsAvailable: true, SoldOutUntil: stamp(i.BackAt), ServedUntil: stamp(i.Serving.Until), NextServedAt: stamp(i.Serving.NextAt),
 		MenuIDs: i.MenuIDs, ModifierGroups: groups(i.Groups), IsCombo: i.IsCombo, Parts: make([]part, len(i.Slots))}

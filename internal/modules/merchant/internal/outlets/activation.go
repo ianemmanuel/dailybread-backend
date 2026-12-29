@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -98,10 +99,11 @@ func (h *Lifecycle) Reassess(ctx context.Context, tx *store.Tx, id string, now t
 // OnOutlet is the handler of the outlet topics: something about it changed, so
 // a waiting outlet is looked at now instead of within the minute.
 func (h *Lifecycle) OnOutlet(ctx context.Context, tx pgx.Tx, d outbox.Delivery) error {
-	var p struct {
-		OutletID string `json:"outletId"`
-	}
+	var p events.OutletChanged // or AvailabilityChanged, which has no action
 	if err := json.Unmarshal(d.Payload, &p); err != nil {
+		return err
+	}
+	if err := h.shown(ctx, tx, p.MerchantID, p.Action); err != nil {
 		return err
 	}
 	return h.look(ctx, tx, []string{p.OutletID})
@@ -113,11 +115,26 @@ func (h *Lifecycle) OnMerchant(ctx context.Context, tx pgx.Tx, d outbox.Delivery
 	if err := json.Unmarshal(d.Payload, &p); err != nil {
 		return err
 	}
+	if err := h.shown(ctx, tx, p.MerchantID, p.Action); err != nil {
+		return err
+	}
 	ids, err := sqlc.New(tx).PendingOutletsOfMerchant(ctx, p.MerchantID)
 	if err != nil {
 		return err
 	}
 	return h.look(ctx, tx, ids)
+}
+
+// visible are the actions, on a merchant or an outlet, that change whether
+// customers may be shown it. Its own edits are not told: the customer app reads
+// again within a minute.
+var visible = []string{"suspended", "reinstated", "suspension_expired", "banned", "unpublished", "profile_moderated", "moderated", "decommissioned", "activated"}
+
+func (h *Lifecycle) shown(ctx context.Context, tx pgx.Tx, merchantID, action string) error {
+	if h.Storefront == nil || !slices.Contains(visible, action) {
+		return nil
+	}
+	return h.Storefront.PurgeStorefront(ctx, tx, merchantID)
 }
 
 // look reassesses inside the delivery's transaction. A fact nobody can answer

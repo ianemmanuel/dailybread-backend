@@ -11,39 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const actionReasonByCode = `-- name: ActionReasonByCode :one
-SELECT "code", "label", "description", COALESCE("appliesTo", '{}')::text[] AS "appliesTo"
-FROM "AdminActionReason"
-WHERE "code" = $1 AND "isActive" AND ("countryId" IS NULL OR "countryId" = $2::text)
-ORDER BY ("countryId" IS NOT NULL) DESC
-LIMIT 1
-`
-
-type ActionReasonByCodeParams struct {
-	Code      string
-	CountryID string
-}
-
-type ActionReasonByCodeRow struct {
-	Code        string
-	Label       string
-	Description pgtype.Text
-	AppliesTo   []string
-}
-
-// A controlled reason for an action: the country's own row, else the global one.
-func (q *Queries) ActionReasonByCode(ctx context.Context, arg ActionReasonByCodeParams) (ActionReasonByCodeRow, error) {
-	row := q.db.QueryRow(ctx, actionReasonByCode, arg.Code, arg.CountryID)
-	var i ActionReasonByCodeRow
-	err := row.Scan(
-		&i.Code,
-		&i.Label,
-		&i.Description,
-		&i.AppliesTo,
-	)
-	return i, err
-}
-
 const appealAssignments = `-- name: AppealAssignments :many
 SELECT id, "caseId", "appealId", action, "fromAdminId", "toAdminId", "byAdminId", reason, "createdAt" FROM "ReviewAssignment" WHERE "appealId" = $1::text ORDER BY "createdAt", "id"
 `

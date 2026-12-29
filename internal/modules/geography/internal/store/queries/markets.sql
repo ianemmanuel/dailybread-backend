@@ -13,6 +13,9 @@ WHERE a."authorizedAt" IS NOT NULL AND a."retiredAt" IS NULL AND a."geom" IS NOT
   AND c."status" = 'ACTIVE' AND c."readyForCustomerOperations"
 ORDER BY c."name", c."id", a."id";
 
+-- name: CustomerCountries :many
+SELECT "id" FROM "Country" WHERE "status" = 'ACTIVE' AND "readyForCustomerOperations" ORDER BY "name", "id";
+
 -- name: ListedMarketBySlug :one
 -- One market and where to point a map at it: a point on its surface and its
 -- bounding box. A viewport, never a location anything is evaluated at.

@@ -26,6 +26,7 @@ const (
 type query struct {
 	search            string // lower case
 	cuisines, dietary []string
+	dishTypes         []string
 	openNow, hasOffer bool
 	freeDelivery      bool
 	maxMinutes        *float64
@@ -61,7 +62,7 @@ func parse(q url.Values) query {
 		}
 		return int(math.Min(math.Max(math.Trunc(*v), float64(low)), float64(high)))
 	}
-	out := query{search: strings.ToLower(strings.TrimSpace(q.Get("search"))), cuisines: ids("cuisineId"), dietary: ids("dietaryTagId"),
+	out := query{search: strings.ToLower(strings.TrimSpace(q.Get("search"))), cuisines: ids("cuisineId"), dietary: ids("dietaryTagId"), dishTypes: ids("dishTypeId"),
 		openNow: q.Get("openNow") == "true", hasOffer: q.Get("hasOffer") == "true", freeDelivery: q.Get("freeDelivery") == "true",
 		maxMinutes: number("maxDeliveryMinutes"), minRating: number("minRating"), sort: Relevance,
 		page: whole("page", 1, 1, 1_000_000), size: whole("pageSize", defaultSize, 1, mostSize)}

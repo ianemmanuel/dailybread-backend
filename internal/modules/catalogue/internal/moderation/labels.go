@@ -155,7 +155,7 @@ func (h *Handlers) judgeLabel(w http.ResponseWriter, r *http.Request, approve bo
 		to, notice, why := sqlc.ProfileReviewStatus(rules.ManuallyApproved), sqlc.MerchantNotificationType("MEAL_OPTIONS_APPROVED"), (*reason)(nil)
 		title, message, rejection := fmt.Sprintf("Your %s name %q is cleared", what, x.Name), "We've reviewed it, and customers see it as you wrote it.", ""
 		if !approve {
-			y, err := choose(ctx, c.Q, a, b, sendBackGroup, x.Merchant.CountryID)
+			y, err := h.choose(ctx, c, a, b, sendBackGroup, x.Merchant.CountryID)
 			if err != nil {
 				return err
 			}

@@ -23,6 +23,7 @@ const (
 	MaxIngredients      = 1000
 	MaxCuisines         = 3
 	MaxDietaryTags      = 6
+	MaxDishTypes        = 3 // the database holds it too
 	MaxImages           = 6
 	MaxPrepMinutes      = 240
 	MaxGroupsPerItem    = 10

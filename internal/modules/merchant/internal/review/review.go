@@ -28,6 +28,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant/internal/store/sqlc"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/reasons"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
 
@@ -137,7 +138,9 @@ type Engine struct {
 	Admins Admins
 	// Documents names document types and says which are a country's.
 	Documents Documents
-	Now       func() time.Time
+	// Reasons is what an application may be refused or sent back with.
+	Reasons Reasons
+	Now     func() time.Time
 }
 
 func (e *Engine) now() time.Time {
@@ -171,32 +174,30 @@ func refuse(status int, code, msg string) error { return httpx.NewError(status, 
 
 // Refusals (the Express backend's codes where it had one).
 var (
-	ErrNotFound        = refuse(404, "NOT_FOUND", "Application not found")
-	errForbidden       = refuse(403, "FORBIDDEN", "You do not have permission to do this")
-	errEscalatedByYou  = refuse(403, "ESCALATED_BY_YOU", "You escalated this application and can no longer act on it")
-	errRecommendedBy   = refuse(403, "RECOMMENDED_BY_YOU", "You recommended this approval; another authorised admin must decide it")
-	errReceiverOnly    = refuse(403, "ESCALATION_RECEIVER_ONLY", "This application was escalated and is only actionable by admins who receive escalations")
-	errSeniorOnly      = refuse(403, "SENIOR_APPROVER_ONLY", "This application awaits a second approval and is only actionable by admins who can approve high-risk applications")
-	errGlobalClaim     = refuse(403, "GLOBAL_CANNOT_CLAIM_ESCALATION", "Escalated applications can only be claimed by country-scoped admins for that country")
-	errClaimed         = refuse(409, "ALREADY_CLAIMED", "Application is already claimed")
-	errClaimedJustNow  = refuse(409, "ALREADY_CLAIMED", "Application was claimed by another reviewer just now")
-	errUnavailable     = refuse(403, "REVIEWER_UNAVAILABLE", "You are unavailable and cannot claim new applications")
-	errNotClaimed      = refuse(403, "NOT_CLAIMED", "Claim this application before you act on it")
-	errNotYours        = refuse(403, "NOT_ASSIGNED_REVIEWER", "This application is assigned to another reviewer")
-	errNoChange        = refuse(400, "NO_CHANGE", "Application is already assigned to this reviewer")
-	errToEscalator     = refuse(400, "TARGET_IS_ESCALATOR", "Cannot reassign to the admin who escalated this application")
-	errToRecommender   = refuse(400, "TARGET_IS_RECOMMENDER", "Cannot assign to the admin who recommended this approval")
-	errToSelf          = refuse(400, "TARGET_IS_SELF", "Cannot escalate to yourself")
-	errEscalated       = refuse(409, "ALREADY_ESCALATED", "Application is already escalated")
-	errAwaitingSenior  = refuse(409, "AWAITING_SECOND_APPROVAL", "This application already awaits a second approval")
-	errNoReceiver      = refuse(400, "NO_ESCALATION_RECEIVER", "No admin can currently receive escalations for this country — reassign it directly to a specific reviewer instead, or ask a supervisor to grant the receive-escalation permission to someone in this country.")
-	errNoSenior        = refuse(409, "NO_SENIOR_APPROVER", "This is a high-risk application and no other admin can currently give the second approval in this country. Ask a supervisor to grant the high-risk approval permission.")
-	errNoSubmission    = refuse(409, "NO_SUBMISSION", "This application has no recorded submission to decide on")
-	errNoSubmissionID  = refuse(400, "MISSING_FIELDS", "submissionId is required: the submission you reviewed")
-	errStale           = refuse(409, "APPLICATION_CHANGED", "This application changed while you were reviewing it. Reload and try again.")
-	errReasonRequired  = refuse(400, "MISSING_FIELDS", "reason is required")
-	errUnknownReason   = refuse(400, "INVALID_REASON_CODE", "Unknown or inactive reason code")
-	errOtherNeedsWords = refuse(400, "OTHER_NEEDS_EXPLANATION", "\"Other\" needs an explanation for the applicant")
+	ErrNotFound       = refuse(404, "NOT_FOUND", "Application not found")
+	errForbidden      = refuse(403, "FORBIDDEN", "You do not have permission to do this")
+	errEscalatedByYou = refuse(403, "ESCALATED_BY_YOU", "You escalated this application and can no longer act on it")
+	errRecommendedBy  = refuse(403, "RECOMMENDED_BY_YOU", "You recommended this approval; another authorised admin must decide it")
+	errReceiverOnly   = refuse(403, "ESCALATION_RECEIVER_ONLY", "This application was escalated and is only actionable by admins who receive escalations")
+	errSeniorOnly     = refuse(403, "SENIOR_APPROVER_ONLY", "This application awaits a second approval and is only actionable by admins who can approve high-risk applications")
+	errGlobalClaim    = refuse(403, "GLOBAL_CANNOT_CLAIM_ESCALATION", "Escalated applications can only be claimed by country-scoped admins for that country")
+	errClaimed        = refuse(409, "ALREADY_CLAIMED", "Application is already claimed")
+	errClaimedJustNow = refuse(409, "ALREADY_CLAIMED", "Application was claimed by another reviewer just now")
+	errUnavailable    = refuse(403, "REVIEWER_UNAVAILABLE", "You are unavailable and cannot claim new applications")
+	errNotClaimed     = refuse(403, "NOT_CLAIMED", "Claim this application before you act on it")
+	errNotYours       = refuse(403, "NOT_ASSIGNED_REVIEWER", "This application is assigned to another reviewer")
+	errNoChange       = refuse(400, "NO_CHANGE", "Application is already assigned to this reviewer")
+	errToEscalator    = refuse(400, "TARGET_IS_ESCALATOR", "Cannot reassign to the admin who escalated this application")
+	errToRecommender  = refuse(400, "TARGET_IS_RECOMMENDER", "Cannot assign to the admin who recommended this approval")
+	errToSelf         = refuse(400, "TARGET_IS_SELF", "Cannot escalate to yourself")
+	errEscalated      = refuse(409, "ALREADY_ESCALATED", "Application is already escalated")
+	errAwaitingSenior = refuse(409, "AWAITING_SECOND_APPROVAL", "This application already awaits a second approval")
+	errNoReceiver     = refuse(400, "NO_ESCALATION_RECEIVER", "No admin can currently receive escalations for this country — reassign it directly to a specific reviewer instead, or ask a supervisor to grant the receive-escalation permission to someone in this country.")
+	errNoSenior       = refuse(409, "NO_SENIOR_APPROVER", "This is a high-risk application and no other admin can currently give the second approval in this country. Ask a supervisor to grant the high-risk approval permission.")
+	errNoSubmission   = refuse(409, "NO_SUBMISSION", "This application has no recorded submission to decide on")
+	errNoSubmissionID = refuse(400, "MISSING_FIELDS", "submissionId is required: the submission you reviewed")
+	errStale          = refuse(409, "APPLICATION_CHANGED", "This application changed while you were reviewing it. Reload and try again.")
+	errReasonRequired = refuse(400, "MISSING_FIELDS", "reason is required")
 )
 
 // unchanged turns a conditional write that matched nothing into a conflict.
@@ -861,38 +862,17 @@ func (e *Engine) Visible(a Actor, app App, err error) error {
 
 var errNoDocuments = errors.New("merchant: no documents source")
 
-// other is the reserved reason that carries only the admin's own words.
-const other = "OTHER"
+// Reasons is the one rule of what an admin may give for an action (the reasons
+// module).
+type Reasons interface {
+	Resolve(ctx context.Context, db reasons.DB, c reasons.Choice) (reasons.Reason, error)
+}
 
-// reason resolves a controlled reason; the applicant is told the reviewer's
-// words, or the reason's own when there are none.
-func (e *Engine) reason(ctx context.Context, tx *store.Tx, action, countryID, code, words string) (string, string, error) {
-	if code == "" {
-		return "", "", refuse(400, "MISSING_FIELDS", "reasonCode is required")
-	}
-	if code == other {
-		if len([]rune(words)) < 20 {
-			return "", "", errOtherNeedsWords
-		}
-		return code, words, nil
-	}
-	row, err := tx.Q.ActionReasonByCode(ctx, sqlc.ActionReasonByCodeParams{Code: code, CountryID: countryID})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", "", errUnknownReason
-	}
-	if err != nil {
-		return "", "", err
-	}
-	if !slices.Contains(row.AppliesTo, action) {
-		return "", "", refuse(400, "REASON_NOT_APPLICABLE", "\""+row.Label+"\" is not a reason for this action")
-	}
-	if words == "" {
-		words = strings.TrimSpace(row.Description.String)
-	}
-	if words == "" {
-		words = row.Label
-	}
-	return row.Code, words, nil
+// reason resolves a controlled reason: its code, and what the applicant is told,
+// the reviewer's own words or else the reason's.
+func (e *Engine) reason(ctx context.Context, tx *store.Tx, a Actor, action, countryID, code, words string) (string, string, error) {
+	x, err := e.Reasons.Resolve(ctx, tx.Tx, reasons.Choice{Action: action, CountryID: countryID, Code: code, Words: words, Scope: a.Scope})
+	return x.Code, x.MerchantMessage, err
 }
 
 func (e *Engine) decide(ctx context.Context, tx *store.Tx, c current, kind sqlc.ReviewDecisionKind, a Actor, code, msg, note, first string, overrides []Override, now time.Time) (string, error) {
@@ -924,7 +904,7 @@ func (e *Engine) Reject(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		code, msg, err := e.reason(ctx, tx, e.Kind.Names().Verb+".rejected", c.CountryID, b.ReasonCode, words)
+		code, msg, err := e.reason(ctx, tx, a, e.Kind.Names().Verb+".rejected", c.CountryID, b.ReasonCode, words)
 		if err != nil {
 			return err
 		}
@@ -972,7 +952,7 @@ func (e *Engine) RequestRevision(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		code, msg, err := e.reason(ctx, tx, names.Verb+".needs_revision", c.CountryID, b.ReasonCode, words)
+		code, msg, err := e.reason(ctx, tx, a, names.Verb+".needs_revision", c.CountryID, b.ReasonCode, words)
 		if err != nil {
 			return err
 		}

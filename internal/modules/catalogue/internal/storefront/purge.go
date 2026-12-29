@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -22,12 +23,38 @@ import (
 // Topic is the event: what customers are shown changed.
 const Topic = "catalogue.storefront.purge"
 
-// tag is what the customer app's feeds are cached under.
-const tag = "city-inventory"
+// What the customer app keeps under a tag (its /api/revalidate lists them).
+const (
+	// feeds are a city's places and dishes.
+	feeds = "city-inventory"
+	// cuisines are the platform's list of them, and each one's page.
+	cuisines = "cuisines"
+)
 
-// Purge asks for the customer app to read again, once this write is committed.
+type message struct {
+	Tag string `json:"tag"`
+}
+
+// Purge asks for the customer app to read a merchant again, once this write is
+// committed.
 func Purge(ctx context.Context, tx *store.Tx, merchantID string) error {
-	return tx.Enqueue(ctx, Topic, merchantID, map[string]string{"tag": tag})
+	return tx.Enqueue(ctx, Topic, merchantID, message{feeds})
+}
+
+// PurgeIn is Purge in another module's transaction. The outbox worker delivers it,
+// within seconds.
+func PurgeIn(ctx context.Context, tx store.DB, merchantID string) error {
+	_, err := outbox.Enqueue(ctx, tx, outbox.Message{Topic: Topic, Key: merchantID, Payload: message{feeds}})
+	return err
+}
+
+// PurgeTags asks for the platform's lists to be read again: the cuisines
+// themselves, and the feeds, which name them.
+func PurgeTags(ctx context.Context, tx *store.Tx, id string) error {
+	if err := tx.Enqueue(ctx, Topic, id, message{cuisines}); err != nil {
+		return err
+	}
+	return tx.Enqueue(ctx, Topic, id, message{feeds})
 }
 
 // Purger delivers the event to the customer app's /api/revalidate.
@@ -38,14 +65,18 @@ type Purger struct {
 }
 
 // Handle implements outbox.Handler. Purging twice is harmless.
-func (p *Purger) Handle(ctx context.Context, _ pgx.Tx, _ outbox.Delivery) error {
+func (p *Purger) Handle(ctx context.Context, _ pgx.Tx, d outbox.Delivery) error {
 	if p.URL == "" || p.Secret == "" {
 		p.unset.Do(func() {
 			logger.FromContext(ctx).Info("the storefront is not told of catalogue changes: CUSTOMER_APP_URL or STOREFRONT_REVALIDATE_SECRET is not set")
 		})
 		return nil
 	}
-	body, err := json.Marshal(map[string]string{"tag": tag})
+	var m message
+	if err := json.Unmarshal(d.Payload, &m); err != nil || m.Tag == "" {
+		return outbox.Permanent(errors.New("storefront: a purge that names no tag"))
+	}
+	body, err := json.Marshal(m)
 	if err != nil {
 		return err
 	}

@@ -79,7 +79,7 @@ type Image struct {
 // Allergen is one that was declared: CONTAINS or MAY_CONTAIN.
 type Allergen struct{ ID, Name, Presence string }
 
-// Tag names a cuisine or a dietary tag.
+// Tag names a cuisine, a dietary tag or a dish type.
 type Tag struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -98,6 +98,7 @@ type Item struct {
 	MenuIDs                                  []string
 	Position                                 int
 	Cuisines, DietaryTags                    []Tag
+	DishTypes                                []Tag // the merchant's order; none that was withdrawn
 	// Allergens: nil is "not declared", which is never "none"; empty is "declared: none".
 	Allergens []Allergen
 	Images    []Image
@@ -203,6 +204,7 @@ type book struct {
 	photos    map[string][]Image
 	cuisines  map[string][]Tag
 	tags      map[string][]Tag
+	dishes    map[string][]Tag
 	allergens map[string][]Allergen
 	addOns    map[string]sqlc.AddOn
 	addOnHas  map[string][]Allergen
@@ -211,7 +213,7 @@ type book struct {
 
 func (r Reader) load(ctx context.Context, q *sqlc.Queries, ask Ask, outletIDs, offeringIDs []string) (*book, error) {
 	b := &book{ask: ask, items: map[string]core.Item{}, offered: map[string][]sqlc.Meal{}, sections: map[string][]sqlc.SectionsOfOutletsRow{},
-		photos: map[string][]Image{}, cuisines: map[string][]Tag{}, tags: map[string][]Tag{}, allergens: map[string][]Allergen{},
+		photos: map[string][]Image{}, cuisines: map[string][]Tag{}, tags: map[string][]Tag{}, dishes: map[string][]Tag{}, allergens: map[string][]Allergen{},
 		addOns: map[string]sqlc.AddOn{}, addOnHas: map[string][]Allergen{}}
 	b.image = func(m sqlc.CatalogueMenu) *Image { return one(r.Images.MenuView(m)) }
 	offerings, err := q.OfferingsByID(ctx, offeringIDs)
@@ -268,6 +270,15 @@ func (r Reader) load(ctx context.Context, q *sqlc.Queries, ask Ask, outletIDs, o
 	}
 	for _, t := range tags {
 		b.tags[t.MenuItemId] = append(b.tags[t.MenuItemId], Tag{t.ID, t.Name, t.Slug})
+	}
+	dishes, err := q.DishTypesOfItems(ctx, itemIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range dishes {
+		if !t.Withdrawn {
+			b.dishes[t.MenuItemId] = append(b.dishes[t.MenuItemId], Tag{t.ID, t.Name, t.Slug})
+		}
 	}
 	if b.menus, err = serving.Load(ctx, q, outletIDs); err != nil {
 		return nil, err
@@ -432,7 +443,7 @@ func (b *book) item(i core.Item, o sqlc.Meal) Item {
 	out := Item{OfferingID: o.ID, ItemID: r.ID, OutletID: o.OutletId, MerchantID: r.MerchantId, Name: r.Name, Description: core.Str(r.Description),
 		PortionSize: core.Str(r.PortionSize), Ingredients: core.Str(r.Ingredients), PrepTimeMinutes: core.Int(r.PrepTimeMinutes),
 		PriceMinor: core.RuleOf(o).List(int(r.BasePriceMinor)), TaxCategoryID: r.TaxCategoryId.String, SectionID: section, MenuIDs: []string{}, Position: int(r.Position),
-		Cuisines: list(b.cuisines[r.ID]), DietaryTags: list(b.tags[r.ID]), Allergens: declared(r.AllergensDeclaredAt, b.allergens[r.ID]), Images: list(b.photos[r.ID]),
+		Cuisines: list(b.cuisines[r.ID]), DietaryTags: list(b.tags[r.ID]), DishTypes: list(b.dishes[r.ID]), Allergens: declared(r.AllergensDeclaredAt, b.allergens[r.ID]), Images: list(b.photos[r.ID]),
 		Groups: b.groups(i, o.OutletId), IsCombo: r.IsCombo, Slots: []Slot{}, Short: i.Missing(o.OutletId, at)}
 	if out.SoldOut = !core.Has(o, at); out.SoldOut {
 		out.BackAt = back(o.SoldOutUntil)

@@ -88,8 +88,8 @@
 	# Geography slice 10: the customer's geography (markets, one market,
 	# locate), GET only, replacing Express GET /geo/markets and
 	# /geo/cities/:citySlug (deleted). Every other /api/customer/v1 route
-	# (addresses, markets selection, cuisines) stays on Express, but for
-	# @goStorefront below.
+	# (addresses, markets selection) stays on Express, but for @goStorefront and
+	# @goCuisines below.
 	@goCustomerGeography {
 		method GET
 		path /api/customer/v1/geo/markets /api/customer/v1/geo/markets/* /api/customer/v1/geo/locate
@@ -186,8 +186,8 @@
 
 	# The catalogue (docs/menu/PLAN.md Parts 1 and 2): items, option groups,
 	# add-ons, sections, photos, sold out, menus, scheduled changes, and the ERP's
-	# moderation, every method and sub-path in both apps. Express has no
-	# catalogue route left.
+	# moderation, history, cuisines, dietary tags, dish types and allergens, every
+	# method and sub-path in both apps. Express has no catalogue route left.
 	@goCatalogue {
 		path_regexp ^/api/(merchant|admin)/v1/catalogue(/.*)?$
 	}
@@ -198,11 +198,27 @@
 	# What customers read and are quoted, and a merchant's prices (docs/storefront.md;
 	# menu PLAN Part 3): the discovery feeds, an outlet, an item, the selection quote,
 	# and /menu-pricing. Express has none of them left; it keeps the customer's
-	# account, addresses, chosen markets, cuisines and hero promotions.
+	# account, addresses, chosen markets and hero promotions.
 	@goStorefront {
 		path_regexp ^/api/(customer/v1/(discovery/.+|outlets/[^/]+|meals/[^/]+|selection-quotes)|merchant/v1/menu-pricing)/?$
 	}
 	handle @goStorefront {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+
+	# Menu PLAN Part 4: the cuisines customers read, and the library of reasons
+	# (docs/reasons.md), which Express served under other addresses until then.
+	@goCuisines {
+		method GET
+		path_regexp ^/api/customer/v1/catalog/cuisines(/[^/]+)?/?$
+	}
+	handle @goCuisines {
+		reverse_proxy {$GO_UPSTREAM}
+	}
+	@goReasons {
+		path_regexp ^/api/admin/v1/action-reasons(/.*)?$
+	}
+	handle @goReasons {
 		reverse_proxy {$GO_UPSTREAM}
 	}
 

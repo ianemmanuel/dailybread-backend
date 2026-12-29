@@ -41,7 +41,7 @@ func (f *fx) call(h *MerchantHandlers, fn func(http.ResponseWriter, *http.Reques
 }
 
 func (f *fx) merchantHandlers() *MerchantHandlers {
-	return &MerchantHandlers{Store: f.h.Store, Now: func() time.Time { return time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC) }}
+	return &MerchantHandlers{Tags: realTags{}, Store: f.h.Store, Now: func() time.Time { return time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC) }}
 }
 
 func TestProfileSaveModeration(t *testing.T) {

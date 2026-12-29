@@ -289,6 +289,8 @@ Three parts would mean merging outlet work with the customer cutover. That puts 
 
 ### Part 4: Governance Completion and Legacy Retirement
 
+Implemented; the record is `PLAN.md` §21.
+
 - **Objective:** finish platform control and remove the old catalogue.
 - **Scope:** administration of item types, cuisines, dietary tags and dish types; action reasons; ERP oversight and audit history; removal of old code and columns.
 - **Domain responsibilities:** platform taxonomy; merchants choose from it and never create it.

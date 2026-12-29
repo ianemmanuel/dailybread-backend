@@ -9,6 +9,30 @@ import (
 	"context"
 )
 
+const customerCountries = `-- name: CustomerCountries :many
+SELECT "id" FROM "Country" WHERE "status" = 'ACTIVE' AND "readyForCustomerOperations" ORDER BY "name", "id"
+`
+
+func (q *Queries) CustomerCountries(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, customerCountries)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listedMarketBySlug = `-- name: ListedMarketBySlug :one
 SELECT a."id", a."publicName", a."slug", a."timezone",
        c."id" AS "countryId", c."name" AS "countryName", c."slug" AS "countrySlug", c."code" AS "countryCode",

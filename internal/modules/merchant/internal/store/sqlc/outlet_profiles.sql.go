@@ -11,6 +11,35 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const businessCategoryNames = `-- name: BusinessCategoryNames :many
+SELECT "id", "name" FROM "BusinessCategory" WHERE "id" = ANY($1::text[])
+`
+
+type BusinessCategoryNamesRow struct {
+	ID   string
+	Name string
+}
+
+func (q *Queries) BusinessCategoryNames(ctx context.Context, ids []string) ([]BusinessCategoryNamesRow, error) {
+	rows, err := q.db.Query(ctx, businessCategoryNames, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BusinessCategoryNamesRow
+	for rows.Next() {
+		var i BusinessCategoryNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const clearOutletCategoryOverrides = `-- name: ClearOutletCategoryOverrides :exec
 DELETE FROM "OutletProfileBusinessCategory" WHERE "outletId" = $1
 `
@@ -418,37 +447,6 @@ func (q *Queries) SetOutletReview(ctx context.Context, arg SetOutletReviewParams
 	return result.RowsAffected(), nil
 }
 
-const taxonomyNames = `-- name: TaxonomyNames :many
-SELECT "id", "name" FROM "BusinessCategory" WHERE "id" = ANY($1::text[])
-UNION ALL
-SELECT "id", "name" FROM "Cuisine" WHERE "id" = ANY($1::text[])
-`
-
-type TaxonomyNamesRow struct {
-	ID   string
-	Name string
-}
-
-func (q *Queries) TaxonomyNames(ctx context.Context, ids []string) ([]TaxonomyNamesRow, error) {
-	rows, err := q.db.Query(ctx, taxonomyNames, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []TaxonomyNamesRow
-	for rows.Next() {
-		var i TaxonomyNamesRow
-		if err := rows.Scan(&i.ID, &i.Name); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const updateOutletProfile = `-- name: UpdateOutletProfile :execrows
 UPDATE "OutletProfile"
 SET "displayName" = $1, "tagline" = $2, "description" = $3,
@@ -506,39 +504,6 @@ type UsableBusinessCategoriesParams struct {
 // Of the ids, those that are ACTIVE and enabled in the country.
 func (q *Queries) UsableBusinessCategories(ctx context.Context, arg UsableBusinessCategoriesParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, usableBusinessCategories, arg.Ids, arg.CountryID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const usableCuisines = `-- name: UsableCuisines :many
-SELECT c."id" FROM "Cuisine" c
-WHERE c."id" = ANY($1::text[]) AND c."status" = 'ACTIVE' AND c."deletedAt" IS NULL
-  AND EXISTS (SELECT 1 FROM "CuisineCountry" k WHERE k."cuisineId" = c."id" AND k."countryId" = $2 AND k."status" = 'ACTIVE')
-`
-
-type UsableCuisinesParams struct {
-	Ids       []string
-	CountryID string
-}
-
-// Of the ids, those that are ACTIVE and enabled in the country, as for the
-// merchant's own profile.
-func (q *Queries) UsableCuisines(ctx context.Context, arg UsableCuisinesParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, usableCuisines, arg.Ids, arg.CountryID)
 	if err != nil {
 		return nil, err
 	}

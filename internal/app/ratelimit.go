@@ -62,7 +62,7 @@ func isWebhook(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/we
 var (
 	itemWrite      = regexp.MustCompile(`^/api/merchant/v1/catalogue/(items|menus|images/uploads)$`)
 	itemUpdate     = regexp.MustCompile(`^/api/merchant/v1/catalogue/(items|menus)/[^/]+$`)
-	cuisineImage   = regexp.MustCompile(`^/api/admin/v1/food-tags/cuisines/[^/]+/image$`)
+	cuisineImage   = regexp.MustCompile(`^/api/admin/v1/catalogue/cuisines/[^/]+/image$`)
 	heroPromotions = regexp.MustCompile(`^/api/admin/v1/marketing/hero-promotions(/[^/]+)?$`)
 	clerkAction    = regexp.MustCompile(`^/api/admin/v1/users/[^/]+/(invite|suspend|reinstate|deactivate)$`)
 )

@@ -11,36 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const cuisineNames = `-- name: CuisineNames :many
-SELECT "id", "slug", "name" FROM "Cuisine" WHERE "id" = ANY($1::text[]) ORDER BY "name", "id"
-`
-
-type CuisineNamesRow struct {
-	ID   string
-	Slug string
-	Name string
-}
-
-func (q *Queries) CuisineNames(ctx context.Context, ids []string) ([]CuisineNamesRow, error) {
-	rows, err := q.db.Query(ctx, cuisineNames, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []CuisineNamesRow
-	for rows.Next() {
-		var i CuisineNamesRow
-		if err := rows.Scan(&i.ID, &i.Slug, &i.Name); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const outletCitiesOf = `-- name: OutletCitiesOf :many
 SELECT DISTINCT c."id", c."name"
 FROM "Outlet" o JOIN "City" c ON c."id" = o."cityId"

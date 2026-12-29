@@ -1,6 +1,6 @@
 # Catalogue (`internal/modules/catalogue`)
 
-Module reference: what runs today. Why it is so, and what comes next: `docs/menu/` (architecture v0.2, and `PLAN.md` for Parts 1 to 4). Go is the **only writer** of the catalogue tables (`docs/table-ownership.md`); the Express backend reads them only for the pages where offers are written and the ERP's mark that something waits for review. What customers see of the catalogue, and at what price: `docs/storefront.md`.
+Module reference: what runs today. Why it is so, and what comes next: `docs/menu/` (architecture v0.2, and `PLAN.md` for Parts 1 to 4). Go is the **only writer** of the catalogue tables (`docs/table-ownership.md`); the Express backend reads them only for the pages where offers are written, the count of items in a tax category, and the ERP's mark that something waits for review. What customers see of the catalogue, and at what price: `docs/storefront.md`.
 
 | Word | What | Table |
 |---|---|---|
@@ -13,6 +13,8 @@ Module reference: what runs today. Why it is so, and what comes next: `docs/menu
 | Outlet arrangement | The order of the sections at one outlet, and which are hidden: one for all its menus | `OutletSection` |
 | Sold out here | A choice or an add-on one outlet is out of. No row: it has it | `OutletChoiceSoldOut`, `OutletAddOnSoldOut` |
 | Scheduled change | A price, or a menu published or retired, at a set time | `CatalogueScheduledChange` |
+| Cuisine, dietary tag | What an item is found by; each country offers its own of them | `Cuisine`, `DietaryTag`, `…Country` |
+| Dish type | The form the food takes. One list for every country, up to three on an item, never required | `DishType`, `MenuItemDishType` |
 | An outlet that sells by its menus | Marked by the first menu it publishes, for good. No row: it sells everything it offers | `OutletCatalogue` |
 
 ## Packages (`internal/`)
@@ -28,11 +30,12 @@ Module reference: what runs today. Why it is so, and what comes next: `docs/menu
 | `shelf` | What outlets sell, as the storefront reads it: the one read model of customers |
 | `scheduled` | Scheduled changes and the job that makes them (`job:catalogue-scheduled-changes`, every 30 seconds) |
 | `moderation` | The ERP's queues (items, groups, add-ons, menu and section names), verdicts, sanctions, offering controls and escalations |
-| `taxonomy` | Item types, allergens, and each country's allergen list with its approval |
+| `taxonomy` | Item types, dish types, allergens, and each country's allergen list with its approval |
+| `foodtags` | Cuisines and dietary tags, the countries that offer them, cuisine photographs, and the public cuisine pages |
 | `images` | Photos: staged privately, re-encoded, then public (Go ADR-0007) |
 | `storefront` | The outbox topic that tells the customer app something was taken down |
 
-Routes: `catalogue.go`, under `/api/merchant/v1/catalogue` and `/api/admin/v1/catalogue`. The gateway sends all of both to Go (`@goCatalogue`).
+Routes: `catalogue.go`, under `/api/merchant/v1/catalogue` and `/api/admin/v1/catalogue`. The gateway sends all of both to Go (`@goCatalogue`), with the public `/api/customer/v1/catalog/cuisines` (`@goCuisines`).
 
 ## Rules to keep
 
@@ -51,7 +54,11 @@ Routes: `catalogue.go`, under `/api/merchant/v1/catalogue` and `/api/admin/v1/ca
 - **Three allergen answers.** `null` is not declared, `[]` is none, a list is a declaration. They are never merged.
 - **What was withdrawn since may stay.** An item keeps an allergen, cuisine or dietary tag it already has; it cannot be newly chosen. A withdrawn item type must be replaced at the next save.
 - **Nothing crosses merchants.** The groups of an item, the add-ons of a group and the outlet of an offering are held by composite foreign keys on `merchantId`, so the database refuses what a service would get wrong. An item's section is checked by the service.
-- **Nothing is removed that history points at.** Items, groups, choices and offerings are marked deleted, add-ons are archived. Offering an item again brings the same `Meal` row back, with the platform's controls still on it.
+- **A slug never changes.** A cuisine, tag or dish type is renamed and keeps its public address.
+- **A photograph is replaced, then deleted:** the new one is saved before the old one is queued for deletion.
+- **History is read, never edited** (`moderation/history.go`, ERP *Meals → History*): from the audit rows, for what exists and what was removed. A shared change is in the history of the items it touches. Nothing is deleted for its age.
+- **A scheduled change that found its value already so** is `NO_EFFECT`, not applied.
+- **Nothing is removed that history points at.** The foreign keys refuse it (`RESTRICT`). Items, groups, choices and offerings are marked deleted, add-ons are archived. Offering an item again brings the same `Meal` row back, with the platform's controls still on it.
 - **What is on sale is decided once**, by `ListableOfferings` in `store/queries/sellable.sql`: readiness, trading, the feeds, the pages and the quote all read it. `rules.Blockers` explains it (`TestBlockersExplainListable`). The rule, with menus and combos: `docs/storefront.md` § *Listed*.
 - **Publishing or retiring says what it does first** (`POST /menus/{menuId}/status/impact`): which outlets start selling by their menus, and which items customers stop seeing. The preview runs the change and rolls it back.
 - **The name of a menu or a section is held by itself:** what is under it stays on sale under a neutral heading (`core/labels.go`, `rules.MenuHeading`).
@@ -66,11 +73,12 @@ Routes: `catalogue.go`, under `/api/merchant/v1/catalogue` and `/api/admin/v1/ca
 | A choice or an add-on sold out everywhere | Merchant Admin (`menu.manage`), since Part 2 |
 | ERP: menus, combos and scheduled changes | Read only, `merchants:meals:read` |
 | ERP: verdicts, hide, escalate / suspend, ban | `merchants:meals:moderate` / `merchants:meals:enforce` |
-| ERP: item types, allergens, country lists / approving a list | `settings:food_tags:write` / `settings:allergens:approve` |
+| ERP: item types, dish types, cuisines, dietary tags, allergens, country lists / approving a list | `settings:food_tags:write` / `settings:allergens:approve`. A platform-wide list needs global reach; a country's, that country |
+| ERP: history | Read only, `merchants:meals:read` |
 
 - Staff availability is the product owner's decision of 27 December 2026. Each change is an audit row naming the member, the offering and the outlet, and marking it available again reverses it.
 - A market admin sees items sold at outlets Geography places in their market now, and acts on offerings. An act on an item, a group or an add-on reaches other markets, so it is 403.
-- Reason actions are the audit verbs (`menu_item.sent_back`, `meal.hidden`, …), as `AdminActionReason.appliesTo` stores them. An add-on is sent back with a group's reasons.
+- Reason actions are the audit verbs (`menu_item.sent_back`, `meal.hidden`, …), as `AdminActionReason.appliesTo` stores them. An add-on is sent back with a group's reasons. What may be given, and in which country: `docs/reasons.md`.
 
 ## Configuration
 
@@ -81,6 +89,6 @@ Routes: `catalogue.go`, under `/api/merchant/v1/catalogue` and `/api/admin/v1/ca
 
 ## Still to do
 
-- **Contract migration (gate G4):** `MenuItem.isArchived` is unused and still in the database. Dropping it needs its own approval.
-- **`Menu` and `MenuMeal`** have no writer and no reader since Part 2. Each old menu was copied under its own id, as a draft, into the new tables. Dropping the old ones is Part 4 and needs its own approval.
+- **Gate G4:** `MenuItem.isArchived` and `MealEscalation.cityId` are unused and still in the database. Dropping them needs its own approval (`docs/menu/PLAN.md` §21.9).
+- **`Menu` and `MenuMeal`** have no writer and no reader since Part 2. Each old menu was copied under its own id, as a draft, into the new tables. Dropping the old ones is the same gate.
 - **No country's allergen list is approved.** A country needs that before it opens to customers (`docs/storefront.md` § *Allergens*); someone qualified has to review each one.
