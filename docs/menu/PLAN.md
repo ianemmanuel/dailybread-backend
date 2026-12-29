@@ -1,6 +1,6 @@
 # Menu & Catalogue Management: plan and progress record
 
-**Status: Part 4 (Governance Completion and Legacy Retirement) implemented 29 December 2026 on the branch `catalogue-part-4` of both repositories; not merged, and two approvals are open (§21).** Part 3 merged 29 December 2026 (§20). Part 2 merged 29 December 2026 (Go #63, DailyBread #97; §19). Part 1 merged 27 December 2026 (Go #62, DailyBread #96). Nothing is released or deployed. What runs: `../catalogue.md`, `../storefront.md`. What the implementation changed from this plan: §18.
+**Status: Part 4 (Governance Completion and Legacy Retirement) implemented 29 December 2026 on the branch `catalogue-part-4` of both repositories; not merged, and the removal of the old tables waits for approval (§21).** Part 3 merged 29 December 2026 (§20). Part 2 merged 29 December 2026 (Go #63, DailyBread #97; §19). Part 1 merged 27 December 2026 (Go #62, DailyBread #96). Nothing is released or deployed. What runs: `../catalogue.md`, `../storefront.md`. What the implementation changed from this plan: §18.
 
 - **Architecture:** [`DailyBread_Menu_and_Catalogue_Management_Architecture_v0.2.md`](DailyBread_Menu_and_Catalogue_Management_Architecture_v0.2.md), cited as "arch §n". Decisions `D-n` are in arch §20.
 - **Checked against:** Go `2ffe611`, DailyBread `464a9be`.
@@ -831,7 +831,7 @@ A browser, a disposable database since dropped, real development sign-ins: Merch
 
 ## 21. Part 4 record: Governance Completion and Legacy Retirement (29 December 2026)
 
-Two things wait for the product owner: **the names of the first dish types** (§21.4) and **the removal of the old tables and columns** (§21.9). Until both are settled the module is not complete.
+The names of the first dish types were approved on 29 December 2026 (§21.4). One thing waits for the product owner: **the removal of the old tables and columns** (§21.9). Until it is settled the module is not complete.
 
 ### 21.1 What it added
 
@@ -864,7 +864,7 @@ It adds, and drops no table and no column. Every `DROP` in it is a constraint or
 - One list for every country, ordered by hand. An item has up to three, in the merchant's order, and needs none.
 - An item without one is sold and found exactly as before. Nothing is filled in for items that exist.
 - One that is withdrawn stays on the items that have it for their merchant to see, is no longer shown to customers, and cannot be newly chosen.
-- **The list is empty.** The first names need approval, and are then a migration of their own. Until then nothing about dish types shows to merchants or customers.
+- **The first twelve names are approved** and are the migration `20261229135716_dish_type_names`: Burger, Pizza, Sandwich, Wrap, Salad, Soup, Stew & Curry, Rice Dish, Pasta & Noodles, Grill, Savoury Pastry, Platter. It gives none to an item, and leaves alone what an admin already added (`TestDishTypeNamesMigration`). From then on they are renamed, ordered and withdrawn in the ERP.
 
 ### 21.5 History
 
@@ -888,7 +888,7 @@ It adds, and drops no table and no column. Every `DROP` in it is a constraint or
 
 ### 21.8 Release
 
-1. `atlas migrate apply`. It is additive: the versions already running keep working.
+1. `atlas migrate apply`: both migrations. They are additive: the versions already running keep working.
 2. Go.
 3. The gateway's routing (`@goCuisines`, `@goReasons`) and Express, together.
 4. ERP, Portal, customer app.
@@ -922,7 +922,7 @@ Walked on 29 December 2026 on a throwaway database, signed in to the ERP, the Po
 | A Kenyan admin | Tanzania is 404, singly and in bulk; a platform cuisine cannot be renamed |
 | Two people editing | The later save is refused and keeps what was typed |
 | Reasons | One reason, in its Kenyan wording, offered by moderation and by application review, and the same code stored by both. A Tanzanian reason is not listed, and is 404 by its address |
-| Dish types, **with test names only** | Created, ordered, given to an item in the Portal, filtered by customers, withdrawn. The approved names are still to be walked |
+| Dish types, with the approved names, in the forms themselves | ERP: all twelve in order; one renamed and back, a taken name refused, reordered, a test one withdrawn. Portal: chosen on two items and on a new one, a fourth refused, there after a reload. Customers: on Meals, Places and Discover each filter left only what has that type, alone and with Offers, and clearing it brought everything back. Items without one were listed, searched and opened as before |
 | History | All five kinds, each with something removed |
 | Hard deletes | A merchant, an outlet, an item, an admin, a dish type and a cuisine in use: each refused by the database |
 | Suspension and closure | An outlet suspended, then closed, and a merchant suspended: customers no longer find them, within a few seconds. Reinstating the outlet brought it back |

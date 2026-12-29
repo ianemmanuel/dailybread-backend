@@ -1,6 +1,6 @@
 # DailyBread: Menu & Catalogue Management Architecture
 
-**Version 0.2, revised 27 December 2026 with the product owner's decisions of that day, and on 29 December 2026 with those of Part 3 (§20.1). Parts 1 to 3 are merged. Part 4 is implemented and waits for two approvals: the names of the first dish types, and the removal of the old tables (`PLAN.md` §21, `../catalogue.md`, `../storefront.md`, `../reasons.md`). Nothing is released.** What the revision changed is in §1.1; what is still open is in §20.4.
+**Version 0.2, revised 27 December 2026 with the product owner's decisions of that day, and on 29 December 2026 with those of Part 3 (§20.1). Parts 1 to 3 are merged. Part 4 is implemented and waits for one approval: the removal of the old tables (`PLAN.md` §21, `../catalogue.md`, `../storefront.md`, `../reasons.md`). Nothing is released.** What the revision changed is in §1.1; what is still open is in §20.4.
 
 v0.1, approved on 26 December 2026, is kept unchanged as the historical reference. It is a PDF the product owner holds; it is not in this repository. This document is the working architecture. Where it goes further than v0.1 or settles something v0.1 left open, it says so. It consolidates v0.1, the Phase 1 reconnaissance, the reconciliation and the implementation blueprint. Implementation detail for Part 1 is in [`PLAN.md`](PLAN.md).
 
@@ -139,7 +139,7 @@ Every arrow stays inside one Merchant.
   - The ERP adds, renames, orders and withdraws types from Part 1. A type is never deleted; an item keeps a withdrawn type until it is next edited.
   - A type guides the form. It never imposes a template. [Approved: v0.1 §4.1]
   - Items that predate it have none, and the merchant picks one at the next edit. The system does not guess.
-- **Platform classifications** are separate from item type: cuisine, dietary tag and **dish type**. [Approved: v0.1 §4.2] Cuisine and dietary tag exist. Dish type is the form the food takes (a soup, a wrap): one list for every country, up to three on an item, never required, and customers filter by it. Part 4 added it with its administration; its first names wait for approval.
+- **Platform classifications** are separate from item type: cuisine, dietary tag and **dish type**. [Approved: v0.1 §4.2] Cuisine and dietary tag exist. Dish type is the form the food takes (a soup, a wrap): one list for every country, up to three on an item, never required, and customers filter by it. Part 4 added it with its administration and twelve first names. [Approved: 29 Dec]
 - **New: ingredients**, free text, screened like the description.
 
 ### 5.3 Allergens

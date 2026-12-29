@@ -89,7 +89,6 @@ Routes: `catalogue.go`, under `/api/merchant/v1/catalogue` and `/api/admin/v1/ca
 
 ## Still to do
 
-- **The first dish types** need their names approved. Until then the list is empty and nothing about it shows to merchants or customers.
 - **Gate G4:** `MenuItem.isArchived` and `MealEscalation.cityId` are unused and still in the database. Dropping them needs its own approval (`docs/menu/PLAN.md` §21.9).
 - **`Menu` and `MenuMeal`** have no writer and no reader since Part 2. Each old menu was copied under its own id, as a draft, into the new tables. Dropping the old ones is the same gate.
 - **No country's allergen list is approved.** A country needs that before it opens to customers (`docs/storefront.md` § *Allergens*); someone qualified has to review each one.
