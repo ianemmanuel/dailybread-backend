@@ -701,12 +701,9 @@ func TestCatalogueMenuPictures(t *testing.T) {
 	if m.media.count() != 1 || m.files.keys("meal-images/") != 1 {
 		t.Fatalf("replaced: %d public", m.media.count())
 	}
-	// As if converted: the old menu has the same picture.
-	m.exec(`INSERT INTO "Menu" ("id","outletId","name","imageOriginalKey","imageKey","imageWidth","imageHeight","imageBlurDataUrl")
-		SELECT "id",$2,"name","imageOriginalKey","imageKey","imageWidth","imageHeight","imageBlurDataUrl" FROM "CatalogueMenu" WHERE "id"=$1`, id(x), m.outlets[0])
 	x = m.want(save(x, nil), 200, "").data
-	if x["image"] != nil || m.media.count() != 1 {
-		t.Fatalf("the old menu's picture went: %v, %d", x["image"], m.media.count())
+	if x["image"] != nil || m.media.count() != 0 {
+		t.Fatalf("taken away: %v, %d", x["image"], m.media.count())
 	}
 	m.want(save(x, obj{"keep": true}), 400, "INVALID_FIELD")
 }

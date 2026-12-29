@@ -28,11 +28,6 @@ WHERE "id" = @id;
 -- name: SetMenuStatus :exec
 UPDATE "CatalogueMenu" SET "status" = @status, "merchantUpdatedAt" = @now, "updatedAt" = GREATEST(@now, "updatedAt" + interval '1 millisecond') WHERE "id" = @id;
 
--- name: OldMenuHasImage :one
--- A converted menu shares its picture with the menu it came from, whose row is
--- kept until Part 4: the file stays while that row names it.
-SELECT EXISTS (SELECT 1 FROM "Menu" WHERE "imageKey" = @image_key::text);
-
 -- name: ItemsOfMenus :many
 SELECT x."menuId", i."id", i."name", i."status"::text AS "status", i."isCombo"
 FROM "CatalogueMenuItem" x JOIN "MenuItem" i ON i."id" = x."menuItemId" LEFT JOIN "MenuSection" s ON s."id" = i."sectionId"

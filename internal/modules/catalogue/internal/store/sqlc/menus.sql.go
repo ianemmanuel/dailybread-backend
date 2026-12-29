@@ -453,19 +453,6 @@ func (q *Queries) MenusByID(ctx context.Context, ids []string) ([]CatalogueMenu,
 	return items, nil
 }
 
-const oldMenuHasImage = `-- name: OldMenuHasImage :one
-SELECT EXISTS (SELECT 1 FROM "Menu" WHERE "imageKey" = $1::text)
-`
-
-// A converted menu shares its picture with the menu it came from, whose row is
-// kept until Part 4: the file stays while that row names it.
-func (q *Queries) OldMenuHasImage(ctx context.Context, imageKey string) (bool, error) {
-	row := q.db.QueryRow(ctx, oldMenuHasImage, imageKey)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const outletsOfMenus = `-- name: OutletsOfMenus :many
 SELECT "menuId", "outletId", "merchantId", "alwaysOn", "createdAt", "updatedAt" FROM "CatalogueMenuOutlet" WHERE "menuId" = ANY($1::text[]) ORDER BY "menuId", "outletId"
 `

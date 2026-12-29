@@ -736,7 +736,6 @@ type MealEscalation struct {
 	MealId          string
 	MenuItemId      string
 	OutletId        string
-	CityId          pgtype.Text
 	CountryId       string
 	RequestedAction pgtype.Text
 	Note            string
@@ -758,7 +757,6 @@ type MenuItem struct {
 	Description         pgtype.Text
 	BasePriceMinor      int32
 	PortionSize         pgtype.Text
-	IsArchived          bool
 	ReviewStatus        ProfileReviewStatus
 	FlagReasons         []string
 	FlaggedAt           pgtype.Timestamp
