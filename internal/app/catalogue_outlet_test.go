@@ -289,7 +289,7 @@ func TestCatalogueCombos(t *testing.T) {
 	edit := with(groupBody("ZZ Size", "VARIANT", 1, 1, obj{"id": id(cs[0]), "name": "Small", "priceMinor": -900}, obj{"id": id(cs[1]), "name": "Large", "priceMinor": 100}), obj{"expectedUpdatedAt": g["updatedAt"]})
 	m.want(m.call(m.owner, "PUT", catM+"/modifier-groups/"+id(size), edit), 400, "OPTIONS_ZERO_OUT_DISH")
 
-	// A part that stays keeps its id; customers are not shown combos yet.
+	// A part that stays keeps its id, and a combo is sold like any item.
 	combo = m.get("/items/" + id(combo))
 	kept := id(list(combo, "slots")[0])
 	edited := with(m.comboBody("ZZ Lunch", 850, with(part("Mains", true, pick(wrap, 0)), obj{"id": kept})), obj{"expectedUpdatedAt": combo["updatedAt"]})
@@ -299,12 +299,12 @@ func TestCatalogueCombos(t *testing.T) {
 		t.Fatalf("slots: %v", s)
 	}
 	n, err := m.m.catalogue.SellableListings(context.Background(), m.db, []string{b})
-	if err != nil || n[b] != 2 { // the wrap and the cola
+	if err != nil || n[b] != 3 { // the wrap, the cola and the combo
 		t.Fatalf("sellable: %v %v", n, err)
 	}
 	boss := m.admin(m.country, iam.PermMerchantsMealsRead)
 	d := m.ok(boss, "GET", catA+"/offerings/"+id(m.offering(combo, b)), nil)
-	if d["listable"] != false || !strings.Contains(fmt.Sprint(d["blockers"]), "COMBO_NOT_ON_SALE") {
+	if d["listable"] != true || len(d["blockers"].([]any)) != 0 {
 		t.Fatalf("ERP: %v", d["blockers"])
 	}
 }
@@ -376,7 +376,7 @@ func TestCatalogueMenus(t *testing.T) {
 		m.want(save(x, menuBody("ZZ Lunch", always(), []obj{stew, draft}, serves(a, nil), serves(b, mine))), 200, "")
 	}) // the same
 	old := x
-	m.logged(func() { x = m.want(m.menuStatus(x, "PUBLISHED"), 200, "").data }, "catalogue_menu.published")
+	m.logged(func() { x = m.want(m.menuStatus(x, "PUBLISHED"), 200, "").data }, "catalogue_menu.published", "outlet_catalogue.menus_adopted", "outlet_catalogue.menus_adopted")
 	m.want(m.call(m.owner, "PUT", catM+"/menus/"+id(x), with(menuBody("ZZ Lunch", always(), []obj{stew}, serves(a, nil)), obj{"expectedUpdatedAt": old["updatedAt"]})), 409, "CATALOGUE_CHANGED")
 	m.want(save(x, menuBody("ZZ Lunch", always(), nil, serves(a, nil))), 400, "MENU_INCOMPLETE") // it is published
 	m.want(m.menuStatus(x, "DRAFT"), 400, "INVALID_STATUS_TRANSITION")
@@ -507,12 +507,12 @@ func TestCatalogueScheduledChanges(t *testing.T) {
 		if total+x != 3 {
 			t.Errorf("made %d", total+x)
 		}
-	}, "menu_item.updated", "meal.price_changed", "catalogue_menu.published")
+	}, "menu_item.updated", "meal.price_changed", "catalogue_menu.published", "outlet_catalogue.menus_adopted")
 	if o := m.offering(stew, a); o["listPriceMinor"] != float64(585) || m.get("/menus/" + id(lunch))["status"] != "PUBLISHED" {
 		t.Fatalf("after: %v", o)
 	}
-	if n := m.count(`SELECT count(*)::int FROM "AuditLog" WHERE "metadata"->>'scheduledChangeId' IS NOT NULL AND "merchantUserId"=$1`, m.owner.id); n != 3 {
-		t.Fatalf("%d of 3 audited as scheduled by the owner", n)
+	if n := m.count(`SELECT count(*)::int FROM "AuditLog" WHERE "metadata"->>'scheduledChangeId' IS NOT NULL AND "merchantUserId"=$1`, m.owner.id); n != 4 { // the three, and that the outlet is now governed by menus
+		t.Fatalf("%d of 4 audited as scheduled by the owner", n)
 	}
 	m.want(m.call(m.owner, "DELETE", catM+"/scheduled-changes/"+id(up), nil), 409, "SCHEDULED_CHANGE_ENDED")
 

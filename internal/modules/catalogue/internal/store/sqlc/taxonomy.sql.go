@@ -215,6 +215,36 @@ func (q *Queries) CountryAllergens(ctx context.Context, countryID string) ([]Cou
 	return items, nil
 }
 
+const cuisinesByID = `-- name: CuisinesByID :many
+SELECT "id", "name", "slug" FROM "Cuisine" WHERE "id" = ANY($1::text[])
+`
+
+type CuisinesByIDRow struct {
+	ID   string
+	Name string
+	Slug string
+}
+
+func (q *Queries) CuisinesByID(ctx context.Context, ids []string) ([]CuisinesByIDRow, error) {
+	rows, err := q.db.Query(ctx, cuisinesByID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CuisinesByIDRow
+	for rows.Next() {
+		var i CuisinesByIDRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Slug); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const cuisinesOffered = `-- name: CuisinesOffered :many
 SELECT c."id", c."slug", c."name", c."description" FROM "Cuisine" c JOIN "CuisineCountry" x ON x."cuisineId" = c."id"
 WHERE x."countryId" = $1 AND x."status" = 'ACTIVE' AND c."status" = 'ACTIVE' AND c."deletedAt" IS NULL ORDER BY c."name"
@@ -242,6 +272,36 @@ func (q *Queries) CuisinesOffered(ctx context.Context, countryID string) ([]Cuis
 			&i.Name,
 			&i.Description,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const dietaryTagsByID = `-- name: DietaryTagsByID :many
+SELECT "id", "name", "slug" FROM "DietaryTag" WHERE "id" = ANY($1::text[])
+`
+
+type DietaryTagsByIDRow struct {
+	ID   string
+	Name string
+	Slug string
+}
+
+func (q *Queries) DietaryTagsByID(ctx context.Context, ids []string) ([]DietaryTagsByIDRow, error) {
+	rows, err := q.db.Query(ctx, dietaryTagsByID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DietaryTagsByIDRow
+	for rows.Next() {
+		var i DietaryTagsByIDRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Slug); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

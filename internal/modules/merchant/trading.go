@@ -59,7 +59,15 @@ type (
 	// OutletProfile is what an outlet presents to customers.
 	OutletProfile = profiles.PublicView
 	OutletDay     = availability.Day
+	// OutletPage is what customers read about one beside its profile.
+	OutletPage = trading.Page
 )
+
+// OutletPages are what customers read about outlets beside their profiles, by
+// outlet id. Read on db.
+func (*Module) OutletPages(ctx context.Context, db DB, ids []string) (map[string]OutletPage, error) {
+	return trading.Pages(ctx, db, ids)
+}
 
 // OutletTrading answers for outlets by id at an instant; one that does not exist
 // is absent. Whoever is about to take an order asks this, inside its own

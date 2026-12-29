@@ -59,3 +59,10 @@ SELECT "id" FROM "Outlet" WHERE "merchantId" = @merchant_id AND "status" = 'PEND
 
 -- name: OutletStatusOf :one
 SELECT "status"::text FROM "Outlet" WHERE "id" = @id AND "deletedAt" IS NULL;
+
+-- name: OutletPages :many
+-- What an outlet's own page shows beside its profile, and what it charges and asks
+-- for: public, whoever reads it. Whether it may be shown is package trading's.
+SELECT o."id", o."addressLine1", o."neighborhood", o."phone", o."ratings", o."totalReviews", o."isFeatured", o."deliveryRadius", o."deliveryFeeMinor", o."minimumOrderMinor",
+       ARRAY(SELECT t."dietaryTagId" FROM "MerchantProfileDietaryTag" t JOIN "MerchantProfile" p ON p."id" = t."merchantProfileId" WHERE p."merchantAccountId" = o."merchantId" ORDER BY 1)::text[] AS "dietaryTagIds"
+FROM "Outlet" o WHERE o."id" = ANY(@ids::text[]) AND o."deletedAt" IS NULL;

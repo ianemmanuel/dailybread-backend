@@ -13,7 +13,8 @@ import (
 )
 
 // Menus and scheduled changes are read here, never acted on: what the platform
-// controls is the items on a menu, and each at an outlet.
+// controls is the items on a menu, each at an outlet, and a menu's words
+// (labels.go).
 
 var errMenu = refuse(http.StatusNotFound, "NOT_FOUND", "Menu not found")
 

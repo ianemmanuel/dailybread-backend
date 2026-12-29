@@ -15,9 +15,11 @@ import (
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/core"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/rules"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/serving"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/schedule"
 )
 
 // Handlers serve the merchant's routes under one outlet.
@@ -33,6 +35,15 @@ var (
 type section struct {
 	core.Ref
 	Hidden bool `json:"hidden"`
+	// Heading is what customers read over it: a neutral one while its name is held.
+	Heading string `json:"heading"`
+}
+
+// menu is a published menu this outlet serves, and when.
+type menu struct {
+	core.Ref
+	Heading string           `json:"heading"`
+	Serving *serving.Serving `json:"serving"` // null while the outlet has no clock
 }
 
 // Arrangement is an outlet's order of the merchant's sections, null while it
@@ -55,7 +66,7 @@ func arrangement(ctx context.Context, q *sqlc.Queries, merchantID, outletID stri
 	list, a, own := []section{}, Arrangement{Hidden: []string{}}, false
 	order := []string{}
 	for _, r := range rows {
-		list = append(list, section{core.Ref{ID: r.ID, Name: r.Name}, r.IsHidden})
+		list = append(list, section{core.Ref{ID: r.ID, Name: r.Name}, r.IsHidden, rules.SectionHeading(r.Name, string(r.ReviewStatus))})
 		order = append(order, r.ID)
 		own = own || r.OwnPosition.Valid
 		if r.IsHidden {
@@ -127,7 +138,28 @@ func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 	}
-	return httpx.OK(w, map[string]any{"outlet": timed[0], "sections": list, "arrangement": own, "items": items, "choices": choices, "addOns": addOns})
+	served, err := serving.Load(ctx, q, []string{outlet.ID})
+	if err != nil {
+		return err
+	}
+	says, published := served[outlet.ID], []menu{}
+	for _, x := range says.Menus {
+		v := menu{Ref: core.Ref{ID: x.Row.ID, Name: x.Row.Name}, Heading: rules.MenuHeading(x.Row.Name, string(x.Row.ReviewStatus))}
+		if zone := timed[0].Timezone; zone != nil {
+			if loc, err := schedule.Location(*zone); err == nil {
+				s := serving.Clock{At: h.Now(), Loc: loc}.Menu(x)
+				v.Serving = &s
+			}
+		}
+		published = append(published, v)
+	}
+	// Whether customers are offered the outlet at all, and may order now: Merchant
+	// Management's answer, beside what each item says for itself.
+	trading, open, err := h.Merchants.Trading(ctx, h.Store.DB(), outlet.ID, h.Now())
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, map[string]any{"governedByMenus": says.Governed, "menus": published, "isTrading": trading, "isOpenNow": open, "outlet": timed[0], "sections": list, "arrangement": own, "items": items, "choices": choices, "addOns": addOns})
 }
 
 // ─── Sold out here ───────────────────────────────────────────────────────────

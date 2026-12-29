@@ -36,7 +36,7 @@ var soleWriters = []struct {
 		"MerchantComplianceCase", "MerchantComplianceWaiver", "OutletInspection", "InspectionEvidence"}, "modules/compliance/internal/store/"},
 	{[]string{"MenuItem", "MenuItemImage", "MenuItemCuisine", "MenuItemDietaryTag", "MenuItemAllergen", "MenuItemModifierGroup", "ModifierGroup", "ModifierOption",
 		"AddOn", "AddOnAllergen", "MenuSection", "Meal", "MealEscalation", "MenuItemType", "Allergen", "AllergenCountry", "CountryAllergenReview",
-		"OutletSection", "OutletChoiceSoldOut", "OutletAddOnSoldOut", "ComboSlot", "ComboSlotItem",
+		"OutletSection", "OutletCatalogue", "OutletChoiceSoldOut", "OutletAddOnSoldOut", "ComboSlot", "ComboSlotItem",
 		"CatalogueMenu", "CatalogueMenuItem", "CatalogueMenuOutlet", "CatalogueMenuWindow", "CatalogueMenuDate", "CatalogueScheduledChange"}, "modules/catalogue/internal/store/"},
 }
 

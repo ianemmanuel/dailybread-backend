@@ -21,3 +21,7 @@ ORDER BY "createdAt" DESC;
 SELECT "id", "marketplaceAreaId", "isDefault", "defaultAddressId", "lastSelectedAt"
 FROM "ConsumerMarket"
 WHERE "consumerAccountId" = $1;
+
+-- name: AddressPin :one
+-- One address of a customer's own book.
+SELECT "latitude", "longitude" FROM "ConsumerAddress" WHERE "id" = @id AND "consumerAccountId" = @customer_id;

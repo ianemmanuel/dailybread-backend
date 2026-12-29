@@ -95,6 +95,60 @@ func (q *Queries) OutletDays(ctx context.Context, outletIds []string) ([]OutletD
 	return items, nil
 }
 
+const outletPages = `-- name: OutletPages :many
+SELECT o."id", o."addressLine1", o."neighborhood", o."phone", o."ratings", o."totalReviews", o."isFeatured", o."deliveryRadius", o."deliveryFeeMinor", o."minimumOrderMinor",
+       ARRAY(SELECT t."dietaryTagId" FROM "MerchantProfileDietaryTag" t JOIN "MerchantProfile" p ON p."id" = t."merchantProfileId" WHERE p."merchantAccountId" = o."merchantId" ORDER BY 1)::text[] AS "dietaryTagIds"
+FROM "Outlet" o WHERE o."id" = ANY($1::text[]) AND o."deletedAt" IS NULL
+`
+
+type OutletPagesRow struct {
+	ID                string
+	AddressLine1      string
+	Neighborhood      pgtype.Text
+	Phone             pgtype.Text
+	Ratings           float64
+	TotalReviews      int32
+	IsFeatured        bool
+	DeliveryRadius    pgtype.Float8
+	DeliveryFeeMinor  pgtype.Int4
+	MinimumOrderMinor pgtype.Int4
+	DietaryTagIds     []string
+}
+
+// What an outlet's own page shows beside its profile, and what it charges and asks
+// for: public, whoever reads it. Whether it may be shown is package trading's.
+func (q *Queries) OutletPages(ctx context.Context, ids []string) ([]OutletPagesRow, error) {
+	rows, err := q.db.Query(ctx, outletPages, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OutletPagesRow
+	for rows.Next() {
+		var i OutletPagesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AddressLine1,
+			&i.Neighborhood,
+			&i.Phone,
+			&i.Ratings,
+			&i.TotalReviews,
+			&i.IsFeatured,
+			&i.DeliveryRadius,
+			&i.DeliveryFeeMinor,
+			&i.MinimumOrderMinor,
+			&i.DietaryTagIds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const outletPlaces = `-- name: OutletPlaces :many
 SELECT o."id", o."latitude", o."longitude", m."countryId" FROM "Outlet" o JOIN "MerchantAccount" m ON m."id" = o."merchantId"
 WHERE o."merchantId" = $1 AND o."deletedAt" IS NULL AND m."deletedAt" IS NULL ORDER BY o."id"

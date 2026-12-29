@@ -75,6 +75,10 @@ tasks:
     desc: "One-off after the merchant_documents_compliance migration (merchant PLAN Part 3): requirement sets of open applications, hashes of files stored before sealing. Idempotent"
     cmds: ['go run ./cmd/compliancebackfill']
 
+  screenlabels:
+    desc: "One-off after the customer_menus migration, before customers read menus from Go (menu PLAN Part 3): screens the names of the menus and sections there already are. Idempotent"
+    cmds: ['go run ./cmd/screenlabels']
+
   superadmin:
     desc: "Create (or re-invite) a super admin: -- -email you@example.com -name \"First Last\"; break-glass: -- -lock|-unlock admin@example.com -reason \"…\" [-yes] (any admin, super admins included; audited). Needs CLERK_ADMIN_SECRET_KEY"
     cmds: ['go run ./cmd/superadmin {{.CLI_ARGS}}']

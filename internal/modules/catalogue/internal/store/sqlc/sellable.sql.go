@@ -7,30 +7,31 @@ package sqlc
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const outletCuisines = `-- name: OutletCuisines :many
+const cuisinesOfOfferings = `-- name: CuisinesOfOfferings :many
 SELECT DISTINCT m."outletId", c."cuisineId"
 FROM "Meal" m JOIN "MenuItemCuisine" c ON c."menuItemId" = m."menuItemId"
-WHERE m."outletId" = ANY($1::text[]) AND m."deletedAt" IS NULL AND NOT EXISTS (SELECT 1 FROM "MenuItem" i WHERE i."id" = m."menuItemId" AND i."isCombo")
+WHERE m."id" = ANY($1::text[])
 ORDER BY 1, 2
 `
 
-type OutletCuisinesRow struct {
+type CuisinesOfOfferingsRow struct {
 	OutletId  string
 	CuisineId string
 }
 
-// The cuisines of the dishes listed at each outlet; combos are not listed yet.
-func (q *Queries) OutletCuisines(ctx context.Context, outletIds []string) ([]OutletCuisinesRow, error) {
-	rows, err := q.db.Query(ctx, outletCuisines, outletIds)
+func (q *Queries) CuisinesOfOfferings(ctx context.Context, offeringIds []string) ([]CuisinesOfOfferingsRow, error) {
+	rows, err := q.db.Query(ctx, cuisinesOfOfferings, offeringIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []OutletCuisinesRow
+	var items []CuisinesOfOfferingsRow
 	for rows.Next() {
-		var i OutletCuisinesRow
+		var i CuisinesOfOfferingsRow
 		if err := rows.Scan(&i.OutletId, &i.CuisineId); err != nil {
 			return nil, err
 		}
@@ -42,42 +43,307 @@ func (q *Queries) OutletCuisines(ctx context.Context, outletIds []string) ([]Out
 	return items, nil
 }
 
-const sellableListings = `-- name: SellableListings :many
-SELECT l."outletId", count(*)::int AS "listings"
-FROM "Meal" l
-JOIN "MenuItem" d ON d."id" = l."menuItemId"
-WHERE l."outletId" = ANY($1::text[])
-  AND l."deletedAt" IS NULL AND l."adminStatus" = 'ACTIVE' AND l."adminHiddenAt" IS NULL
-  AND d."deletedAt" IS NULL AND d."status" = 'ACTIVE' AND d."adminStatus" = 'ACTIVE' AND d."reviewStatus" IN ('AUTO_APPROVED', 'MANUALLY_APPROVED')
-  AND NOT d."isCombo"
-  AND NOT EXISTS (
-    SELECT 1 FROM "MenuItemModifierGroup" x JOIN "ModifierGroup" g ON g."id" = x."groupId"
-    WHERE x."menuItemId" = d."id" AND g."deletedAt" IS NULL AND g."reviewStatus" NOT IN ('AUTO_APPROVED', 'MANUALLY_APPROVED')
-  )
-GROUP BY l."outletId"
+const governOutlets = `-- name: GovernOutlets :many
+INSERT INTO "OutletCatalogue" ("outletId", "merchantId", "menusSince", "createdAt", "updatedAt")
+SELECT o."outletId", o."merchantId", $1, $1, $1 FROM "CatalogueMenuOutlet" o WHERE o."menuId" = $2
+ON CONFLICT ("outletId") DO NOTHING RETURNING "outletId"
 `
 
-type SellableListingsRow struct {
-	OutletId string
-	Listings int32
+type GovernOutletsParams struct {
+	Now    pgtype.Timestamp
+	MenuID string
 }
 
-// What is listable (architecture §11.2), counted per outlet: an offering and its
-// item that a customer could be shown. The Express backend holds the same rule
-// for the storefront (modules/meals/lib/visibility.ts); rules.Blockers explains
-// it. "isAvailable" is not in it: sold out for today is still sold here. An
-// add-on never is: only that choice is withheld. Combos are left out until
-// customers can order one (menu PLAN, Part 3).
-func (q *Queries) SellableListings(ctx context.Context, outletIds []string) ([]SellableListingsRow, error) {
-	rows, err := q.db.Query(ctx, sellableListings, outletIds)
+// From the first menu an outlet publishes; the ones that are new to it.
+func (q *Queries) GovernOutlets(ctx context.Context, arg GovernOutletsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, governOutlets, arg.Now, arg.MenuID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []SellableListingsRow
+	var items []string
 	for rows.Next() {
-		var i SellableListingsRow
-		if err := rows.Scan(&i.OutletId, &i.Listings); err != nil {
+		var outletId string
+		if err := rows.Scan(&outletId); err != nil {
+			return nil, err
+		}
+		items = append(items, outletId)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const governedOutlets = `-- name: GovernedOutlets :many
+SELECT "outletId" FROM "OutletCatalogue" WHERE "outletId" = ANY($1::text[]) ORDER BY 1
+`
+
+// The outlets whose published menus say what they sell.
+func (q *Queries) GovernedOutlets(ctx context.Context, outletIds []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, governedOutlets, outletIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var outletId string
+		if err := rows.Scan(&outletId); err != nil {
+			return nil, err
+		}
+		items = append(items, outletId)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const itemIDsOfMenus = `-- name: ItemIDsOfMenus :many
+SELECT "menuId", "menuItemId" FROM "CatalogueMenuItem" WHERE "menuId" = ANY($1::text[])
+`
+
+type ItemIDsOfMenusRow struct {
+	MenuId     string
+	MenuItemId string
+}
+
+func (q *Queries) ItemIDsOfMenus(ctx context.Context, menuIds []string) ([]ItemIDsOfMenusRow, error) {
+	rows, err := q.db.Query(ctx, itemIDsOfMenus, menuIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ItemIDsOfMenusRow
+	for rows.Next() {
+		var i ItemIDsOfMenusRow
+		if err := rows.Scan(&i.MenuId, &i.MenuItemId); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listableOfferings = `-- name: ListableOfferings :many
+WITH "live" AS (
+  -- Offered, and cleared by the platform with every group it needs. An add-on is
+  -- not asked about: only that choice is withheld.
+  SELECT l."id", l."outletId", l."menuItemId", d."isCombo", COALESCE(l."sectionId", d."sectionId") AS "section"
+  FROM "Meal" l
+  JOIN "MenuItem" d ON d."id" = l."menuItemId"
+  WHERE l."outletId" = ANY($1::text[])
+    AND l."deletedAt" IS NULL AND l."adminStatus" = 'ACTIVE' AND l."adminHiddenAt" IS NULL
+    AND d."deletedAt" IS NULL AND d."status" = 'ACTIVE' AND d."adminStatus" = 'ACTIVE' AND d."reviewStatus" IN ('AUTO_APPROVED', 'MANUALLY_APPROVED')
+    AND NOT EXISTS (
+      SELECT 1 FROM "MenuItemModifierGroup" x JOIN "ModifierGroup" g ON g."id" = x."groupId"
+      WHERE x."menuItemId" = d."id" AND g."deletedAt" IS NULL AND g."reviewStatus" NOT IN ('AUTO_APPROVED', 'MANUALLY_APPROVED')
+    )
+)
+SELECT v."outletId", array_agg(v."id" ORDER BY v."id")::text[] AS "offerings"
+FROM "live" v
+WHERE NOT EXISTS (SELECT 1 FROM "OutletSection" x WHERE x."outletId" = v."outletId" AND x."sectionId" = v."section" AND x."isHidden")
+  -- An outlet that never published a menu sells everything it offers.
+  AND (NOT EXISTS (SELECT 1 FROM "OutletCatalogue" c WHERE c."outletId" = v."outletId")
+    OR EXISTS (SELECT 1 FROM "CatalogueMenuOutlet" o JOIN "CatalogueMenu" m ON m."id" = o."menuId" JOIN "CatalogueMenuItem" i ON i."menuId" = m."id"
+      WHERE o."outletId" = v."outletId" AND m."status" = 'PUBLISHED' AND i."menuItemId" = v."menuItemId"))
+  -- A combo: from every compulsory part, something this outlet sells. A component
+  -- need not be on a menu by itself.
+  AND (NOT v."isCombo" OR (EXISTS (SELECT 1 FROM "ComboSlot" s WHERE s."comboId" = v."menuItemId")
+    AND NOT EXISTS (SELECT 1 FROM "ComboSlot" s WHERE s."comboId" = v."menuItemId" AND s."isRequired"
+      AND NOT EXISTS (SELECT 1 FROM "ComboSlotItem" p JOIN "live" c ON c."menuItemId" = p."menuItemId" AND c."outletId" = v."outletId" WHERE p."slotId" = s."id"))))
+GROUP BY v."outletId"
+`
+
+type ListableOfferingsRow struct {
+	OutletId  string
+	Offerings []string
+}
+
+// What is listable (menu architecture §11.2): the offerings of each outlet a
+// customer could be shown. This is the one place that decides it; counts,
+// cuisines, feeds, an outlet's page and a quote all read it, and rules.Blockers
+// explains it (held equal by TestBlockersExplainListable). It never looks at a
+// clock: sold out for today, or outside the hours of its menus, is still sold here.
+func (q *Queries) ListableOfferings(ctx context.Context, outletIds []string) ([]ListableOfferingsRow, error) {
+	rows, err := q.db.Query(ctx, listableOfferings, outletIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListableOfferingsRow
+	for rows.Next() {
+		var i ListableOfferingsRow
+		if err := rows.Scan(&i.OutletId, &i.Offerings); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const namesOfOfferings = `-- name: NamesOfOfferings :many
+SELECT l."id", l."menuItemId", d."name" FROM "Meal" l JOIN "MenuItem" d ON d."id" = l."menuItemId" WHERE l."id" = ANY($1::text[])
+`
+
+type NamesOfOfferingsRow struct {
+	ID         string
+	MenuItemId string
+	Name       string
+}
+
+func (q *Queries) NamesOfOfferings(ctx context.Context, offeringIds []string) ([]NamesOfOfferingsRow, error) {
+	rows, err := q.db.Query(ctx, namesOfOfferings, offeringIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NamesOfOfferingsRow
+	for rows.Next() {
+		var i NamesOfOfferingsRow
+		if err := rows.Scan(&i.ID, &i.MenuItemId, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const offeringPlacement = `-- name: OfferingPlacement :many
+SELECT l."id",
+  EXISTS (SELECT 1 FROM "OutletSection" x WHERE x."outletId" = l."outletId" AND x."sectionId" = COALESCE(l."sectionId", d."sectionId") AND x."isHidden") AS "sectionHidden",
+  (EXISTS (SELECT 1 FROM "OutletCatalogue" c WHERE c."outletId" = l."outletId")
+    AND NOT EXISTS (SELECT 1 FROM "CatalogueMenuOutlet" o JOIN "CatalogueMenu" m ON m."id" = o."menuId" JOIN "CatalogueMenuItem" i ON i."menuId" = m."id"
+      WHERE o."outletId" = l."outletId" AND m."status" = 'PUBLISHED' AND i."menuItemId" = l."menuItemId"))::boolean AS "offMenu"
+FROM "Meal" l JOIN "MenuItem" d ON d."id" = l."menuItemId" WHERE l."id" = ANY($1::text[])
+`
+
+type OfferingPlacementRow struct {
+	ID            string
+	SectionHidden bool
+	OffMenu       bool
+}
+
+// What the menus and the sections of its outlet say of an offering, for
+// rules.Blockers.
+func (q *Queries) OfferingPlacement(ctx context.Context, offeringIds []string) ([]OfferingPlacementRow, error) {
+	rows, err := q.db.Query(ctx, offeringPlacement, offeringIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OfferingPlacementRow
+	for rows.Next() {
+		var i OfferingPlacementRow
+		if err := rows.Scan(&i.ID, &i.SectionHidden, &i.OffMenu); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const offeringsByID = `-- name: OfferingsByID :many
+SELECT id, "outletId", "adminStatus", "adminSuspendedAt", "adminBannedAt", "deletedAt", "merchantUpdatedAt", "createdAt", "updatedAt", "menuItemId", "priceMinorOverride", "isAvailable", "adminHiddenAt", "merchantId", "priceAdjustmentMinor", "priceAdjustmentBps", "soldOutUntil", "sectionId" FROM "Meal" WHERE "id" = ANY($1::text[]) AND "deletedAt" IS NULL
+`
+
+func (q *Queries) OfferingsByID(ctx context.Context, ids []string) ([]Meal, error) {
+	rows, err := q.db.Query(ctx, offeringsByID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Meal
+	for rows.Next() {
+		var i Meal
+		if err := rows.Scan(
+			&i.ID,
+			&i.OutletId,
+			&i.AdminStatus,
+			&i.AdminSuspendedAt,
+			&i.AdminBannedAt,
+			&i.DeletedAt,
+			&i.MerchantUpdatedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.MenuItemId,
+			&i.PriceMinorOverride,
+			&i.IsAvailable,
+			&i.AdminHiddenAt,
+			&i.MerchantId,
+			&i.PriceAdjustmentMinor,
+			&i.PriceAdjustmentBps,
+			&i.SoldOutUntil,
+			&i.SectionId,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const publishedMenusAt = `-- name: PublishedMenusAt :many
+SELECT o."outletId", o."alwaysOn" AS "ownAlwaysOn", m.id, m."merchantId", m.name, m.description, m.status, m."alwaysOn", m."imageOriginalKey", m."imageKey", m."imageWidth", m."imageHeight", m."imageBlurDataUrl", m."merchantUpdatedAt", m."createdAt", m."updatedAt", m."reviewStatus", m."flagReasons", m."flaggedAt", m."reviewedAt", m."reviewedByAdminId", m."rejectionReason"
+FROM "CatalogueMenuOutlet" o JOIN "CatalogueMenu" m ON m."id" = o."menuId"
+WHERE o."outletId" = ANY($1::text[]) AND m."status" = 'PUBLISHED' ORDER BY o."outletId", lower(m."name"), m."id"
+`
+
+type PublishedMenusAtRow struct {
+	OutletId      string
+	OwnAlwaysOn   pgtype.Bool
+	CatalogueMenu CatalogueMenu
+}
+
+func (q *Queries) PublishedMenusAt(ctx context.Context, outletIds []string) ([]PublishedMenusAtRow, error) {
+	rows, err := q.db.Query(ctx, publishedMenusAt, outletIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PublishedMenusAtRow
+	for rows.Next() {
+		var i PublishedMenusAtRow
+		if err := rows.Scan(
+			&i.OutletId,
+			&i.OwnAlwaysOn,
+			&i.CatalogueMenu.ID,
+			&i.CatalogueMenu.MerchantId,
+			&i.CatalogueMenu.Name,
+			&i.CatalogueMenu.Description,
+			&i.CatalogueMenu.Status,
+			&i.CatalogueMenu.AlwaysOn,
+			&i.CatalogueMenu.ImageOriginalKey,
+			&i.CatalogueMenu.ImageKey,
+			&i.CatalogueMenu.ImageWidth,
+			&i.CatalogueMenu.ImageHeight,
+			&i.CatalogueMenu.ImageBlurDataUrl,
+			&i.CatalogueMenu.MerchantUpdatedAt,
+			&i.CatalogueMenu.CreatedAt,
+			&i.CatalogueMenu.UpdatedAt,
+			&i.CatalogueMenu.ReviewStatus,
+			&i.CatalogueMenu.FlagReasons,
+			&i.CatalogueMenu.FlaggedAt,
+			&i.CatalogueMenu.ReviewedAt,
+			&i.CatalogueMenu.ReviewedByAdminId,
+			&i.CatalogueMenu.RejectionReason,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

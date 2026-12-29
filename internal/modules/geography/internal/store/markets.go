@@ -77,3 +77,12 @@ func (m *Markets) BySlug(ctx context.Context, slug string) (MarketDetail, error)
 		ZoneNames: names,
 	}, nil
 }
+
+// MarketBySlug is BySlug on a caller's connection; false when there is none.
+func MarketBySlug(ctx context.Context, db DB, slug string) (Market, bool, error) {
+	d, err := NewMarkets(db).BySlug(ctx, slug)
+	if errors.Is(err, database.ErrNotFound) {
+		return Market{}, false, nil
+	}
+	return d.Market, err == nil, err
+}

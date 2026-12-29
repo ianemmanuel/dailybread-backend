@@ -5,7 +5,6 @@
 //	GET  /api/customer/v1/geo/markets                         every market (listed MarketplaceArea), by country
 //	GET  /api/customer/v1/geo/markets/{slug}                  one market: zone names and a map viewport
 //	GET  /api/customer/v1/geo/locate?latitude=&longitude=     the geographic context of one point
-//	POST /internal/v1/geography/market                        one market by slug, for the Express consumers
 //	POST /internal/v1/geography/markets                       every listed market, for Customer Management in Express
 //
 // Geography answers WHERE: which market and zone hold a point, and the
@@ -288,39 +287,6 @@ func pointQuery(r *http.Request) (policy.Point, error) {
 }
 
 // ---- internal route ------------------------------------------------------------
-
-type marketBody struct {
-	Slug *string `json:"slug"`
-}
-
-func (b *marketBody) Validate() []httpx.FieldError {
-	if b.Slug == nil || strings.TrimSpace(*b.Slug) == "" || len(*b.Slug) > 200 {
-		return []httpx.FieldError{{Field: "slug", Message: "Required: 1 to 200 characters"}}
-	}
-	return nil
-}
-
-// InternalMarket serves POST /internal/v1/geography/market {slug}: the listed
-// market with that slug, or null. The Express consumers (city-wide discovery)
-// read a market through this, never through Geography's tables.
-func (h *Handlers) InternalMarket(w http.ResponseWriter, r *http.Request) error {
-	var b marketBody
-	if err := policy.DecodeStrict(w, r, &b); err != nil {
-		return err
-	}
-	d, err := h.market(r.Context(), *b.Slug)
-	if errors.Is(err, database.ErrNotFound) {
-		return httpx.OK(w, struct {
-			Market *MarketDetail `json:"market"`
-		}{nil})
-	}
-	if err != nil {
-		return err
-	}
-	return httpx.OK(w, struct {
-		Market *MarketDetail `json:"market"`
-	}{&d})
-}
 
 // noBody is a request that carries no fields: {} or nothing.
 type noBody struct{}

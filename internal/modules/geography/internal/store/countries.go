@@ -15,18 +15,22 @@ import (
 // and its writes of Country (slice 4, writes.go).
 type Countries struct {
 	q  *sqlc.Queries
+	db DB
 	tx TxDB // nil when db cannot open a transaction (the writes then fail)
 }
 
 // NewCountries reads through db, and writes through it when it can open a
 // transaction (a pool, or a transaction in tests).
 func NewCountries(db DB) *Countries {
-	c := &Countries{q: sqlc.New(db)}
+	c := &Countries{q: sqlc.New(db), db: db}
 	if t, ok := db.(TxDB); ok {
 		c.tx = t
 	}
 	return c
 }
+
+// DB is what it reads through, for what another module answers about a country.
+func (c *Countries) DB() DB { return c.db }
 
 // Scope is an admin scope as query arguments, restated so the store does not
 // import IAM. CountryIDs is a COUNTRY scope's country. A MARKET scope sets

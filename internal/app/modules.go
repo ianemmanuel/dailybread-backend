@@ -7,10 +7,14 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/catalogue"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/compliance"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/delivery"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/finance"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/merchant"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/promotions"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/storefront"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/tax"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/config"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/mail"
@@ -24,6 +28,8 @@ type modules struct {
 	geography  *geography.Module
 	customer   *customer.Module
 	compliance *compliance.Module
+	// storefront is what customers read, composed from the others.
+	storefront *storefront.Module
 	// finance holds only reads: a TEMPORARY readiness copy (Go ADR-0003 decision
 	// 10), removed when Finance moves to Go, and merchants' prerequisites.
 	finance *finance.Module
@@ -93,7 +99,6 @@ func newModules(d Deps) modules {
 	m.merchant.UseRegistrationGeography(outletGeography{m.geography})
 	m.merchant.UseSources(merchant.Sources{Geography: outletGeography{m.geography}, Compliance: outletCompliance{m.compliance},
 		Finance: outletFinance{m.finance}, Catalogue: outletCatalogue{m.catalogue}})
-	m.customer.UseMerchants(customerOutlets{m.merchant, d.DB})
 	// Applications: IAM answers who may review, Geography which countries take
 	// merchants, Compliance which documents an application needs.
 	m.merchant.UseReviewAdmins(m.iam)
@@ -113,9 +118,12 @@ func newModules(d Deps) modules {
 	// a country and its markets are, IAM which admins take an escalation.
 	m.catalogue.UseMerchants(catalogueMerchants{m.merchant})
 	m.catalogue.UseGeography(catalogueGeography{m.geography, m.merchant})
+	m.geography.UseAllergens(countryAllergens{m.catalogue})
 	m.catalogue.UseAdmins(catalogueAdmins{m.iam})
 	m.catalogue.UsePolicies(catalogue.Policies{Read: m.merchant.CatalogueReadPolicy(), Author: m.merchant.CatalogueAuthorPolicy(),
 		OutletRead: m.merchant.OutletCatalogueReadPolicy, OutletSoldOut: m.merchant.OutletSoldOutPolicy})
+	m.storefront = storefront.New(d.DB, storefront.Deps{Merchants: m.merchant, Catalogue: m.catalogue, Geography: m.geography, Customers: m.customer,
+		Delivery: delivery.New(m.geography), Promotions: promotions.New(), Tax: tax.New()})
 	// The platform's private bucket holds the evidence and the profile's images; disabled
 	// (R2_* unset) it answers 503 STORAGE_NOT_CONFIGURED on upload only.
 	if o := d.Config.ObjectStore; o.Enabled {
@@ -124,6 +132,7 @@ func newModules(d Deps) modules {
 		m.merchant.UseObjectStore(bucket)
 		m.compliance.UseObjectStore(bucket)
 		m.catalogue.UseUploads(bucket)
+		m.storefront.UseMedia(bucket)
 	}
 	if o := d.Config.PublicStore; o.Enabled {
 		m.catalogue.UsePublicMedia(objectstore.NewPublic(objectstore.PublicConfig{Endpoint: o.Endpoint, AccessKeyID: o.AccessKeyID,
@@ -135,7 +144,7 @@ func newModules(d Deps) modules {
 // enabled is THE list of modules the process runs, in mount order.
 // A module is enabled by adding it here and nowhere else.
 func (m modules) enabled() []Module {
-	return []Module{m.iam, m.merchant, m.catalogue, m.geography, m.customer, m.compliance, m.finance}
+	return []Module{m.iam, m.merchant, m.catalogue, m.geography, m.customer, m.compliance, m.finance, m.storefront}
 }
 
 // authenticators returns one Authenticator per audience (one Clerk instance

@@ -129,7 +129,7 @@ func (q *Queries) ClearItemDietaryTags(ctx context.Context, arg ClearItemDietary
 }
 
 const cuisinesOfItems = `-- name: CuisinesOfItems :many
-SELECT x."menuItemId", c."id", c."name" FROM "MenuItemCuisine" x JOIN "Cuisine" c ON c."id" = x."cuisineId"
+SELECT x."menuItemId", c."id", c."name", c."slug" FROM "MenuItemCuisine" x JOIN "Cuisine" c ON c."id" = x."cuisineId"
 WHERE x."menuItemId" = ANY($1::text[]) ORDER BY c."name"
 `
 
@@ -137,6 +137,7 @@ type CuisinesOfItemsRow struct {
 	MenuItemId string
 	ID         string
 	Name       string
+	Slug       string
 }
 
 func (q *Queries) CuisinesOfItems(ctx context.Context, ids []string) ([]CuisinesOfItemsRow, error) {
@@ -148,7 +149,12 @@ func (q *Queries) CuisinesOfItems(ctx context.Context, ids []string) ([]Cuisines
 	var items []CuisinesOfItemsRow
 	for rows.Next() {
 		var i CuisinesOfItemsRow
-		if err := rows.Scan(&i.MenuItemId, &i.ID, &i.Name); err != nil {
+		if err := rows.Scan(
+			&i.MenuItemId,
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -176,7 +182,7 @@ func (q *Queries) DeleteItem(ctx context.Context, arg DeleteItemParams) error {
 }
 
 const dietaryTagsOfItems = `-- name: DietaryTagsOfItems :many
-SELECT x."menuItemId", c."id", c."name" FROM "MenuItemDietaryTag" x JOIN "DietaryTag" c ON c."id" = x."dietaryTagId"
+SELECT x."menuItemId", c."id", c."name", c."slug" FROM "MenuItemDietaryTag" x JOIN "DietaryTag" c ON c."id" = x."dietaryTagId"
 WHERE x."menuItemId" = ANY($1::text[]) ORDER BY c."name"
 `
 
@@ -184,6 +190,7 @@ type DietaryTagsOfItemsRow struct {
 	MenuItemId string
 	ID         string
 	Name       string
+	Slug       string
 }
 
 func (q *Queries) DietaryTagsOfItems(ctx context.Context, ids []string) ([]DietaryTagsOfItemsRow, error) {
@@ -195,7 +202,12 @@ func (q *Queries) DietaryTagsOfItems(ctx context.Context, ids []string) ([]Dieta
 	var items []DietaryTagsOfItemsRow
 	for rows.Next() {
 		var i DietaryTagsOfItemsRow
-		if err := rows.Scan(&i.MenuItemId, &i.ID, &i.Name); err != nil {
+		if err := rows.Scan(
+			&i.MenuItemId,
+			&i.ID,
+			&i.Name,
+			&i.Slug,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

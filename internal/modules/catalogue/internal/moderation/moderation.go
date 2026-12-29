@@ -1,5 +1,5 @@
 // Package moderation is the ERP's side of the catalogue (menu architecture
-// §15): the review queues of items, groups and add-ons, the platform's
+// §15): the review queues of items, groups, add-ons and labels, the platform's
 // sanctions, one offering's controls, and a market admin's escalations. An admin
 // never edits what a merchant wrote.
 package moderation
@@ -286,6 +286,10 @@ func (h *Handlers) Overview(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	labels, err := q.AdminLabelCounts(ctx, sqlc.AdminLabelCountsParams{Countries: a.countries, Reach: a.reach})
+	if err != nil {
+		return err
+	}
 	offerings, err := q.AdminOfferingCounts(ctx, sqlc.AdminOfferingCountsParams{Countries: a.countries, Reach: a.reach, Now: store.TS(h.Now())})
 	if err != nil {
 		return err
@@ -298,7 +302,7 @@ func (h *Handlers) Overview(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return httpx.OK(w, map[string]any{"items": itemCounts(items), "modifierGroups": queueCounts{groups.Flagged, groups.Rejected}, "addOns": queueCounts{addOns.Flagged, addOns.Rejected},
+	return httpx.OK(w, map[string]any{"items": itemCounts(items), "modifierGroups": queueCounts{groups.Flagged, groups.Rejected}, "addOns": queueCounts{addOns.Flagged, addOns.Rejected}, "labels": queueCounts{labels.Flagged, labels.Rejected},
 		"offerings": offeringCounts(offerings), "escalations": map[string]any{"pending": pending, "latest": latest}, "canActItemWide": a.scope.IsCountryWide()})
 }
 

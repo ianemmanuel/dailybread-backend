@@ -68,36 +68,57 @@ func (q *Queries) EmptySection(ctx context.Context, arg EmptySectionParams) (int
 }
 
 const insertSection = `-- name: InsertSection :one
-INSERT INTO "MenuSection" ("merchantId", "name", "position", "createdAt", "updatedAt")
-VALUES ($1, $2, (SELECT COALESCE(max(s."position"), -1) + 1 FROM "MenuSection" s WHERE s."merchantId" = $1 AND s."deletedAt" IS NULL), $3, $3)
+INSERT INTO "MenuSection" ("merchantId", "name", "reviewStatus", "flagReasons", "flaggedAt", "position", "createdAt", "updatedAt")
+VALUES ($1, $2, $3, $4, $5, (SELECT COALESCE(max(s."position"), -1) + 1 FROM "MenuSection" s WHERE s."merchantId" = $1 AND s."deletedAt" IS NULL), $6, $6)
 RETURNING "id"
 `
 
 type InsertSectionParams struct {
-	MerchantID string
-	Name       string
-	Now        pgtype.Timestamp
+	MerchantID   string
+	Name         string
+	ReviewStatus ProfileReviewStatus
+	FlagReasons  []string
+	FlaggedAt    pgtype.Timestamp
+	Now          pgtype.Timestamp
 }
 
 func (q *Queries) InsertSection(ctx context.Context, arg InsertSectionParams) (string, error) {
-	row := q.db.QueryRow(ctx, insertSection, arg.MerchantID, arg.Name, arg.Now)
+	row := q.db.QueryRow(ctx, insertSection,
+		arg.MerchantID,
+		arg.Name,
+		arg.ReviewStatus,
+		arg.FlagReasons,
+		arg.FlaggedAt,
+		arg.Now,
+	)
 	var id string
 	err := row.Scan(&id)
 	return id, err
 }
 
 const renameSection = `-- name: RenameSection :exec
-UPDATE "MenuSection" SET "name" = $1, "updatedAt" = $2 WHERE "id" = $3
+UPDATE "MenuSection" SET "name" = $1, "reviewStatus" = $2, "flagReasons" = $3, "flaggedAt" = $4, "rejectionReason" = NULL, "updatedAt" = $5
+WHERE "id" = $6
 `
 
 type RenameSectionParams struct {
-	Name string
-	Now  pgtype.Timestamp
-	ID   string
+	Name         string
+	ReviewStatus ProfileReviewStatus
+	FlagReasons  []string
+	FlaggedAt    pgtype.Timestamp
+	Now          pgtype.Timestamp
+	ID           string
 }
 
 func (q *Queries) RenameSection(ctx context.Context, arg RenameSectionParams) error {
-	_, err := q.db.Exec(ctx, renameSection, arg.Name, arg.Now, arg.ID)
+	_, err := q.db.Exec(ctx, renameSection,
+		arg.Name,
+		arg.ReviewStatus,
+		arg.FlagReasons,
+		arg.FlaggedAt,
+		arg.Now,
+		arg.ID,
+	)
 	return err
 }
 
@@ -119,7 +140,7 @@ func (q *Queries) ReorderSections(ctx context.Context, arg ReorderSectionsParams
 }
 
 const sectionForUpdate = `-- name: SectionForUpdate :one
-SELECT id, "merchantId", name, position, status, "deletedAt", "createdAt", "updatedAt" FROM "MenuSection" WHERE "id" = $1 AND "merchantId" = $2 AND "deletedAt" IS NULL FOR UPDATE
+SELECT id, "merchantId", name, position, status, "deletedAt", "createdAt", "updatedAt", "reviewStatus", "flagReasons", "flaggedAt", "reviewedAt", "reviewedByAdminId", "rejectionReason" FROM "MenuSection" WHERE "id" = $1 AND "merchantId" = $2 AND "deletedAt" IS NULL FOR UPDATE
 `
 
 type SectionForUpdateParams struct {
@@ -139,6 +160,12 @@ func (q *Queries) SectionForUpdate(ctx context.Context, arg SectionForUpdatePara
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ReviewStatus,
+		&i.FlagReasons,
+		&i.FlaggedAt,
+		&i.ReviewedAt,
+		&i.ReviewedByAdminId,
+		&i.RejectionReason,
 	)
 	return i, err
 }
@@ -162,18 +189,21 @@ func (q *Queries) SectionNameTaken(ctx context.Context, arg SectionNameTakenPara
 }
 
 const sectionsOf = `-- name: SectionsOf :many
-SELECT s."id", s."name", s."position", s."updatedAt",
+SELECT s."id", s."name", s."position", s."updatedAt", s."reviewStatus", s."flagReasons", s."rejectionReason",
   (SELECT count(*) FROM "MenuItem" i WHERE i."sectionId" = s."id" AND i."deletedAt" IS NULL)::int AS "items"
 FROM "MenuSection" s WHERE s."merchantId" = $1 AND s."deletedAt" IS NULL
 ORDER BY s."position", s."name", s."id"
 `
 
 type SectionsOfRow struct {
-	ID        string
-	Name      string
-	Position  int32
-	UpdatedAt pgtype.Timestamp
-	Items     int32
+	ID              string
+	Name            string
+	Position        int32
+	UpdatedAt       pgtype.Timestamp
+	ReviewStatus    ProfileReviewStatus
+	FlagReasons     []string
+	RejectionReason pgtype.Text
+	Items           int32
 }
 
 func (q *Queries) SectionsOf(ctx context.Context, merchantID string) ([]SectionsOfRow, error) {
@@ -190,6 +220,9 @@ func (q *Queries) SectionsOf(ctx context.Context, merchantID string) ([]Sections
 			&i.Name,
 			&i.Position,
 			&i.UpdatedAt,
+			&i.ReviewStatus,
+			&i.FlagReasons,
+			&i.RejectionReason,
 			&i.Items,
 		); err != nil {
 			return nil, err

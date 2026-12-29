@@ -15,8 +15,7 @@
 // through an interface it declares; it never reads or writes Outlet. Since
 // slice 10 it serves the customer's markets and point resolution
 // (internal/customergeo: /geo/markets, /geo/markets/{slug}, /geo/locate, and
-// the internal market reads for Express's city-wide browsing and customer
-// markets), and the listed markets Customer Management keys a customer's
+// the internal list of markets for Express's customer markets), and the listed markets Customer Management keys a customer's
 // chosen markets (ConsumerMarket) by. The City boundary test is gone: a
 // customer's market is the MarketplaceArea Geography places a pin in.
 //
@@ -31,6 +30,7 @@ package geography
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography/internal/areas"
@@ -60,6 +60,8 @@ type (
 	Merchants     = countries.Merchants
 	DocumentTypes = countries.DocumentTypes
 	Finance       = countries.Finance
+	// Allergens is Catalogue: whether a country's allergen list stands approved.
+	Allergens = countries.Allergens
 )
 
 // What slice 9 reads from Merchant Management, which owns merchants and
@@ -234,6 +236,34 @@ func (*Module) PointPolicyIn(ctx context.Context, tx DB, ps []EvalPoint, at time
 // DeliveryPolicy judges one destination against each outlet, in order.
 func (m *Module) DeliveryPolicy(ctx context.Context, destination EvalPoint, outlets []OutletQuery, at time.Time) ([]DeliveryResult, error) {
 	return m.eval.DeliveryPolicy(ctx, destination, outlets, at)
+}
+
+// UseAllergens wires Catalogue (it is built with this module's answers). Without
+// it no country is opened to customers.
+func (m *Module) UseAllergens(a Allergens) { m.countries.Allergens = a }
+
+// DeliveryPolicyIn is DeliveryPolicy read on the caller's connection.
+func (*Module) DeliveryPolicyIn(ctx context.Context, db DB, destination EvalPoint, outlets []OutletQuery, at time.Time) ([]DeliveryResult, error) {
+	return (&policy.Evaluator{Store: store.NewPolicy(db)}).DeliveryPolicy(ctx, destination, outlets, at)
+}
+
+// Market is one that customers browse, as it is named to them.
+type Market struct{ ID, Name, Slug, Timezone, CountryID string }
+
+// ErrNoMarket: no market with that name is open to customers.
+var ErrNoMarket = errors.New("geography: no such market")
+
+// MarketBySlug is a market customers browse; ErrNoMarket when it is not one of
+// them (unknown, retired, or in a country that is not open). Read on db.
+func (*Module) MarketBySlug(ctx context.Context, db DB, slug string) (Market, error) {
+	m, found, err := store.MarketBySlug(ctx, db, slug)
+	if err != nil {
+		return Market{}, err
+	}
+	if !found {
+		return Market{}, ErrNoMarket
+	}
+	return Market{ID: m.ID, Name: m.PublicName, Slug: m.Slug, Timezone: m.Timezone, CountryID: m.Country.ID}, nil
 }
 
 // Module is Geography as the app sees it.
@@ -415,7 +445,6 @@ func (m *Module) registerPolicyRoutes(r httpx.Routes) {
 	const p = "/internal/v1/geography"
 	r.Internal.Handle("POST "+p+"/registration-eligibility", auth.Required, h.RegistrationEligibility)
 	r.Internal.Handle("POST "+p+"/point-policy", auth.Required, h.PointPolicy)
-	r.Internal.Handle("POST "+p+"/delivery-policy", auth.Required, h.DeliveryPolicy)
 	// The outlets left outside every authorized area (decision 7), derived.
 	r.Admin.Handle("GET /api/admin/v1/geography/outlets-outside", iam.Permission(iam.PermSettingsGeographyRead),
 		m.outside.OutletsOutside)
@@ -436,15 +465,14 @@ func (m *Module) registerMerchantRoutes(r httpx.Routes) {
 // Express GET /geo/markets and /geo/cities/:citySlug; /geo/locate replaces
 // the geographic half of Express's /discovery/serviceability). Public, as the
 // Express routes were: the answer is the same for every visitor. The internal
-// reads (INTERNAL_API_SECRET) are one market, for the Express city-wide
-// discovery, and every listed market, for Customer Management's markets.
+// read (INTERNAL_API_SECRET) is every listed market, for the customer markets and
+// hero promotions Express still keeps.
 func (m *Module) registerCustomerRoutes(r httpx.Routes) {
 	h := m.customers
 	const p = "/api/customer/v1/geo"
 	r.Customer.Handle("GET "+p+"/markets", auth.Public, h.Markets)
 	r.Customer.Handle("GET "+p+"/markets/{slug}", auth.Public, h.Market)
 	r.Customer.Handle("GET "+p+"/locate", auth.Public, h.Locate)
-	r.Internal.Handle("POST /internal/v1/geography/market", auth.Required, h.InternalMarket)
 	r.Internal.Handle("POST /internal/v1/geography/markets", auth.Required, h.InternalMarkets)
 }
 

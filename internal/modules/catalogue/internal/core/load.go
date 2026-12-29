@@ -311,8 +311,8 @@ func SameTime(a, b pgtype.Timestamp) bool {
 // Has is whether an outlet has an item it offers: not sold out, or back by now.
 func Has(o sqlc.Meal, now time.Time) bool { return o.IsAvailable || !Off(o.SoldOutUntil, now) }
 
-// offeredTo is whether a choice can be picked at an outlet.
-func (c Choice) offeredTo(outletID string, now time.Time) bool {
+// OfferedTo is whether a choice can be picked at an outlet.
+func (c Choice) OfferedTo(outletID string, now time.Time) bool {
 	if !c.IsAvailable || !c.AddOnAvailable || c.AddOnArchived || (c.AddOnId != "" && !rules.Visible(c.AddOnReview)) {
 		return false
 	}
@@ -328,7 +328,7 @@ func (i Item) Missing(outletID string, now time.Time) []string {
 	for _, g := range i.Groups {
 		n := 0
 		for _, c := range g.Choices {
-			if c.offeredTo(outletID, now) {
+			if c.OfferedTo(outletID, now) {
 				n++
 			}
 		}
@@ -337,22 +337,66 @@ func (i Item) Missing(outletID string, now time.Time) []string {
 		}
 	}
 	for _, s := range i.Slots {
-		if s.Row.IsRequired && !slices.ContainsFunc(s.Picks, func(p Pick) bool { return p.Item.orderable(outletID, now) }) {
+		if s.Row.IsRequired && !slices.ContainsFunc(s.Picks, func(p Pick) bool { return p.Item.Orderable(outletID, now) }) {
 			out = append(out, s.Row.Name)
 		}
 	}
 	return out
 }
 
-// orderable is whether a customer could be sold the item at an outlet now.
-func (i Item) orderable(outletID string, now time.Time) bool {
-	if i.Row.Status != rules.Active || i.Row.AdminStatus != rules.Active || !rules.Visible(string(i.Row.ReviewStatus)) ||
-		slices.ContainsFunc(i.Groups, func(g Group) bool { return !rules.Visible(string(g.Row.ReviewStatus)) }) {
-		return false
+// Unsolved is whether a group it needs is not cleared.
+func (i Item) Unsolved() bool {
+	return slices.ContainsFunc(i.Groups, func(g Group) bool { return !rules.Visible(string(g.Row.ReviewStatus)) })
+}
+
+// At is the offering an outlet sells the item by, as far as the item, the
+// offering and the platform go: the "live" of store/queries/sellable.sql.
+func (i Item) At(outletID string) (sqlc.Meal, bool) {
+	if i.Row.Status != rules.Active || i.Row.AdminStatus != rules.Active || !rules.Visible(string(i.Row.ReviewStatus)) || i.Unsolved() {
+		return sqlc.Meal{}, false
 	}
-	return slices.ContainsFunc(i.Offerings, func(o sqlc.Meal) bool {
-		return o.OutletId == outletID && o.AdminStatus == rules.Active && !o.AdminHiddenAt.Valid && Has(o, now)
-	}) && len(i.Missing(outletID, now)) == 0
+	for _, o := range i.Offerings {
+		if o.OutletId == outletID && o.AdminStatus == rules.Active && !o.AdminHiddenAt.Valid {
+			return o, true
+		}
+	}
+	return sqlc.Meal{}, false
+}
+
+// Orderable is whether a customer could be sold the item at an outlet then: as a
+// part of a combo, for it says nothing of menus.
+func (i Item) Orderable(outletID string, at time.Time) bool {
+	o, on := i.At(outletID)
+	return on && Has(o, at) && len(i.Missing(outletID, at)) == 0
+}
+
+// Incomplete is whether an outlet sells nothing for a compulsory part of a combo,
+// sold out or not.
+func (i Item) Incomplete(outletID string) bool {
+	return i.Row.IsCombo && (len(i.Slots) == 0 || slices.ContainsFunc(i.Slots, func(s Slot) bool {
+		return s.Row.IsRequired && !slices.ContainsFunc(s.Picks, func(p Pick) bool { _, on := p.Item.At(outletID); return on })
+	}))
+}
+
+// Blockers is why customers are not shown an offering of the item; none when
+// they are. where is what its outlet's menus and sections say of it.
+func (i Item) Blockers(o sqlc.Meal, where sqlc.OfferingPlacementRow) []string {
+	c := rules.Offering{Status: string(o.AdminStatus), Removed: o.DeletedAt.Valid}
+	if o.AdminHiddenAt.Valid {
+		c.HiddenAt = &o.AdminHiddenAt.Time
+	}
+	return c.Blockers(rules.Item{Status: string(i.Row.Status), AdminStatus: string(i.Row.AdminStatus), Review: string(i.Row.ReviewStatus), GroupUnsolved: i.Unsolved(),
+		Incomplete: i.Incomplete(o.OutletId), OffMenu: where.OffMenu, SectionHidden: where.SectionHidden})
+}
+
+// Placements are what menus and sections say of offerings, by offering id.
+func Placements(ctx context.Context, q *sqlc.Queries, offeringIDs []string) (map[string]sqlc.OfferingPlacementRow, error) {
+	rows, err := q.OfferingPlacement(ctx, offeringIDs)
+	out := make(map[string]sqlc.OfferingPlacementRow, len(rows))
+	for _, r := range rows {
+		out[r.ID] = r
+	}
+	return out, err
 }
 
 // Int is a nullable integer as a pointer.

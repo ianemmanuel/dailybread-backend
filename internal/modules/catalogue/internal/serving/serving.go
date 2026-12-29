@@ -1,4 +1,8 @@
-package menus
+// Package serving is when a menu is served: its schedule, one an outlet has of
+// its own, and what a customer is told of it at an instant (menu architecture
+// §8, §11.3). It decides what is in service; what is listable never looks at a
+// clock (store/queries/sellable.sql).
+package serving
 
 import (
 	"net/http"
@@ -68,8 +72,8 @@ func byHours(a, b Hours) int {
 	return 0
 }
 
-// clean checks a schedule and puts it in order.
-func (s Schedule) clean() (Schedule, error) {
+// Clean checks a schedule and puts it in order.
+func (s Schedule) Clean() (Schedule, error) {
 	out := Schedule{AlwaysOn: s.AlwaysOn, Windows: []Window{}, Dates: []Date{}}
 	if s.AlwaysOn && len(s.Windows) > 0 {
 		return s, badSchedule("A menu is either always served, or served in weekly windows.")
@@ -127,13 +131,13 @@ func (s Schedule) clean() (Schedule, error) {
 	return out, nil
 }
 
-// served reports whether the schedule ever serves anything, from a date on.
-func (s Schedule) served(from string) bool {
+// Served reports whether the schedule ever serves anything, from a date on.
+func (s Schedule) Served(from string) bool {
 	return s.AlwaysOn || len(s.Windows) > 0 || slices.ContainsFunc(s.Dates, func(d Date) bool { return len(d.Hours) > 0 && d.Date >= from })
 }
 
-// calendar is the schedule as platform/schedule reads it; its times were checked.
-func (s Schedule) calendar() schedule.Calendar {
+// Calendar is the schedule as platform/schedule reads it; its times were checked.
+func (s Schedule) Calendar() schedule.Calendar {
 	c := schedule.Calendar{Dates: map[string][]schedule.Window{}}
 	if s.AlwaysOn {
 		c.Week = schedule.Always()
@@ -166,19 +170,37 @@ type Serving struct {
 	NextAt *httpx.Time `json:"nextAt"`
 }
 
-func (s Schedule) serving(now time.Time, loc *time.Location) Serving {
-	c, out := s.calendar(), Serving{}
-	if span, on := c.At(now, loc); on {
-		out.Now = true
-		if !span.Close.IsZero() {
-			v := httpx.Time(span.Close)
-			out.Until = &v
+// Always is what is served at any time.
+var Always = Serving{Now: true}
+
+func stamp(t time.Time) *httpx.Time { v := httpx.Time(t); return &v }
+
+// At is what the schedule says at an instant, on a clock.
+func (s Schedule) At(at time.Time, loc *time.Location) Serving {
+	return Clock{At: at, Loc: loc}.read(s)
+}
+
+// Either is what is served when one of the two is: now if either is, as long as
+// the longer; else at the sooner.
+func (s Serving) Either(o Serving) Serving {
+	switch {
+	case s.Now != o.Now:
+		if s.Now {
+			return s
 		}
-		return out
+		return o
+	case s.Now:
+		if s.Until == nil || o.Until == nil {
+			return Always
+		}
+		if time.Time(*o.Until).After(time.Time(*s.Until)) {
+			return o
+		}
+		return s
+	case s.NextAt == nil:
+		return o
+	case o.NextAt != nil && time.Time(*o.NextAt).Before(time.Time(*s.NextAt)):
+		return o
 	}
-	if next, ok := c.NextOpen(now, loc); ok {
-		v := httpx.Time(next)
-		out.NextAt = &v
-	}
-	return out
+	return s
 }

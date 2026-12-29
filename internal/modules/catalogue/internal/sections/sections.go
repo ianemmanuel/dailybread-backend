@@ -22,10 +22,13 @@ type Handlers struct{ *core.Env }
 var errTaken = httpx.NewError(http.StatusConflict, "DUPLICATE_SECTION", "You already have a section with that name.")
 
 type section struct {
-	ID        string     `json:"id"`
-	Name      string     `json:"name"`
-	Position  int        `json:"position"`
-	ItemCount int        `json:"itemCount"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Position  int    `json:"position"`
+	ItemCount int    `json:"itemCount"`
+	core.ReviewView
+	// Heading is what customers read over it: its name, or a neutral one while it is held.
+	Heading   string     `json:"heading"`
 	UpdatedAt httpx.Time `json:"updatedAt"`
 }
 
@@ -33,7 +36,7 @@ func (h *Handlers) all(ctx context.Context, merchantID string) ([]section, error
 	rows, err := h.Store.Q.SectionsOf(ctx, merchantID)
 	out := make([]section, len(rows))
 	for i, s := range rows {
-		out[i] = section{s.ID, s.Name, int(s.Position), int(s.Items), httpx.Time(s.UpdatedAt.Time)}
+		out[i] = section{s.ID, s.Name, int(s.Position), int(s.Items), core.ReviewOf(s.ReviewStatus, s.FlagReasons, s.RejectionReason), rules.SectionHeading(s.Name, string(s.ReviewStatus)), httpx.Time(s.UpdatedAt.Time)}
 	}
 	return out, err
 }
@@ -76,7 +79,12 @@ func (h *Handlers) Create(w http.ResponseWriter, r *http.Request) error {
 		if out.Name, err = named(ctx, c, b.Name, ""); err != nil {
 			return err
 		}
-		if out.ID, err = c.Q.InsertSection(ctx, sqlc.InsertSectionParams{MerchantID: c.MerchantID, Name: out.Name, Now: store.TS(c.Now)}); err != nil {
+		review, err := c.ScreenLabel(ctx, core.SectionLabel, "", out.Name, nil)
+		if err != nil {
+			return err
+		}
+		if out.ID, err = c.Q.InsertSection(ctx, sqlc.InsertSectionParams{MerchantID: c.MerchantID, Name: out.Name, ReviewStatus: review.Status, FlagReasons: review.Flags,
+			FlaggedAt: review.FlaggedAt, Now: store.TS(c.Now)}); err != nil {
 			return err
 		}
 		return c.Log(ctx, "menu_section.created", "MenuSection", out.ID, map[string]any{"after": map[string]any{"name": out.Name}}, nil)
@@ -116,10 +124,16 @@ func (h *Handlers) Rename(w http.ResponseWriter, r *http.Request) error {
 		if out.Name == s.Name {
 			return core.ErrSame
 		}
-		if err := c.Q.RenameSection(ctx, sqlc.RenameSectionParams{ID: s.ID, Name: out.Name, Now: store.TS(c.Now)}); err != nil {
+		review, err := c.ScreenLabel(ctx, core.SectionLabel, s.ID, out.Name, nil)
+		if err != nil {
 			return err
 		}
-		return c.Log(ctx, "menu_section.renamed", "MenuSection", s.ID, map[string]any{"before": map[string]any{"name": s.Name}, "after": map[string]any{"name": out.Name}}, nil)
+		if err := c.Q.RenameSection(ctx, sqlc.RenameSectionParams{ID: s.ID, Name: out.Name, ReviewStatus: review.Status, FlagReasons: review.Flags,
+			FlaggedAt: review.FlaggedAt, Now: store.TS(c.Now)}); err != nil {
+			return err
+		}
+		return c.Log(ctx, "menu_section.renamed", "MenuSection", s.ID, map[string]any{"before": map[string]any{"name": s.Name, "reviewStatus": s.ReviewStatus},
+			"after": map[string]any{"name": out.Name, "reviewStatus": review.Status}}, nil)
 	})
 	if err := core.Done(err); err != nil {
 		return err

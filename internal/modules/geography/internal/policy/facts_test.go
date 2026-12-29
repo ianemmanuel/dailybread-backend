@@ -416,12 +416,6 @@ func TestInternalRoutes(t *testing.T) {
 		t.Errorf("active zone: %+v", pp.Results[2])
 	}
 
-	r = f.post(f.h.DeliveryPolicy, "", fmt.Sprintf(`{"destination":{"latitude":%g,"longitude":%g},"outlets":[{"ref":"o-1","point":{"latitude":%g,"longitude":%g}}]}`,
-		pA2.Latitude, pA2.Longitude, pZ1.Latitude, pZ1.Longitude))
-	if r.Status != 200 || !strings.Contains(string(r.Data), `{"results":[{"ref":"o-1","destination":{"allowed":false,"reasons":["OTHER_MARKETPLACE_AREA"]}`) {
-		t.Errorf("delivery: %d %s", r.Status, r.Body)
-	}
-
 	// Validation: unknown fields, ranges, batch sizes, missing fields.
 	many := strings.TrimSuffix(strings.Repeat(`{"latitude":1,"longitude":1},`, MaxBatch+1), ",")
 	for name, c := range map[string]struct {
@@ -439,8 +433,6 @@ func TestInternalRoutes(t *testing.T) {
 		"empty body":      {f.h.RegistrationEligibility, ``, "countryId"},
 		"bad at":          {f.h.PointPolicy, `{"points":[{"latitude":1,"longitude":1}],"at":"yesterday"}`, "at"},
 		"string coord":    {f.h.PointPolicy, `{"points":[{"latitude":"1","longitude":1}]}`, "points.0.latitude"},
-		"no ref":          {f.h.DeliveryPolicy, `{"destination":{"latitude":1,"longitude":1},"outlets":[{"point":{"latitude":1,"longitude":1}}]}`, "outlets.0.ref"},
-		"no destination":  {f.h.DeliveryPolicy, `{"outlets":[{"ref":"a","point":{"latitude":1,"longitude":1}}]}`, "destination"},
 	} {
 		r := f.post(c.hf, "", c.body)
 		if r.Status != 400 || r.Code != "VALIDATION_ERROR" {

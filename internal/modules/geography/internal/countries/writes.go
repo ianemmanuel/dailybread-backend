@@ -21,6 +21,8 @@ package countries
 //   - the update is conditional on the "updatedAt" the request read: a
 //     concurrent change is 409 CONCURRENT_MODIFICATION (ADR-0003 §2), where
 //     Express's last write won;
+//   - C4 and C8 also need the country's allergen list approved (400
+//     ALLERGENS_NOT_APPROVED; menu PLAN Part 3): Express had no such rule;
 //   - C4-C9 enqueue geography.country.changed (ADR-0003 §9); C10 is not an
 //     action §9 lists, so it enqueues nothing.
 
@@ -67,6 +69,8 @@ var (
 		"Mark this country ready for merchant onboarding before opening it up to customers")
 	errNoInbound = httpx.NewError(http.StatusBadRequest, "COUNTRY_NOT_READY",
 		"Add at least one customer payment method before opening this country up to customers")
+	errAllergens = httpx.NewError(http.StatusBadRequest, "ALLERGENS_NOT_APPROVED",
+		"Approve this country's allergen list before opening it up to customers")
 	errPolicyRequired = httpx.NewError(http.StatusBadRequest, "MISSING_FIELDS", "policy is required")
 	errInvalidPolicy  = httpx.NewError(http.StatusBadRequest, "INVALID_POLICY", "Invalid inspection policy")
 	errStale          = httpx.NewError(http.StatusConflict, "CONCURRENT_MODIFICATION",
@@ -157,6 +161,21 @@ func (h *Handlers) commit(ctx context.Context, w *writeCtx, now time.Time, write
 	return nil
 }
 
+// allergensApproved refuses to let customers into a country whose allergen list
+// nobody has approved: they would read declarations made from a list nobody
+// checked. Asked in the write's transaction, which holds the approval until it
+// commits. A country that is open already is not closed by this.
+func (h *Handlers) allergensApproved(ctx context.Context, tx *store.CountryTx, countryID string) error {
+	if h.Allergens == nil {
+		return errAllergens
+	}
+	ok, err := h.Allergens.HoldAllergenApproval(ctx, tx.Tx, countryID)
+	if err == nil && !ok {
+		err = errAllergens
+	}
+	return err
+}
+
 type writeResult struct {
 	Success bool `json:"success"`
 }
@@ -213,7 +232,12 @@ func (h *Handlers) Activate(w http.ResponseWriter, r *http.Request) error {
 	}
 	now := h.now()
 	err = h.commit(ctx, wc, now,
-		func(tx *store.CountryTx) error { return tx.Activate(ctx, c.ID, c.UpdatedAt, now) },
+		func(tx *store.CountryTx) error {
+			if err := h.allergensApproved(ctx, tx, c.ID); err != nil {
+				return err
+			}
+			return tx.Activate(ctx, c.ID, c.UpdatedAt, now)
+		},
 		"country.activated",
 		map[string]any{"before": map[string]any{"status": "INACTIVE"}, "after": map[string]any{"status": "ACTIVE"}},
 		nil, &CountryChanged{CountryID: c.ID, Action: "activated", ActorAdminID: wc.actorID})
@@ -347,6 +371,11 @@ func (h *Handlers) CustomerOperations(ready bool) httpx.HandlerFunc {
 		now := h.now()
 		err = h.commit(ctx, wc, now,
 			func(tx *store.CountryTx) error {
+				if ready {
+					if err := h.allergensApproved(ctx, tx, c.ID); err != nil {
+						return err
+					}
+				}
 				return tx.SetCustomerOperations(ctx, c.ID, c.UpdatedAt, now, store.Readiness{Ready: ready, At: now, By: wc.actorID})
 			},
 			"country.customer_operations_ready_changed",

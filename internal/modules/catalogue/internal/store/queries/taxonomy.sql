@@ -78,3 +78,9 @@ UPDATE "CountryAllergenReview" SET "endedAt" = @now::timestamp, "updatedAt" = @n
 -- name: InsertAllergenReview :one
 INSERT INTO "CountryAllergenReview" ("countryId", "source", "approvedByAdminId", "approvedAt", "createdAt", "updatedAt")
 VALUES (@country_id, @source, @admin_id, @now, @now, @now) RETURNING "id";
+
+-- name: CuisinesByID :many
+SELECT "id", "name", "slug" FROM "Cuisine" WHERE "id" = ANY(@ids::text[]);
+
+-- name: DietaryTagsByID :many
+SELECT "id", "name", "slug" FROM "DietaryTag" WHERE "id" = ANY(@ids::text[]);

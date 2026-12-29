@@ -49,6 +49,7 @@ func testTx(t *testing.T) pgx.Tx {
 }
 
 type stubDeps struct {
+	unreviewed                                      bool // the allergen list
 	types, docs, outbound, inbound, activeMerchants int
 	readiness                                       finance.Readiness
 }
@@ -71,6 +72,13 @@ func (s *stubDeps) ActivePaymentMethodCounts(context.Context, string) (finance.P
 }
 func (s *stubDeps) FinancialReadiness(context.Context, string) (finance.Readiness, error) {
 	return s.readiness, nil
+}
+
+func (s *stubDeps) AllergensApproved(context.Context, store.DB, string) (bool, error) {
+	return !s.unreviewed, nil
+}
+func (s *stubDeps) HoldAllergenApproval(context.Context, store.DB, string) (bool, error) {
+	return !s.unreviewed, nil
 }
 
 func ready() finance.Readiness {
@@ -105,7 +113,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f.addArea("geo-writes-area", true, false)
-	f.h = &Handlers{Store: store.NewCountries(tx), Merchants: f.deps, DocumentTypes: f.deps, Finance: f.deps,
+	f.h = &Handlers{Store: store.NewCountries(tx), Merchants: f.deps, DocumentTypes: f.deps, Finance: f.deps, Allergens: f.deps,
 		Now: func() time.Time { return time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC) }}
 	return f
 }
@@ -299,7 +307,14 @@ func TestActivationGatesThenLifecycle(t *testing.T) {
 		t.Fatalf("message %q", r.Message)
 	}
 	f.deps.readiness = ready()
+	// Nobody has approved its allergen list: customers are not let in, by either door.
+	f.deps.unreviewed = true
+	f.want(f.call(g, "ready-for-customers", f.slug, "", ""), 400, "ALLERGENS_NOT_APPROVED")
+	f.deps.unreviewed = false
 	f.want(f.call(g, "ready-for-customers", f.slug, "", ""), 200, "")
+	f.deps.unreviewed = true
+	f.want(f.call(g, "activate", f.slug, "", ""), 400, "ALLERGENS_NOT_APPROVED")
+	f.deps.unreviewed = false
 
 	r = f.call(g, "activate", f.slug, "", "")
 	f.want(r, 200, "")

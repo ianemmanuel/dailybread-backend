@@ -70,3 +70,21 @@ sql:
         out: internal/modules/compliance/internal/store/sqlc
         sql_package: pgx/v5
         omit_unused_structs: true
+  - engine: postgresql
+    schema: db/migrations
+    queries: internal/modules/tax/internal/store/queries
+    gen:
+      go:
+        package: sqlc
+        out: internal/modules/tax/internal/store/sqlc
+        sql_package: pgx/v5
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/migrations
+    queries: internal/modules/promotions/internal/store/queries
+    gen:
+      go:
+        package: sqlc
+        out: internal/modules/promotions/internal/store/sqlc
+        sql_package: pgx/v5
+        omit_unused_structs: true

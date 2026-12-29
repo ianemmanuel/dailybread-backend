@@ -83,17 +83,22 @@ func TestSellableListings(t *testing.T) {
 	}
 }
 
-// offered is what the customer pages are told about an outlet; nil when it is
-// not to be shown.
-func (f *cfx) offered(ask map[string]any, outlet string) map[string]any {
+// offered is an outlet's page as a customer opens it; nil when there is none.
+func (f *cfx) offered(outlet string) map[string]any {
 	f.t.Helper()
-	r := f.want(f.call(who{}, "POST", "/internal/v1/customer/outlets/trading", ask), 200, "")
-	for _, x := range r.data["outlets"].([]any) {
-		if o := x.(map[string]any); o["id"] == outlet {
-			return o
-		}
+	r := f.call(who{}, "GET", "/api/customer/v1/outlets/"+outlet, nil)
+	if r.status == 404 {
+		f.want(r, 404, "OUTLET_NOT_FOUND")
+		return nil
 	}
-	return nil
+	return f.want(r, 200, "").data
+}
+
+// found is whether a customer's list of outlets has it.
+func (f *cfx) found(query, outlet string) bool {
+	f.t.Helper()
+	r := f.want(f.call(who{}, "GET", "/api/customer/v1/discovery/"+query, nil), 200, "")
+	return slices.ContainsFunc(r.data["outlets"].([]any), func(x any) bool { return x.(map[string]any)["outletId"] == outlet })
 }
 
 func until(t *testing.T, what string, done func() bool) {
@@ -118,11 +123,10 @@ func TestAnOutletFromWaitingToTrading(t *testing.T) {
 	m := f.one(`SELECT "merchantId" FROM "Outlet" WHERE "id" = $1`, o)
 	owner := who{merchant: m, id: f.one(`SELECT "userId" FROM "MerchantAccount" WHERE "id" = $1`, m)}
 	owner.token = f.merchants.Token(f.one(`SELECT "externalAuthId" FROM "MerchantUser" WHERE "id" = $1`, owner.id), origins["merchant"])
-	byID := map[string]any{"outletIds": []string{o}, "hours": true}
 
 	// Waiting: an admin could activate it, nobody else will, no customer sees it.
 	d := f.want(f.call(admin, "GET", erp+"/outlets/"+o, nil), 200, "").data["readiness"].(map[string]any)
-	if d["ready"] != true || d["automatic"] != false || f.offered(byID, o) != nil {
+	if d["ready"] != true || d["automatic"] != false || f.offered(o) != nil {
 		t.Fatalf("waiting: %+v", d)
 	}
 	if s := f.want(f.call(owner, "GET", "/api/merchant/v1/auth/session", nil), 200, ""); !strings.Contains(s.raw, `"operational":false`) {
@@ -137,29 +141,22 @@ func TestAnOutletFromWaitingToTrading(t *testing.T) {
 	until(t, "activated by itself", func() bool { return f.one(`SELECT "status"::text FROM "Outlet" WHERE "id" = $1`, o) == "ACTIVE" })
 	cancel()
 
-	sold := f.offered(byID, o)
-	if sold == nil || sold["acceptingOrders"] != true || len(sold["hours"].([]any)) != 7 || sold["profile"].(map[string]any)["displayName"] != "ZZ Brand" {
+	sold := f.offered(o)
+	if sold == nil || sold["isAcceptingOrders"] != true || len(sold["hours"].([]any)) != 7 || sold["displayName"] != "ZZ Brand" {
 		t.Fatalf("sold: %+v", sold)
 	}
-	area := f.one(`SELECT "id" FROM "MarketplaceArea"`)
-	for name, ask := range map[string]map[string]any{
-		"market": {"market": map[string]any{"id": area, "countryId": f.country}},
-		"box":    {"box": map[string]any{"minLatitude": -1.3, "maxLatitude": -1.2, "minLongitude": 36.8, "maxLongitude": 36.9}},
-	} {
-		if f.offered(ask, o) == nil {
-			t.Errorf("not in the %s", name)
-		}
+	near, far := "outlets?latitude=-1.281&longitude=36.821", "outlets?latitude=-1.6&longitude=36.4"
+	if !f.found("cities/zz-area/outlets", o) || !f.found(near, o) || f.found(far, o) {
+		t.Errorf("in its market %v, near it %v, far from it %v", f.found("cities/zz-area/outlets", o), f.found(near, o), f.found(far, o))
 	}
-	if f.offered(map[string]any{"market": map[string]any{"id": "another", "countryId": f.country}}, o) != nil {
-		t.Error("offered in a market it is not in")
-	}
+	f.want(f.call(who{}, "GET", "/api/customer/v1/discovery/cities/zz-other/outlets", nil), 404, "CITY_NOT_FOUND")
 	if s := f.want(f.call(owner, "GET", "/api/merchant/v1/auth/session", nil), 200, ""); !strings.Contains(s.raw, `"operational":true`) {
 		t.Fatalf("the session after: %s", s.raw)
 	}
 
 	// Closed by hand: still shown, taking no orders; its lifecycle is untouched.
 	f.want(f.call(owner, "PUT", mer+"/outlets/"+o+"/availability", map[string]any{"mode": "FORCE_CLOSED", "reason": "No gas"}), 200, "")
-	if x := f.offered(byID, o); x == nil || x["acceptingOrders"] != false {
+	if x := f.offered(o); x == nil || x["isAcceptingOrders"] != false {
 		t.Fatalf("closed by hand: %+v", x)
 	}
 	f.want(f.call(owner, "PUT", mer+"/outlets/"+o+"/availability", map[string]any{"mode": "AUTO"}), 200, "")
@@ -169,18 +166,18 @@ func TestAnOutletFromWaitingToTrading(t *testing.T) {
 		t.Helper()
 		f.exec(stop)
 		r := f.want(f.call(owner, "GET", mer+"/outlets/"+o, nil), 200, "").data["trading"].(map[string]any)
-		if r["operational"] != false || !slices.Contains(r["reasons"].([]any), any(reason)) || f.offered(byID, o) != nil {
+		if r["operational"] != false || !slices.Contains(r["reasons"].([]any), any(reason)) || f.offered(o) != nil {
 			t.Errorf("%s: %+v", what, r)
 		}
 		f.exec(resume)
-		if f.offered(byID, o) == nil {
+		if f.offered(o) == nil {
 			t.Errorf("%s: not back", what)
 		}
 	}
 	stopped("the zone shut", "ARRANGEMENT_NOT_AVAILABLE", `UPDATE "OperationalZone" SET "orderingEnabled" = false`, `UPDATE "OperationalZone" SET "orderingEnabled" = true`)
 	// Its owner is locked out too, so only the customers' answer is asked.
 	f.exec(`UPDATE "MerchantAccount" SET "status" = 'SUSPENDED'`)
-	if f.offered(byID, o) != nil {
+	if f.offered(o) != nil {
 		t.Error("offered while its merchant is suspended")
 	}
 	f.exec(`UPDATE "MerchantAccount" SET "status" = 'ACTIVE'`)
@@ -189,14 +186,14 @@ func TestAnOutletFromWaitingToTrading(t *testing.T) {
 
 	// A payout account that goes bad stops nothing.
 	f.exec(`UPDATE "MerchantPayoutAccount" SET "verificationStatus" = 'FAILED'`)
-	if f.offered(byID, o) == nil {
+	if f.offered(o) == nil {
 		t.Error("a payout account stopped a trading outlet")
 	}
 
 	// Compliance suspends it: it cannot be opened by hand, and is not offered.
 	f.exec(`UPDATE "OutletDocument" SET "status" = 'REJECTED'`)
 	f.settle(o, time.Now().UTC())
-	if f.offered(byID, o) != nil {
+	if f.offered(o) != nil {
 		t.Error("offered while Compliance suspends it")
 	}
 	f.want(f.call(owner, "PUT", mer+"/outlets/"+o+"/availability", map[string]any{"mode": "FORCE_OPEN"}), 409, "OUTLET_NOT_ACTIVE")
@@ -275,7 +272,7 @@ func TestPayoutAccountsAndActivation(t *testing.T) {
 	// And goes on trading when the strictest policy arrives afterwards.
 	f.exec(`INSERT INTO "OutletReadinessPolicy" ("countryId","finance","financeLegalBasis","reason") VALUES ($1,'REQUIRED','ZZ Payments Act 2020, s. 4','ZZ')`, f.country)
 	for i, o := range outlets {
-		if x := f.offered(map[string]any{"outletIds": []string{o}}, o); x == nil || x["acceptingOrders"] != true {
+		if x := f.offered(o); x == nil || x["isAcceptingOrders"] != true {
 			t.Errorf("%s does not trade: %+v", states[i], x)
 		}
 	}
@@ -342,21 +339,16 @@ func TestOutletReadsAreScoped(t *testing.T) {
 	}
 }
 
-// The retired addresses are gone, and the internal route needs its secret.
+// The retired addresses are gone.
 func TestRetiredOutletRoutes(t *testing.T) {
 	f := newCfx(t)
 	m := f.merchant()
 	o := f.outlet(m.merchant, "ACTIVE")
 	for _, p := range [][2]string{{"POST", mer + "/profile/publish"}, {"POST", mer + "/profile/unpublish"}, {"GET", mer + "/profile/go-live-status"},
-		{"PATCH", mer + "/outlets/" + o + "/close"}, {"PATCH", mer + "/outlets/" + o + "/deactivate"}, {"GET", "/internal/v1/compliance/outlets/" + o + "/clearance"}} {
+		{"PATCH", mer + "/outlets/" + o + "/close"}, {"PATCH", mer + "/outlets/" + o + "/deactivate"}, {"GET", "/internal/v1/compliance/outlets/" + o + "/clearance"},
+		{"POST", "/internal/v1/customer/outlets/trading"}, {"POST", "/internal/v1/geography/delivery-policy"}, {"POST", "/internal/v1/geography/market"}} {
 		if r := f.call(m, p[0], p[1], nil); r.status != 404 && r.status != 405 {
 			t.Errorf("%s %s: %d", p[0], p[1], r.status)
 		}
 	}
-	good := f.internal
-	f.internal = fakeSecret('x')
-	if r := f.call(who{}, "POST", "/internal/v1/customer/outlets/trading", map[string]any{"outletIds": []string{o}}); r.status != 401 && r.status != 403 {
-		t.Errorf("without the secret: %d", r.status)
-	}
-	f.internal = good
 }
