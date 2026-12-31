@@ -1,6 +1,6 @@
 # Customer Management (`internal/modules/customer`)
 
-Module reference: what runs today. Part 1 moved the customer's own account here from Express: names and phone, suspension, and what the ERP sees of customers. The product architecture reviewed for it is V1.1. Only V1.0 is in this repository (`DailyBread.pdf`), so where the two differ, the decisions recorded here and in Go ADR-0002 are the reference.
+Module reference: what runs today. Part 1 moved the customer's own account here from Express: names and phone, suspension, and what the ERP sees of customers. The Customer Management architecture documents (V1.0 and V1.1) are kept by the product owner and are not committed to this repository. For what is built, the decisions recorded here and in Go ADR-0002 are the reference.
 
 A customer is one global account (`ConsumerAccount`), the same in every country. The account comes from the token, never from the request.
 
