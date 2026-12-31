@@ -3,3 +3,75 @@
 //   sqlc v1.31.1
 
 package sqlc
+
+import (
+	"database/sql/driver"
+	"fmt"
+
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+type ConsumerStatus string
+
+const (
+	ConsumerStatusACTIVE    ConsumerStatus = "ACTIVE"
+	ConsumerStatusSUSPENDED ConsumerStatus = "SUSPENDED"
+	ConsumerStatusDELETED   ConsumerStatus = "DELETED"
+)
+
+func (e *ConsumerStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ConsumerStatus(s)
+	case string:
+		*e = ConsumerStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ConsumerStatus: %T", src)
+	}
+	return nil
+}
+
+type NullConsumerStatus struct {
+	ConsumerStatus ConsumerStatus
+	Valid          bool // Valid is true if ConsumerStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullConsumerStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.ConsumerStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ConsumerStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullConsumerStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ConsumerStatus), nil
+}
+
+type ConsumerAccount struct {
+	ID                     string
+	ExternalAuthId         string
+	Email                  string
+	CreatedAt              pgtype.Timestamp
+	CountryId              pgtype.Text
+	DeletedAt              pgtype.Timestamp
+	FullName               pgtype.Text
+	Phone                  pgtype.Text
+	Status                 ConsumerStatus
+	SuspendedAt            pgtype.Timestamp
+	SuspensionReason       pgtype.Text
+	UpdatedAt              pgtype.Timestamp
+	ClerkUpdatedAt         pgtype.Timestamp
+	FirstName              pgtype.Text
+	LastName               pgtype.Text
+	EmailVerified          bool
+	SuspendedEmail         pgtype.Text
+	SuspendedEmailVerified bool
+	RecreatedFromId        pgtype.Text
+}

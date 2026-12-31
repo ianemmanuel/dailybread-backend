@@ -144,6 +144,13 @@ type hookWorld struct {
 	tag     string
 }
 
+// admitAll lets every customer in; Customer Management's own answer is tested in
+// internal/app (customers_test.go).
+type admitAll struct{}
+
+func (admitAll) HoldCustomerEmails(context.Context, pgx.Tx, []string) error    { return nil }
+func (admitAll) AdmitCustomer(context.Context, pgx.Tx, string, []string) error { return nil }
+
 func newHookWorld(t *testing.T) *hookWorld {
 	t.Helper()
 	url := os.Getenv("DATABASE_URL")
@@ -178,8 +185,9 @@ func newHookWorld(t *testing.T) *hookWorld {
 	nav := fakeNav{calls: &navCalls{}}
 	w.m = iam.New(realms, iam.Deps{
 		Directory: iam.NewPostgresDirectory(tx), DB: tx, ClerkAPIURL: w.clerk.server.URL, Tenants: fakeTenants{},
-		HTTPClient: &http.Client{Timeout: time.Second},
-		Sessions:   iam.SessionContributors{MerchantNav: nav, MealNav: nav, Markets: nav, Merchant: fakeLifecycle{}, Customer: fakeCustomer{}},
+		HTTPClient:        &http.Client{Timeout: time.Second},
+		CustomerAdmission: admitAll{},
+		Sessions:          iam.SessionContributors{MerchantNav: nav, MealNav: nav, Markets: nav, Merchant: fakeLifecycle{}, Customer: fakeCustomer{}},
 	})
 	authns := w.m.Authenticators()
 	rt := httpx.NewRouter()
@@ -293,7 +301,7 @@ type customerRow struct {
 func (w *hookWorld) customer(clerkID string) *customerRow {
 	var r customerRow
 	err := w.tx.QueryRow(context.Background(),
-		`SELECT "id", "email", "status"::text, "fullName", "phone", "deletedAt" IS NOT NULL FROM "ConsumerAccount" WHERE "externalAuthId" = $1`, clerkID).
+		`SELECT "id", "email", "status"::text, NULLIF(concat_ws(' ', "firstName", "lastName"), ''), "phone", "deletedAt" IS NOT NULL FROM "ConsumerAccount" WHERE "externalAuthId" = $1`, clerkID).
 		Scan(&r.ID, &r.Email, &r.Status, &r.FullName, &r.Phone, &r.Deleted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -408,7 +416,7 @@ func TestCustomerNameAndPhoneOnlyAtCreationAndBansNotMirrored(t *testing.T) {
 	wantStatus(t, w.deliver(auth.Customer, customerPath, w.svix("c2"), "user.updated", upd), http.StatusOK)
 	got = w.customer(id)
 	if *got.FullName != "Ada Tester" {
-		t.Error("user.updated overwrote fullName (the Customer module owns it after creation)")
+		t.Error("user.updated overwrote the name (the Customer module owns it after creation)")
 	}
 	if got.Status != "ACTIVE" {
 		t.Error("a Clerk ban was mirrored into status")

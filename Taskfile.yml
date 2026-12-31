@@ -79,6 +79,10 @@ tasks:
     desc: "One-off after the customer_menus migration, before customers read menus from Go (menu PLAN Part 3): screens the names of the menus and sections there already are. Idempotent"
     cmds: ['go run ./cmd/screenlabels']
 
+  customernames:
+    desc: "One-off after the customer_foundation migration (docs/customer/customer.md): first and last names for customers kept with one string, only where Clerk's own names read exactly the same. Says what it would do; -- -apply does it. Idempotent"
+    cmds: ['go run ./cmd/customernames {{.CLI_ARGS}}']
+
   superadmin:
     desc: "Create (or re-invite) a super admin: -- -email you@example.com -name \"First Last\"; break-glass: -- -lock|-unlock admin@example.com -reason \"…\" [-yes] (any admin, super admins included; audited). Needs CLERK_ADMIN_SECRET_KEY"
     cmds: ['go run ./cmd/superadmin {{.CLI_ARGS}}']

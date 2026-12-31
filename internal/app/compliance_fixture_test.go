@@ -334,9 +334,9 @@ func (f *cfx) admin(country string, keys ...iam.PermissionKey) who {
 	for i, k := range keys {
 		names[i] = string(k)
 	}
-	role := f.one(`SELECT COALESCE((SELECT r."id" FROM "AdminRole" r WHERE r."name" IN ('merchant_ops','operations_admin') AND NOT EXISTS (
+	role := f.one(`SELECT COALESCE((SELECT r."id" FROM "AdminRole" r WHERE r."name" IN ('merchant_ops','operations_admin','customer_care') AND NOT EXISTS (
 		SELECT 1 FROM unnest($1::text[]) k WHERE NOT EXISTS (SELECT 1 FROM "AdminRolePermission" rp JOIN "AdminPermission" p ON p."id"=rp."permissionId" WHERE rp."roleId"=r."id" AND p."key"=k))
-		ORDER BY r."name" LIMIT 1), '')`, names)
+		ORDER BY r."name"='customer_care', r."name" LIMIT 1), '')`, names)
 	if role == "" {
 		f.t.Fatalf("no role may hold %v", names)
 	}

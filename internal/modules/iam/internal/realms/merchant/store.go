@@ -3,7 +3,6 @@ package merchant
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -68,12 +67,12 @@ func (Principals) Insert(ctx context.Context, db store.TxDB, u *clerkapi.User) (
 }
 
 // UpdateFromClerk implements provision.Principals.
-func (Principals) UpdateFromClerk(ctx context.Context, db store.TxDB, extID, email string, at time.Time) (applied bool, err error) {
+func (Principals) UpdateFromClerk(ctx context.Context, db store.TxDB, u *clerkapi.User) (applied bool, err error) {
 	var n int64
 	err = store.Savepoint(ctx, db, func(q *sqlc.Queries) error {
 		var e error
 		n, e = q.UpdateMerchantUserFromClerk(ctx, sqlc.UpdateMerchantUserFromClerkParams{
-			ExternalAuthId: extID, Email: email, ClerkUpdatedAt: store.Timestamp(at),
+			ExternalAuthId: u.ID, Email: u.PrimaryEmail(), ClerkUpdatedAt: store.Timestamp(u.Updated()),
 		})
 		return e
 	})

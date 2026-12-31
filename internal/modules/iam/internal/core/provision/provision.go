@@ -58,10 +58,10 @@ type Principals interface {
 	// provisioning won); store.ErrEmailTaken when another live principal
 	// holds the email.
 	Insert(ctx context.Context, db store.TxDB, u *clerkapi.User) (inserted bool, err error)
-	// UpdateFromClerk applies a newer profile (the email) to a live
-	// principal; applied is false when it is deleted or the event is not
+	// UpdateFromClerk applies a newer profile (the email, never a name) to a
+	// live principal; applied is false when it is deleted or the user is not
 	// newer than the last applied (clerkUpdatedAt).
-	UpdateFromClerk(ctx context.Context, db store.TxDB, externalAuthID, email string, at time.Time) (applied bool, err error)
+	UpdateFromClerk(ctx context.Context, db store.TxDB, u *clerkapi.User) (applied bool, err error)
 	// Delete marks the principal deleted; false when nothing live was deleted.
 	Delete(ctx context.Context, db store.TxDB, externalAuthID string) (deleted bool, err error)
 	// LiveByEmail is the live principal holding email.
@@ -148,7 +148,7 @@ func (p *Provisioner) ApplyUser(ctx context.Context, db store.TxDB, realm auth.A
 		if st.Deleted {
 			return PrincipalDeleted, nil
 		}
-		applied, err := rl.Principals.UpdateFromClerk(ctx, db, u.ID, email, at)
+		applied, err := rl.Principals.UpdateFromClerk(ctx, db, u)
 		switch {
 		case errors.Is(err, store.ErrEmailTaken) && attempt == 0:
 			if err := p.releaseEmail(ctx, db, realm, email, u.ID); err != nil {

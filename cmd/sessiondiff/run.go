@@ -59,7 +59,7 @@ type runner struct {
 
 	// shared fixture ids
 	country, cityA, kenya           string
-	areaA, areaB, areaC             string // the customer's markets (MarketplaceAreas); also the MARKET admin scopes
+	areaA, areaB, areaC             string // MarketplaceAreas: A and the draft C are the MARKET admin scopes
 	merchantType, docType           string
 	payMethod                       string
 	countryAdmin                    string
@@ -71,7 +71,6 @@ type runner struct {
 var paths = map[harness.Realm]string{
 	harness.Admin:    "/api/admin/v1/auth/session",
 	harness.Merchant: "/api/merchant/v1/auth/session",
-	harness.Customer: "/api/customer/v1/auth/session",
 }
 
 func (r *runner) email(name string) string {
@@ -96,15 +95,12 @@ func (r *runner) ins(table string, cols []string, vals ...any) (string, error) {
 
 // ---- geography ------------------------------------------------------------
 
-// The customer geography sits in the empty South Atlantic (around 20°W
+// The fixture geography sits in the empty South Atlantic (around 20°W
 // 41°S), away from every area of the dev database: marketplace areas never
 // overlap (ADR-0003 decision 2), and geography() refuses to run if one
-// already covers this ground. Area A is the market whose point policy is
-// each address's serviceability (geography slice 10), and, with area B (a
-// second listed market, no addresses) and area C (a draft, never listed),
-// what the customer's chosen markets (ConsumerMarket) are keyed by. A market
-// is never a City; the cities (localities: a name and a status, slice 12)
-// remain for admin scopes and outlets.
+// already covers this ground. Area A is a listed market and area C a draft: the
+// valid and the invalid MARKET admin scope. The cities (localities: a name and a
+// status, slice 12) remain for outlets.
 const (
 	areaA = `{"type":"Polygon","coordinates":[[[-20.4,-41.4],[-20.1,-41.4],[-20.1,-41.2],[-20.4,-41.2],[-20.4,-41.4]]]}`
 	areaB = `{"type":"Polygon","coordinates":[[[-20.0,-41.4],[-19.8,-41.4],[-19.8,-41.2],[-20.0,-41.2],[-20.0,-41.4]]]}`
@@ -149,8 +145,7 @@ func (r *runner) geography() error {
 		r.country, "Ashby Ops", "Ashby", "ashby-area-"+m, "Africa/Nairobi", areaB, at("2026-11-01T00:00:00Z")); err != nil {
 		return err
 	}
-	// A draft: not listed, so a customer's row for it is never offered.
-	// A draft area is also the invalid MARKET scope of the admin cases.
+	// A draft area is the invalid MARKET scope of the admin cases.
 	if r.areaC, err = r.ins("MarketplaceArea", []string{"countryId", "name", "publicName", "slug", "timezone"},
 		r.country, "Closedham Ops", "Closedham", "closedham-area-"+m, "Africa/Nairobi"); err != nil {
 		return err
@@ -475,72 +470,6 @@ func (r *runner) deprovision(table string, c *tcase) func(context.Context) error
 	}
 }
 
-// ---- customers ------------------------------------------------------------
-
-func (r *runner) customers() error {
-	at := func(s string) time.Time { t, _ := time.Parse(time.RFC3339, s); return t.UTC() }
-	for _, name := range []string{"customer-empty", "customer-book", "customer-suspended", "customer-unprovisioned"} {
-		c := &tcase{name: name, realm: harness.Customer}
-		if err := r.user(c); err != nil {
-			return err
-		}
-		id, err := r.fx.principal(r.ctx, "ConsumerAccount", c.clerkID, c.email)
-		if err != nil {
-			return err
-		}
-		c.rowID = id
-		switch name {
-		case "customer-suspended":
-			if err := r.fx.update(r.ctx, "ConsumerAccount", id, `"status" = 'SUSPENDED'`); err != nil {
-				return err
-			}
-		case "customer-unprovisioned":
-			c.late, c.provisions = r.deprovision("ConsumerAccount", c), true
-		case "customer-book":
-			if err := r.fx.update(r.ctx, "ConsumerAccount", id, `"fullName" = 'Book Keeper', "phone" = '+254700000001', "countryId" = $2`, r.country); err != nil {
-				return err
-			}
-			addr := func(label, line2, city string, lat, lon float64, created string) (string, error) {
-				var l2 any
-				if line2 != "" {
-					l2 = line2
-				}
-				return r.ins("ConsumerAddress", []string{"consumerAccountId", "label", "addressLine1", "addressLine2", "city",
-					"countryId", "latitude", "longitude", "createdAt"},
-					id, label, "1 Diff Lane", l2, city, r.country, lat, lon, at(created))
-			}
-			home, err := addr("Home", "Flat 2", "Diffton", -41.33, -20.27, "2026-11-01T10:00:00Z") // Central: ELIGIBLE
-			if err != nil {
-				return err
-			}
-			if _, err = addr("Work", "", "Diffton", -41.28, -20.18, "2026-11-02T10:00:00.5Z"); err != nil { // Annex, a draft: DESTINATION_NOT_OPEN
-				return err
-			}
-			if _, err = addr("Edge", "", "Diffton", -41.21, -20.25, "2026-11-03T10:00:00Z"); err != nil { // area, no zone: ELIGIBLE
-				return err
-			}
-			if _, err = addr("Gate", "", "Diffton", -41.39, -20.16, "2026-11-03T12:00:00Z"); err != nil { // restricted: LOCATION_RESTRICTED
-				return err
-			}
-			if _, err = addr("Away", "", "Elsewhere", 10.0, 10.0, "2026-11-04T10:00:00Z"); err != nil { // no area: no market
-				return err
-			}
-			if _, err = r.ins("ConsumerMarket", []string{"consumerAccountId", "marketplaceAreaId", "isDefault", "defaultAddressId", "lastSelectedAt"},
-				id, r.areaA, true, home, at("2026-11-05T09:00:00Z")); err != nil {
-				return err
-			}
-			if _, err = r.ins("ConsumerMarket", []string{"consumerAccountId", "marketplaceAreaId", "isDefault", "lastSelectedAt"},
-				id, r.areaB, false, at("2026-11-06T09:00:00Z")); err != nil {
-				return err
-			}
-			if _, err = r.ins("ConsumerMarket", []string{"consumerAccountId", "marketplaceAreaId", "isDefault"}, id, r.areaC, false); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
 // ---- comparing ------------------------------------------------------------
 
 type outcome struct {
@@ -634,7 +563,7 @@ func (r *runner) compareProvisioned(c *tcase, o outcome, get func(string) (int, 
 	}
 	// Record the row Go created, so the manifest lists it (the sweep would
 	// catch it anyway, by Clerk id).
-	table := map[harness.Realm]string{harness.Merchant: "MerchantUser", harness.Customer: "ConsumerAccount"}[c.realm]
+	table := map[harness.Realm]string{harness.Merchant: "MerchantUser"}[c.realm]
 	var id string
 	if err := r.fx.db.QueryRow(r.ctx, fmt.Sprintf(`SELECT "id" FROM %q WHERE "externalAuthId" = $1`, table), c.clerkID).Scan(&id); err != nil {
 		o.err = fmt.Errorf("go answered 200 but no %s row: %w", table, err)
@@ -667,7 +596,7 @@ func runFixtures(ctx context.Context, r *runner) (ok bool, err error) {
 	steps := []struct {
 		name string
 		fn   func() error
-	}{{"geography", r.geography}, {"admins", r.admins}, {"identity", r.identity}, {"merchants", r.merchants}, {"flags", r.flags}, {"customers", r.customers}, {"countries", r.countryFixtures}}
+	}{{"geography", r.geography}, {"admins", r.admins}, {"identity", r.identity}, {"merchants", r.merchants}, {"flags", r.flags}, {"countries", r.countryFixtures}}
 	geoReady := time.Now()
 	for _, s := range steps {
 		if err := s.fn(); err != nil {
@@ -676,9 +605,7 @@ func runFixtures(ctx context.Context, r *runner) (ok bool, err error) {
 	}
 	r.logf("  %d Clerk users, %d rows created", len(r.fx.m.Clerk), len(r.fx.m.Rows))
 
-	// Express caches some reads for 60 s (the customer markets no longer: they
-	// are read from Geography on every request), and webhooks for the
-	// new users must have landed before a row is removed or a status changed.
+	// Express caches some reads for 60 s, and webhooks for the new users must have landed before a row is removed or a status changed.
 	if wait := time.Until(geoReady.Add(65 * time.Second)); wait > 0 {
 		r.logf("  waiting %s for the caches and webhooks", wait.Round(time.Second))
 		select {

@@ -6,7 +6,8 @@
 -- are the ONLY statements by which the Go backend writes "MerchantUser" and
 -- "ConsumerAccount", and they touch only IAM's columns:
 --   MerchantUser:    externalAuthId, email, isDeleted, clerkUpdatedAt (+ updatedAt)
---   ConsumerAccount: externalAuthId, email, fullName + phone (INSERT only),
+--   ConsumerAccount: externalAuthId, email, emailVerified,
+--                    firstName + lastName + phone (INSERT only),
 --                    status (only to DELETED), deletedAt, clerkUpdatedAt (+ updatedAt)
 --   AuditLog:        INSERT only, system entries (adminUserId = the system user)
 -- TestGoWritesOnlyItsColumns parses this file and fails on any other column.

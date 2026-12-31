@@ -117,6 +117,21 @@ func TestMerchantAppURL(t *testing.T) {
 	}
 }
 
+// CUSTOMER_SUPPORT_EMAIL is shown to customers, so it is an address or nothing, and
+// production must have one.
+func TestSupportEmail(t *testing.T) {
+	for set, ok := range map[string]bool{"": true, "help@example.test": true, "help": false, "Help <help@example.test>": false} {
+		cfg, err := load(lookupFrom(map[string]string{"DATABASE_URL": "postgres://u:p@localhost:5432/db", "CUSTOMER_SUPPORT_EMAIL": set}))
+		if (err == nil) != ok || ok && cfg.SupportEmail != set {
+			t.Errorf("CUSTOMER_SUPPORT_EMAIL %q: got %q %v", set, cfg.SupportEmail, err)
+		}
+	}
+	_, err := load(lookupFrom(map[string]string{"APP_ENV": "production"}))
+	if err == nil || !strings.Contains(err.Error(), "CUSTOMER_SUPPORT_EMAIL: required in production") {
+		t.Errorf("production without a support email: %v", err)
+	}
+}
+
 // Nobody has set how long an outlet may be held open or closed by hand, so
 // unset means exactly that; a value that would allow nothing is a mistake.
 func TestLongestOutletOverride(t *testing.T) {

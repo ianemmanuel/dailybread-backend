@@ -5,11 +5,13 @@ package customer
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/clerkapi"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/database"
 )
 
@@ -42,10 +44,21 @@ func TestPostgresDirectory(t *testing.T) {
 	}
 	dir := NewDirectory(tx)
 	c, err := dir.Customer(ctx, "user_zz_iam_c")
-	if err != nil || c == nil || c.Status != "SUSPENDED" || c.SuspensionReason != "Chargebacks" || c.Deleted {
+	if err != nil || c == nil || c.Status != "SUSPENDED" || c.Deleted {
 		t.Fatalf("customer %+v %v", c, err)
 	}
 	if c, err := dir.Customer(ctx, "nobody"); c != nil || err != nil {
 		t.Fatalf("unknown customer: %v %v", c, err)
+	}
+}
+
+// Without Customer Management's answer no account is written: a suspended customer
+// must not come back for want of one.
+func TestPrincipalsNeedAnAdmission(t *testing.T) {
+	if _, err := (Principals{}).Insert(context.Background(), nil, &clerkapi.User{ID: "u"}); !errors.Is(err, errNoAdmission) {
+		t.Fatalf("insert: %v", err)
+	}
+	if _, err := (Principals{}).UpdateFromClerk(context.Background(), nil, &clerkapi.User{ID: "u"}); !errors.Is(err, errNoAdmission) {
+		t.Fatalf("update: %v", err)
 	}
 }

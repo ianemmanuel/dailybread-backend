@@ -32,6 +32,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/token"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/webhook"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/admin/identity"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/realms/customer"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/config"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
@@ -65,6 +66,11 @@ type Deps struct {
 	// deactivate, the emergency lock) after their commit, with retries; IAM
 	// registers its handlers on it. nil: enqueued only (tests).
 	Outbox *outbox.Outbox
+	// CustomerAdmission decides whether an account IAM creates or refreshes may be
+	// active (Customer Management). Without it no customer is written.
+	CustomerAdmission CustomerAdmission
+	// SupportEmail (CUSTOMER_SUPPORT_EMAIL) is who a suspended customer is told to ask.
+	SupportEmail string
 }
 
 // WebhookRealmHealth is one realm's Clerk webhook health (§2.10), for a later
@@ -97,6 +103,9 @@ type Module struct {
 	// merchantClerk is the merchant realm's Backend API client, for
 	// VerifiedMerchantEmail (Merchant Management's invitation acceptance).
 	merchantClerk *clerkapi.Client
+	// customerClerk and customers are the customer realm's, for CustomerAtClerk.
+	customerClerk *clerkapi.Client
+	customers     customer.Principals
 }
 
 // New builds a realm for every configured realm in realmDefs, and the
@@ -109,7 +118,7 @@ func New(realms map[auth.Audience]config.ClerkRealm, d Deps) *Module {
 		}
 		writers[def.audience] = provision.Realm{
 			Clerk:      &clerkapi.Client{BaseURL: d.ClerkAPIURL, SecretKey: realms[def.audience].SecretKey, HTTP: d.HTTPClient},
-			Principals: def.principals,
+			Principals: def.principals(d),
 		}
 	}
 	m := &Module{
@@ -119,6 +128,8 @@ func New(realms map[auth.Audience]config.ClerkRealm, d Deps) *Module {
 			Clerk: &clerkapi.Client{BaseURL: d.ClerkAPIURL, SecretKey: realms[auth.Admin].SecretKey, HTTP: d.HTTPClient}},
 		caseload:      d.Caseload,
 		merchantClerk: &clerkapi.Client{BaseURL: d.ClerkAPIURL, SecretKey: realms[auth.Merchant].SecretKey, HTTP: d.HTTPClient},
+		customerClerk: &clerkapi.Client{BaseURL: d.ClerkAPIURL, SecretKey: realms[auth.Customer].SecretKey, HTTP: d.HTTPClient},
+		customers:     customer.Principals{Admission: d.CustomerAdmission},
 	}
 	if d.Outbox != nil {
 		registerOutboxHandlers(d.Outbox, m.adminWrites)

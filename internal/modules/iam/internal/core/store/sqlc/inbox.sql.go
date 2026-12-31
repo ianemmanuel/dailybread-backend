@@ -66,7 +66,8 @@ type InsertWebhookEventParams struct {
 // "ConsumerAccount", and they touch only IAM's columns:
 //
 //	MerchantUser:    externalAuthId, email, isDeleted, clerkUpdatedAt (+ updatedAt)
-//	ConsumerAccount: externalAuthId, email, fullName + phone (INSERT only),
+//	ConsumerAccount: externalAuthId, email, emailVerified,
+//	                 firstName + lastName + phone (INSERT only),
 //	                 status (only to DELETED), deletedAt, clerkUpdatedAt (+ updatedAt)
 //	AuditLog:        INSERT only, system entries (adminUserId = the system user)
 //

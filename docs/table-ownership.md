@@ -8,7 +8,8 @@ table only after its capability is cut over from the Express backend.
 Go reads the tables below. Since slice 8E it writes its own
 `ClerkWebhookEvent` and, under the exception below, IAM's columns of
 `MerchantUser` and `ConsumerAccount` (from the 8E cutover, when the gateway
-routes the merchant and customer webhooks to Go). Since the 8F-2 cutover
+routes the merchant and customer webhooks to Go; the rest of `ConsumerAccount`
+but `countryId` since Customer Management Part 1). Since the 8F-2 cutover
 (2026-12-05) it is the sole writer of the admin identity tables and the
 permission catalog, and since geography slice 4 the sole writer of `Country`.
 Express writes everything else. Add a row when a module claims a table; change "Writer today" at its
@@ -19,10 +20,10 @@ cutover.
 | `AdminUser`, `AdminUserScope`, `AdminUserPermission`, `AdminPermissionSetup` | iam | **Go (iam), sole writer** (below) | 8F-2 cutover |
 | `AdminPermission`, `AdminRole`, `AdminRolePermission` (+ the super admins' grants, the system `AdminUser`) | iam (catalog) | **Go (iam), sole writer**: `cmd/admincatalog sync -apply` | 8F-2 cutover |
 | `MerchantUser` | iam (principal; see the exception below) | Express | 8C (read) |
-| `ConsumerAccount` | iam (principal; `fullName`, `phone`, `countryId` are Customer's, see below) | Express | 8C (read) |
+| `ConsumerAccount` | iam (principal) and customer (names, phone, suspension) | **Go** (iam, customer), and Express for `countryId` alone until Customer Part 2; the columns are below | Customer Part 1 |
 | `ClerkWebhookEvent` | iam (the webhook inbox) | Go only | 8E |
 | `OutboxMessage` | platform/outbox (generic; each module owns its topics; iam: the admin Clerk revocations; geography: `geography.country.changed`, `geography.marketplace_area.changed`, `geography.operational_zone.changed`, `geography.restriction.changed`, `geography.outlets.left_outside` (slice 9)) | Go only | recon 05 PR B |
-| `AuditLog` | (audit; Express) | Express; **Go appends only**: system entries (below), the admin identity writes (8F-2), the Country writes (geography slice 4), the MarketplaceArea writes (slice 5), every catalogue write, a merchant's own in `merchantUserId` (menu Part 1) | 8E |
+| `AuditLog` | (audit; Express) | Express; **Go appends only**: system entries (below), the admin identity writes (8F-2), the Country writes (geography slice 4), the MarketplaceArea writes (slice 5), every catalogue write, a merchant's own in `merchantUserId` (menu Part 1), a customer's own in `consumerAccountId` (Customer Part 1) | 8E |
 | `MerchantPayoutAccount` | finance | **Express**. Go writes nothing here and only its Finance module reads it (whether a merchant has a verified account) | 8C/8D (read) |
 | `PayoutAccountProof` | finance | **Express** (`merchant.payoutProof.ts`). Go writes nothing here and only its Finance module reads it (a count per document type); the Part 3 migration copied the proofs out of `MerchantDocument` with their ids | merchant Part 3 |
 | `MerchantApplication`, `MerchantAppeal` | merchant (`merchant/internal/applications`, `appeals`) | **Go (merchant), sole writer** (PLAN 2.3, 2.6; DailyBread `merchant-writes.guard.test.ts`) | merchant Part 2 |
@@ -123,7 +124,7 @@ Express writes move.
 | Table | Go writes (IAM, from 8E) | Express keeps writing | Notes |
 |---|---|---|---|
 | `MerchantUser` | create; `externalAuthId`, `email`, `isDeleted`, `clerkUpdatedAt` | none since merchant Part 1: the ERP ban is now `MerchantAccount.status` BANNED, written by Go (merchant PLAN 1.6). `isBanned`, `banReason`, `bannedAt`, `isActive` keep bans recorded before and are only read | Go's `user.deleted` sets `isDeleted`, never `isActive` |
-| `ConsumerAccount` | create (incl. initial `fullName`, `phone`); `externalAuthId`, `email`, `deletedAt`, `clerkUpdatedAt`; `status` **only** to `DELETED`, conditionally (`WHERE status <> 'DELETED'`) | `fullName`, `phone` (`PATCH /me`), `countryId`, `suspendedAt`, `suspensionReason`; `status` only between `ACTIVE` and `SUSPENDED`, conditionally on the status read | `status` is the one shared column. The conditional updates on both sides are the guard |
+| `ConsumerAccount` | create (incl. the initial names and `phone`); `externalAuthId`, `email`, `emailVerified`, `deletedAt`, `clerkUpdatedAt`; `status` **only** to `DELETED`, conditionally (`WHERE status <> 'DELETED'`) | `countryId` only, with a first address (`customer-writes.guard.test.ts`) | Go's customer module (`customer/internal/store`) writes the rest: `firstName`, `lastName`, `phone`, `suspendedAt`, `suspensionReason`, `suspendedEmail`, `suspendedEmailVerified`, `recreatedFromId`, and `status` between `ACTIVE` and `SUSPENDED`, on a row it has locked. `fullName` has no writer |
 
 ## Go only: the admin identity tables and the catalog (8F-2 cutover, 2026-12-05)
 
@@ -162,10 +163,11 @@ entry, and Express's archive job treats these rows like any other
 `customer.sql`; the inbox and AuditLog in `inbox.sql`).
 `TestGoWritesOnlyItsColumns` parses every IAM query file and fails on any
 column outside the "Go writes" lists, and `TestConsumerAccountSharedRules`
-fails if an UPDATE sets `fullName` or `phone`, or sets `status` to anything
-but `DELETED`, or deletes without `WHERE status <> 'DELETED'`. The Express
-side's conditional suspend and reinstate are in `admin.customer.service.ts`
-(DailyBread#56).
+fails if an UPDATE sets a name or `phone`, or sets `status` to anything
+but `DELETED`, or deletes without `WHERE status <> 'DELETED'`. The customer
+module's columns are held by `TestWritesOnlyItsColumns`
+(`customer/internal/store`), and Express's one column by DailyBread's
+`customer-writes.guard.test.ts`.
 
 ## Merchant Management Part 1: column-split writers (interim, PLAN G-1)
 

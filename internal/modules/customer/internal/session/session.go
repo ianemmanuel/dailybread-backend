@@ -10,6 +10,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
+	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
 
 // Geography is what the module needs from Geography, through its contract:
@@ -42,19 +43,31 @@ func New(db DB, geo Geography) *Contributor {
 	return &Contributor{q: sqlc.New(db), geo: geo, now: time.Now}
 }
 
-// account is @repo/types' CustomerAccount (loadCustomerContext's toDomain).
-type account struct {
+// Account is @repo/types' CustomerAccount: a customer as they see themselves.
+type Account struct {
 	ID        string  `json:"id"`
 	Email     string  `json:"email"`
-	FullName  *string `json:"fullName"`
-	Phone     *string `json:"phone"`
-	CountryID *string `json:"countryId"`
-	Status    string  `json:"status"`
+	FirstName *string `json:"firstName"`
+	LastName  *string `json:"lastName"`
+	// FullName is a name from before there were two, kept as it was given until the
+	// customer completes theirs. Nothing writes it.
+	FullName *string `json:"fullName"`
+	// Phone is how to reach them. Nobody has verified it.
+	Phone     *string    `json:"phone"`
+	CountryID *string    `json:"countryId"`
+	Status    string     `json:"status"`
+	UpdatedAt httpx.Time `json:"updatedAt"`
+}
+
+// Present is a profile row as the customer sees it.
+func Present(p sqlc.CustomerProfileRow) Account {
+	return Account{ID: p.ID, Email: p.Email, FirstName: text(p.FirstName), LastName: text(p.LastName), FullName: text(p.FullName),
+		Phone: text(p.Phone), CountryID: text(p.CountryId), Status: p.Status, UpdatedAt: httpx.Time(p.UpdatedAt.Time)}
 }
 
 // session is CustomerSessionData (getCustomerSession).
 type session struct {
-	Customer          account   `json:"customer"`
+	Customer          Account   `json:"customer"`
 	Addresses         []address `json:"addresses"`
 	Markets           []market  `json:"markets"`
 	DefaultMarketSlug *string   `json:"defaultMarketSlug"`
@@ -72,10 +85,7 @@ func (m *Contributor) CustomerSession(ctx context.Context, customerID string) (a
 		return nil, err
 	}
 	return session{
-		Customer: account{
-			ID: p.ID, Email: p.Email, FullName: text(p.FullName), Phone: text(p.Phone),
-			CountryID: text(p.CountryId), Status: p.Status,
-		},
+		Customer:  Present(p),
 		Addresses: book.addresses, Markets: book.markets,
 		DefaultMarketSlug: book.defaultMarketSlug, DefaultAddressID: book.defaultAddressID,
 	}, nil

@@ -11,6 +11,58 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const clerkNamesInEvents = `-- name: ClerkNamesInEvents :many
+SELECT DISTINCT COALESCE("payload"#>>'{data,first_name}', '')::text AS "first", COALESCE("payload"#>>'{data,last_name}', '')::text AS "last"
+FROM "ClerkWebhookEvent"
+WHERE "realm" = 'customer' AND "clerkUserId" = $1 AND "type" IN ('user.created', 'user.updated')
+`
+
+type ClerkNamesInEventsRow struct {
+	First string
+	Last  string
+}
+
+// The names Clerk sent for a customer over time, as it sent them.
+func (q *Queries) ClerkNamesInEvents(ctx context.Context, clerkuserid pgtype.Text) ([]ClerkNamesInEventsRow, error) {
+	rows, err := q.db.Query(ctx, clerkNamesInEvents, clerkuserid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ClerkNamesInEventsRow
+	for rows.Next() {
+		var i ClerkNamesInEventsRow
+		if err := rows.Scan(&i.First, &i.Last); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const confirmConsumerEmailVerified = `-- name: ConfirmConsumerEmailVerified :one
+UPDATE "ConsumerAccount"
+SET "emailVerified" = true, "updatedAt" = CURRENT_TIMESTAMP
+WHERE "externalAuthId" = $1 AND "email" = $2 AND NOT "emailVerified" AND "status" <> 'DELETED'
+RETURNING "id"
+`
+
+type ConfirmConsumerEmailVerifiedParams struct {
+	ExternalAuthId string
+	Email          string
+}
+
+// For an account from before "emailVerified" was kept (cmd/customernames).
+func (q *Queries) ConfirmConsumerEmailVerified(ctx context.Context, arg ConfirmConsumerEmailVerifiedParams) (string, error) {
+	row := q.db.QueryRow(ctx, confirmConsumerEmailVerified, arg.ExternalAuthId, arg.Email)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const consumerAccountState = `-- name: ConsumerAccountState :one
 
 SELECT "id", "status", "clerkUpdatedAt" FROM "ConsumerAccount" WHERE "externalAuthId" = $1
@@ -32,17 +84,16 @@ func (q *Queries) ConsumerAccountState(ctx context.Context, externalauthid strin
 
 const customerByExternalAuthID = `-- name: CustomerByExternalAuthID :one
 
-SELECT "id", "email", "status", "deletedAt", "suspensionReason"
+SELECT "id", "email", "status", "deletedAt"
 FROM "ConsumerAccount"
 WHERE "externalAuthId" = $1
 `
 
 type CustomerByExternalAuthIDRow struct {
-	ID               string
-	Email            string
-	Status           ConsumerStatus
-	DeletedAt        pgtype.Timestamp
-	SuspensionReason pgtype.Text
+	ID        string
+	Email     string
+	Status    ConsumerStatus
+	DeletedAt pgtype.Timestamp
 }
 
 // The customer realm's principal, "ConsumerAccount" (realms/customer).
@@ -58,7 +109,6 @@ func (q *Queries) CustomerByExternalAuthID(ctx context.Context, externalauthid s
 		&i.Email,
 		&i.Status,
 		&i.DeletedAt,
-		&i.SuspensionReason,
 	)
 	return i, err
 }
@@ -69,7 +119,9 @@ SET "status" = 'DELETED', "deletedAt" = CURRENT_TIMESTAMP, "updatedAt" = CURRENT
 WHERE "externalAuthId" = $1 AND "status" <> 'DELETED'
 `
 
-// Conditional, so it never overwrites a status Express wrote after reading.
+// Conditional: deleting twice changes nothing. What a suspension left on the row
+// ("suspendedEmail", "suspensionReason") stays: it is what a new account with the
+// same verified email is held back by.
 func (q *Queries) DeleteConsumerAccount(ctx context.Context, externalauthid string) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteConsumerAccount, externalauthid)
 	if err != nil {
@@ -79,8 +131,8 @@ func (q *Queries) DeleteConsumerAccount(ctx context.Context, externalauthid stri
 }
 
 const insertConsumerAccount = `-- name: InsertConsumerAccount :one
-INSERT INTO "ConsumerAccount" ("externalAuthId", "email", "fullName", "phone", "clerkUpdatedAt")
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO "ConsumerAccount" ("externalAuthId", "email", "emailVerified", "firstName", "lastName", "phone", "clerkUpdatedAt")
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT ("externalAuthId") DO NOTHING
 RETURNING "id"
 `
@@ -88,18 +140,23 @@ RETURNING "id"
 type InsertConsumerAccountParams struct {
 	ExternalAuthId string
 	Email          string
-	FullName       pgtype.Text
+	EmailVerified  bool
+	FirstName      pgtype.Text
+	LastName       pgtype.Text
 	Phone          pgtype.Text
 	ClerkUpdatedAt pgtype.Timestamp
 }
 
-// Name and phone come from Clerk only here, at creation; afterwards the
-// Customer module owns them (PATCH /me, ADR-0002 §3.2c).
+// Names and phone come from Clerk only here, at creation; afterwards the
+// Customer module owns them (PATCH /me, ADR-0002 §3.2c). "fullName" is only what
+// was kept before there were two names: nothing writes it.
 func (q *Queries) InsertConsumerAccount(ctx context.Context, arg InsertConsumerAccountParams) (string, error) {
 	row := q.db.QueryRow(ctx, insertConsumerAccount,
 		arg.ExternalAuthId,
 		arg.Email,
-		arg.FullName,
+		arg.EmailVerified,
+		arg.FirstName,
+		arg.LastName,
 		arg.Phone,
 		arg.ClerkUpdatedAt,
 	)
@@ -124,24 +181,31 @@ func (q *Queries) LiveConsumerAccountByEmail(ctx context.Context, email string) 
 	return i, err
 }
 
-const updateConsumerAccountFromClerk = `-- name: UpdateConsumerAccountFromClerk :execrows
+const updateConsumerAccountFromClerk = `-- name: UpdateConsumerAccountFromClerk :one
 UPDATE "ConsumerAccount"
-SET "email" = $2, "clerkUpdatedAt" = $3, "updatedAt" = CURRENT_TIMESTAMP
+SET "email" = $2, "emailVerified" = $3, "clerkUpdatedAt" = $4, "updatedAt" = CURRENT_TIMESTAMP
 WHERE "externalAuthId" = $1 AND "status" <> 'DELETED'
-  AND ("clerkUpdatedAt" IS NULL OR "clerkUpdatedAt" < $3)
+  AND ("clerkUpdatedAt" IS NULL OR "clerkUpdatedAt" < $4)
+RETURNING "id"
 `
 
 type UpdateConsumerAccountFromClerkParams struct {
 	ExternalAuthId string
 	Email          string
+	EmailVerified  bool
 	ClerkUpdatedAt pgtype.Timestamp
 }
 
-// Email only. Clerk bans are not mirrored into status (ADR-0002 §3.2c).
-func (q *Queries) UpdateConsumerAccountFromClerk(ctx context.Context, arg UpdateConsumerAccountFromClerkParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateConsumerAccountFromClerk, arg.ExternalAuthId, arg.Email, arg.ClerkUpdatedAt)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// The email and whether it is verified, only. Clerk bans are not mirrored into
+// status (ADR-0002 §3.2c).
+func (q *Queries) UpdateConsumerAccountFromClerk(ctx context.Context, arg UpdateConsumerAccountFromClerkParams) (string, error) {
+	row := q.db.QueryRow(ctx, updateConsumerAccountFromClerk,
+		arg.ExternalAuthId,
+		arg.Email,
+		arg.EmailVerified,
+		arg.ClerkUpdatedAt,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }

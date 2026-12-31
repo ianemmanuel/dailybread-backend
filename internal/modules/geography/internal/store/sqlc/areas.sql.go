@@ -11,6 +11,30 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const areaIDsOfCountries = `-- name: AreaIDsOfCountries :many
+SELECT "id" FROM "MarketplaceArea" WHERE "countryId" = ANY($1::text[]) ORDER BY "id"
+`
+
+func (q *Queries) AreaIDsOfCountries(ctx context.Context, countryIds []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, areaIDsOfCountries, countryIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const areaNames = `-- name: AreaNames :many
 SELECT "id", "name" FROM "MarketplaceArea" WHERE "id" = ANY($1::text[])
 `

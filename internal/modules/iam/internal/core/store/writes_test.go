@@ -11,11 +11,12 @@ import (
 
 // iamColumns are the principal columns the Go backend may write during the
 // IAM transition (ADR-0004 §2 exception, Go ADR-0002 §3.2,
-// docs/table-ownership.md). Express writes the others; no column has two
-// writers except ConsumerAccount.status, which Go only sets to 'DELETED'.
+// docs/table-ownership.md). The Customer module and Express write the others; no
+// column has two writers except ConsumerAccount.status, which IAM only sets to
+// 'DELETED', and the names and phone, which IAM only sets at creation.
 var iamColumns = map[string][]string{
 	"MerchantUser":    {"externalAuthId", "email", "isDeleted", "clerkUpdatedAt", "updatedAt"},
-	"ConsumerAccount": {"externalAuthId", "email", "fullName", "phone", "status", "deletedAt", "clerkUpdatedAt", "updatedAt"},
+	"ConsumerAccount": {"externalAuthId", "email", "emailVerified", "firstName", "lastName", "phone", "status", "deletedAt", "clerkUpdatedAt", "updatedAt"},
 	// Append-only system entries; never an UPDATE (TestAuditLogIsAppendOnly).
 	"AuditLog": {"adminUserId", "action", "entityType", "entityId", "changes", "metadata"},
 	// IAM's own table.
@@ -85,7 +86,7 @@ func TestGoWritesOnlyItsColumns(t *testing.T) {
 		}
 		for _, c := range cols {
 			if !slices.Contains(allowed, c) {
-				t.Errorf("IAM writes %s.%s, an Express-owned column (docs/table-ownership.md)", table, c)
+				t.Errorf("IAM writes %s.%s, another writer's column (docs/table-ownership.md)", table, c)
 			}
 		}
 	}
@@ -104,7 +105,7 @@ func TestConsumerAccountSharedRules(t *testing.T) {
 		}
 		set := m[2]
 		// Name and phone: at creation only (the Customer module owns them after).
-		for _, c := range []string{"fullName", "phone"} {
+		for _, c := range []string{"firstName", "lastName", "fullName", "phone"} {
 			if strings.Contains(set, `"`+c+`"`) {
 				t.Errorf("an UPDATE writes ConsumerAccount.%s: %s", c, set)
 			}
