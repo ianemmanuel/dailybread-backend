@@ -157,6 +157,17 @@ func (u *User) PrimaryEmailVerified() bool {
 	return false
 }
 
+// VerifiedEmails are the addresses Clerk has verified, lower-cased and trimmed.
+func (u *User) VerifiedEmails() []string {
+	out := []string{}
+	for _, e := range u.EmailAddresses {
+		if v := e.Verification; v != nil && v.Status != nil && *v.Status == "verified" && normalize(e.EmailAddress) != "" {
+			out = append(out, normalize(e.EmailAddress))
+		}
+	}
+	return out
+}
+
 // PrimaryPhone is resolved like the email; nil when the user gave none.
 func (u *User) PrimaryPhone() *string {
 	var p string
@@ -174,19 +185,16 @@ func (u *User) PrimaryPhone() *string {
 	return &p
 }
 
-// FullName joins the two name fields; nil when neither is set (never "").
-func (u *User) FullName() *string {
-	var parts []string
-	for _, s := range []*string{u.FirstName, u.LastName} {
-		if s != nil && *s != "" {
-			parts = append(parts, *s)
-		}
-	}
-	full := strings.TrimSpace(strings.Join(parts, " "))
-	if full == "" {
+// Names are the first and last name, trimmed; nil for one that is not set, as
+// after a social sign-up whose provider gave none.
+func (u *User) Names() (first, last *string) { return filled(u.FirstName), filled(u.LastName) }
+
+func filled(s *string) *string {
+	if s == nil || strings.TrimSpace(*s) == "" {
 		return nil
 	}
-	return &full
+	t := strings.TrimSpace(*s)
+	return &t
 }
 
 // Updated is Clerk's updated_at; the zero time when absent.

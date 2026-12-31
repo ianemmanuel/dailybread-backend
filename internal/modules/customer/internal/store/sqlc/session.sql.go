@@ -88,7 +88,7 @@ func (q *Queries) AddressRows(ctx context.Context, consumeraccountid string) ([]
 
 const customerProfile = `-- name: CustomerProfile :one
 
-SELECT "id", "email", "fullName", "phone", "countryId", "status"::text
+SELECT "id", "email", "firstName", "lastName", "fullName", "phone", "countryId", "status"::text, "updatedAt"
 FROM "ConsumerAccount"
 WHERE "id" = $1
 `
@@ -96,27 +96,32 @@ WHERE "id" = $1
 type CustomerProfileRow struct {
 	ID        string
 	Email     string
+	FirstName pgtype.Text
+	LastName  pgtype.Text
 	FullName  pgtype.Text
 	Phone     pgtype.Text
 	CountryId pgtype.Text
 	Status    string
+	UpdatedAt pgtype.Timestamp
 }
 
-// Read-only queries behind the customer session (Go ADR-0002 §3.1). Each is
-// the statement Prisma sends for the Express read named beside it, without
+// Read-only queries behind the customer session (Go ADR-0002 §3.1). The address
+// and market ones are the statements Prisma sends for the Express read, without
 // an ORDER BY where Express has none: the order of rows decides tie-breaks
 // in the markets rule, so it must be the order Express sees.
-// loadCustomerContext's ACCOUNT_SELECT, as toDomain presents it.
 func (q *Queries) CustomerProfile(ctx context.Context, id string) (CustomerProfileRow, error) {
 	row := q.db.QueryRow(ctx, customerProfile, id)
 	var i CustomerProfileRow
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
+		&i.FirstName,
+		&i.LastName,
 		&i.FullName,
 		&i.Phone,
 		&i.CountryId,
 		&i.Status,
+		&i.UpdatedAt,
 	)
 	return i, err
 }

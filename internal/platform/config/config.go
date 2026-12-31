@@ -8,6 +8,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/mail"
 	"net/url"
 	"os"
 	"strconv"
@@ -88,6 +89,9 @@ type Config struct {
 	// MerchantAppURL (MERCHANT_APP_URL) is the merchant app's origin, for
 	// links in merchant email (invitations). Optional in development.
 	MerchantAppURL string
+	// SupportEmail (CUSTOMER_SUPPORT_EMAIL) is who a suspended customer is told to
+	// contact. Express reads the same variable. Required in production.
+	SupportEmail string
 }
 
 // SMTP is the mail server's settings.
@@ -227,6 +231,13 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 	errs = append(errs, storeErrs...)
 
 	cfg.MerchantAppURL = strings.TrimRight(get("MERCHANT_APP_URL", "http://localhost:3000"), "/")
+
+	cfg.SupportEmail = strings.TrimSpace(get("CUSTOMER_SUPPORT_EMAIL", ""))
+	if a, err := mail.ParseAddress(cfg.SupportEmail); cfg.SupportEmail != "" && (err != nil || a.Address != cfg.SupportEmail) {
+		errs = append(errs, errors.New("CUSTOMER_SUPPORT_EMAIL: not an email address"))
+	} else if cfg.SupportEmail == "" && cfg.IsProduction() {
+		errs = append(errs, errors.New("CUSTOMER_SUPPORT_EMAIL: required in production"))
+	}
 
 	clerk, clerkErrs := loadClerk(get, cfg.Env)
 	cfg.Clerk = clerk

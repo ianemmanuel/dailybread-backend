@@ -1,11 +1,10 @@
--- Read-only queries behind the customer session (Go ADR-0002 §3.1). Each is
--- the statement Prisma sends for the Express read named beside it, without
+-- Read-only queries behind the customer session (Go ADR-0002 §3.1). The address
+-- and market ones are the statements Prisma sends for the Express read, without
 -- an ORDER BY where Express has none: the order of rows decides tie-breaks
 -- in the markets rule, so it must be the order Express sees.
 
 -- name: CustomerProfile :one
--- loadCustomerContext's ACCOUNT_SELECT, as toDomain presents it.
-SELECT "id", "email", "fullName", "phone", "countryId", "status"::text
+SELECT "id", "email", "firstName", "lastName", "fullName", "phone", "countryId", "status"::text, "updatedAt"
 FROM "ConsumerAccount"
 WHERE "id" = $1;
 

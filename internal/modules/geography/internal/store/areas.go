@@ -78,6 +78,11 @@ func (a *Areas) AreaNames(ctx context.Context, ids []string) (map[string]string,
 	return out, nil
 }
 
+// IDsOfCountries are the countries' areas, drafts and retired ones too.
+func (a *Areas) IDsOfCountries(ctx context.Context, countryIDs []string) ([]string, error) {
+	return a.q.AreaIDsOfCountries(ctx, countryIDs)
+}
+
 func NewAreas(db DB) *Areas {
 	a := &Areas{q: sqlc.New(db)}
 	if t, ok := db.(TxDB); ok {

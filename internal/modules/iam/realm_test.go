@@ -91,7 +91,7 @@ func newWorld(t *testing.T, dir fakeDir, mfa bool) world {
 	}
 	m := iam.New(map[auth.Audience]config.ClerkRealm{
 		auth.Admin: realm(w.admin, erp), auth.Merchant: realm(w.merchant, dash), auth.Customer: realm(w.customer, shop),
-	}, iam.Deps{Directory: dir, Tenants: fakeTenants{"mu_1": {{MerchantID: "m_1", Role: iam.RoleMerchantAdmin, Outlets: iam.OutletScope{All: true}}}}})
+	}, iam.Deps{Directory: dir, SupportEmail: "help@example.test", Tenants: fakeTenants{"mu_1": {{MerchantID: "m_1", Role: iam.RoleMerchantAdmin, Outlets: iam.OutletScope{All: true}}}}})
 	authns := m.Authenticators()
 
 	rt := httpx.NewRouter()
@@ -169,11 +169,10 @@ func defaultDir() fakeDir {
 			"u_new":      {ID: "mu_4", IsActive: true},
 		},
 		customers: map[string]iam.CustomerRecord{
-			"u_c":         {ID: "c_1", Status: "ACTIVE"},
-			"u_csus":      {ID: "c_2", Status: "SUSPENDED", SuspensionReason: "Repeated chargebacks"},
-			"u_csus_bare": {ID: "c_3", Status: "SUSPENDED"},
-			"u_cdel":      {ID: "c_4", Status: "DELETED"},
-			"u_cdel_at":   {ID: "c_5", Status: "ACTIVE", Deleted: true},
+			"u_c":       {ID: "c_1", Status: "ACTIVE"},
+			"u_csus":    {ID: "c_2", Status: "SUSPENDED"},
+			"u_cdel":    {ID: "c_4", Status: "DELETED"},
+			"u_cdel_at": {ID: "c_5", Status: "ACTIVE", Deleted: true},
 		},
 	}
 }
@@ -272,8 +271,7 @@ func TestCustomerResolution(t *testing.T) {
 	}{
 		{"active", "u_c", "/api/customer/v1/me", 200, "OK", ""},
 		{"no account yet", "u_none", "/api/customer/v1/me", 503, "CUSTOMER_ACCOUNT_PENDING", "Your account is still being set up. Try again in a moment."},
-		{"suspended, with its reason", "u_csus", "/api/customer/v1/me", 403, "CUSTOMER_SUSPENDED", "Repeated chargebacks"},
-		{"suspended, no reason", "u_csus_bare", "/api/customer/v1/me", 403, "CUSTOMER_SUSPENDED", "This account has been suspended."},
+		{"suspended", "u_csus", "/api/customer/v1/me", 403, "CUSTOMER_SUSPENDED", "Your DailyBread account is suspended. If you think this is a mistake, contact help@example.test."},
 		{"deleted", "u_cdel", "/api/customer/v1/me", 403, "CUSTOMER_DELETED", "This account no longer exists."},
 		{"deletedAt set", "u_cdel_at", "/api/customer/v1/me", 403, "CUSTOMER_DELETED", "This account no longer exists."},
 	} {

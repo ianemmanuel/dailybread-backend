@@ -85,7 +85,9 @@ const (
 	PermSettingsFoodTagsWrite                        = admin.PermSettingsFoodTagsWrite
 	PermSettingsActionReasonsWrite                   = admin.PermSettingsActionReasonsWrite
 	PermCustomersOrdersRefund                        = admin.PermCustomersOrdersRefund
+	PermCustomersProfilesRead                        = admin.PermCustomersProfilesRead
 	PermCustomersAccountsSuspend                     = admin.PermCustomersAccountsSuspend
+	PermCustomersAccountsReinstate                   = admin.PermCustomersAccountsReinstate
 	PermAdminUsersAccountsSuspend                    = admin.PermAdminUsersAccountsSuspend
 	PermAdminUsersAccountsDeactivate                 = admin.PermAdminUsersAccountsDeactivate
 	PermSettingsAllergensApprove                     = admin.PermSettingsAllergensApprove
@@ -228,6 +230,10 @@ type (
 	MerchantSessions  = merchant.Sessions
 	MerchantLifecycle = merchant.Lifecycle
 	CustomerSessions  = customer.Sessions
+	// CustomerAdmission is asked about every customer account IAM writes.
+	CustomerAdmission = customer.Admission
+	// ClerkName is a first and a last name as Clerk has or had them.
+	ClerkName = customer.Name
 )
 
 // ─── Clerk webhooks (slice 8E) ───────────────────────────────────────────────

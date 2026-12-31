@@ -500,4 +500,10 @@ func (m *Module) MarketNames(ctx context.Context, ids []string) (map[string]stri
 	return m.names.AreaNames(ctx, ids)
 }
 
+// MarketIDs are every area of the countries, drafts and retired ones too: whose
+// country a record keyed by an area is in. Read-only.
+func (m *Module) MarketIDs(ctx context.Context, countryIDs []string) ([]string, error) {
+	return m.names.IDsOfCountries(ctx, countryIDs)
+}
+
 var _ iam.MarketNames = (*Module)(nil)

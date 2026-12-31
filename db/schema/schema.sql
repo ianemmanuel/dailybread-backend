@@ -147,9 +147,10 @@ CREATE TABLE "AuditLogArchive" (
   "createdAt" timestamp(3) NOT NULL,
   "archivedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "merchantUserId" text NULL,
+  "consumerAccountId" text NULL,
   PRIMARY KEY ("id"),
-  -- Hand-written (ADR-0006 §6): at most one actor; neither is a system action.
-  CONSTRAINT "AuditLogArchive_one_actor_check" CHECK (num_nonnulls("adminUserId", "merchantUserId") <= 1)
+  -- Hand-written (ADR-0006 §6): at most one actor; none is a system action.
+  CONSTRAINT "AuditLogArchive_one_actor_check" CHECK (num_nonnulls("adminUserId", "merchantUserId", "consumerAccountId") <= 1)
 );
 -- Create index "AuditLogArchive_action_createdAt_idx" to table: "AuditLogArchive"
 CREATE INDEX "AuditLogArchive_action_createdAt_idx" ON "AuditLogArchive" ("action", "createdAt");
@@ -452,10 +453,12 @@ CREATE TABLE "AuditLog" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   -- The acting merchant user, for writes a merchant makes (merchant PLAN I-1).
   "merchantUserId" text NULL,
+  -- The acting customer, for changes customers make to their own account.
+  "consumerAccountId" text NULL,
   PRIMARY KEY ("id"),
   CONSTRAINT "AuditLog_adminUserId_fkey" FOREIGN KEY ("adminUserId") REFERENCES "AdminUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
-  -- Hand-written (ADR-0006 §6): at most one actor; neither is a system action.
-  CONSTRAINT "AuditLog_one_actor_check" CHECK (num_nonnulls("adminUserId", "merchantUserId") <= 1)
+  -- Hand-written (ADR-0006 §6): at most one actor; none is a system action.
+  CONSTRAINT "AuditLog_one_actor_check" CHECK (num_nonnulls("adminUserId", "merchantUserId", "consumerAccountId") <= 1)
 );
 -- Create index "AuditLog_action_createdAt_idx" to table: "AuditLog"
 CREATE INDEX "AuditLog_action_createdAt_idx" ON "AuditLog" ("action", "createdAt");
@@ -467,6 +470,8 @@ CREATE INDEX "AuditLog_createdAt_idx" ON "AuditLog" ("createdAt");
 CREATE INDEX "AuditLog_entityType_entityId_idx" ON "AuditLog" ("entityType", "entityId");
 -- Create index "AuditLog_merchantUserId_createdAt_idx" to table: "AuditLog"
 CREATE INDEX "AuditLog_merchantUserId_createdAt_idx" ON "AuditLog" ("merchantUserId", "createdAt");
+-- Create index "AuditLog_consumerAccountId_createdAt_idx" to table: "AuditLog"
+CREATE INDEX "AuditLog_consumerAccountId_createdAt_idx" ON "AuditLog" ("consumerAccountId", "createdAt");
 -- Create "ConsumerAccount" table
 CREATE TABLE "ConsumerAccount" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -475,15 +480,42 @@ CREATE TABLE "ConsumerAccount" (
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "countryId" text NULL,
   "deletedAt" timestamp(3) NULL,
+  -- The name as it was kept before firstName and lastName. Never written any more:
+  -- it is the original of a name that could not be told apart safely.
   "fullName" text NULL,
+  -- Contact information, as the customer gave it. Nobody has verified it.
   "phone" text NULL,
   "status" "ConsumerStatus" NOT NULL DEFAULT 'ACTIVE',
   "suspendedAt" timestamp(3) NULL,
   "suspensionReason" text NULL,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "clerkUpdatedAt" timestamp(3) NULL,
-  PRIMARY KEY ("id")
+  "firstName" text NULL,
+  "lastName" text NULL,
+  -- Whether Clerk had verified "email" when it last told us of it.
+  "emailVerified" boolean NOT NULL DEFAULT false,
+  -- The email an account had when it was suspended. While it is here and was
+  -- verified, a later account with the same verified email starts suspended.
+  -- Cleared when either is reinstated.
+  "suspendedEmail" text NULL,
+  "suspendedEmailVerified" boolean NOT NULL DEFAULT false,
+  -- The suspended account whose verified email this one came back with.
+  "recreatedFromId" text NULL,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "ConsumerAccount_recreatedFromId_fkey" FOREIGN KEY ("recreatedFromId") REFERENCES "ConsumerAccount" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "ConsumerAccount_recreatedFrom_other_check" CHECK ("recreatedFromId" <> "id"),
+  CONSTRAINT "ConsumerAccount_suspendedEmail_check" CHECK ("suspendedEmail" IS NOT NULL OR NOT "suspendedEmailVerified")
 );
+-- Create index "ConsumerAccount_createdAt_idx" to table: "ConsumerAccount"
+CREATE INDEX "ConsumerAccount_createdAt_idx" ON "ConsumerAccount" ("createdAt");
+-- Create index "ConsumerAccount_phone_idx" to table: "ConsumerAccount"
+CREATE INDEX "ConsumerAccount_phone_idx" ON "ConsumerAccount" ("phone");
+-- Create index "ConsumerAccount_recreatedFromId_idx" to table: "ConsumerAccount"
+CREATE INDEX "ConsumerAccount_recreatedFromId_idx" ON "ConsumerAccount" ("recreatedFromId");
+-- Create index "ConsumerAccount_suspendedEmail_idx" to table: "ConsumerAccount"
+-- Hand-written (ADR-0006 §6): the emails that hold a new account back.
+CREATE INDEX "ConsumerAccount_suspendedEmail_idx" ON "ConsumerAccount" ("suspendedEmail") WHERE "suspendedEmailVerified";
 -- Create index "ConsumerAccount_email_idx" to table: "ConsumerAccount"
 CREATE INDEX "ConsumerAccount_email_idx" ON "ConsumerAccount" ("email");
 -- Create index "ConsumerAccount_email_active_key" to table: "ConsumerAccount"
@@ -2901,7 +2933,8 @@ CREATE TABLE "OutletProfileCuisine" (
   CONSTRAINT "OutletProfileCuisine_cuisineId_fkey" FOREIGN KEY ("cuisineId") REFERENCES "Cuisine" ("id") ON UPDATE CASCADE ON DELETE RESTRICT
 );
 -- Modify "AuditLog" table
--- Declared here because "MerchantUser" is created after "AuditLog".
+-- Declared here because both are created after "AuditLog".
+ALTER TABLE "AuditLog" ADD CONSTRAINT "AuditLog_consumerAccountId_fkey" FOREIGN KEY ("consumerAccountId") REFERENCES "ConsumerAccount" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
 ALTER TABLE "AuditLog" ADD CONSTRAINT "AuditLog_merchantUserId_fkey" FOREIGN KEY ("merchantUserId") REFERENCES "MerchantUser" ("id") ON UPDATE CASCADE ON DELETE SET NULL;
 -- ─── Merchant Management, Part 2 (docs/merchant/PLAN.md 2.1–2.8) ────────────
 -- Create enum type "OutletApplicationStatus"

@@ -111,7 +111,11 @@ const (
 	// entries were written for.
 	PermSettingsActionReasonsWrite PermissionKey = "settings:action_reasons:write"
 	PermCustomersOrdersRefund      PermissionKey = "customers:orders:refund"
+	// Customers: read by whoever serves them where they are; suspending and
+	// reinstating also need a GLOBAL scope (the Customer module's rule).
+	PermCustomersProfilesRead      PermissionKey = "customers:profiles:read"
 	PermCustomersAccountsSuspend   PermissionKey = "customers:accounts:suspend"
+	PermCustomersAccountsReinstate PermissionKey = "customers:accounts:reinstate"
 	PermSettingsAllergensApprove   PermissionKey = "settings:allergens:approve"
 )
 
@@ -134,7 +138,9 @@ var GoPermissionKeys = []PermissionKey{
 	PermSettingsFoodTagsWrite,
 	PermSettingsActionReasonsWrite,
 	PermCustomersOrdersRefund,
+	PermCustomersProfilesRead,
 	PermCustomersAccountsSuspend,
+	PermCustomersAccountsReinstate,
 	PermSettingsAllergensApprove,
 	PermMerchantsReviewersManageAvailability,
 	PermMerchantsAccountsRead,

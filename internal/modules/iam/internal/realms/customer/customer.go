@@ -27,39 +27,41 @@ type Directory interface {
 
 // Record is a customer principal: only its identity and status.
 type Record struct {
-	ID               string
-	Email            string
-	Status           string // ConsumerStatus: ACTIVE | SUSPENDED | DELETED
-	Deleted          bool   // deletedAt is set
-	SuspensionReason string
+	ID      string
+	Email   string
+	Status  string // ConsumerStatus: ACTIVE | SUSPENDED | DELETED
+	Deleted bool   // deletedAt is set
 }
 
 // Refusals, with the Express backend's exact status, code and message (recon
 // §A): the storefront branches on the codes.
 var (
-	ErrPending             = httpx.NewError(http.StatusServiceUnavailable, "CUSTOMER_ACCOUNT_PENDING", "Your account is still being set up. Try again in a moment.")
-	ErrDeleted             = httpx.NewError(http.StatusForbidden, "CUSTOMER_DELETED", "This account no longer exists.")
-	defaultSuspendedReason = "This account has been suspended."
+	ErrPending = httpx.NewError(http.StatusServiceUnavailable, "CUSTOMER_ACCOUNT_PENDING", "Your account is still being set up. Try again in a moment.")
+	ErrDeleted = httpx.NewError(http.StatusForbidden, "CUSTOMER_DELETED", "This account no longer exists.")
 )
 
-// ErrSuspended carries the suspension reason as its message, as Express does.
-func ErrSuspended(reason string) error {
-	if reason == "" {
-		reason = defaultSuspendedReason
+// ErrSuspended is what a suspended customer is told: that they are, and who to
+// ask. Never why: the reason is the platform's own, so nothing here may take it.
+// Express says the same words (loadCustomerContext.ts).
+func ErrSuspended(supportEmail string) error {
+	who := supportEmail
+	if who == "" {
+		who = "DailyBread support"
 	}
-	return httpx.NewError(http.StatusForbidden, "CUSTOMER_SUSPENDED", reason)
+	return httpx.NewError(http.StatusForbidden, "CUSTOMER_SUSPENDED", "Your DailyBread account is suspended. If you think this is a mistake, contact "+who+".")
 }
 
 // Resolver is the customer realm's core.Resolver.
 type Resolver struct {
 	dir          Directory
 	firstRequest *core.FirstRequest // nil: no first-request provisioning
+	supportEmail string
 }
 
 // NewResolver resolves customers from dir and provisions a missing one
 // through firstRequest (nil: off).
-func NewResolver(dir Directory, firstRequest *core.FirstRequest) *Resolver {
-	return &Resolver{dir: dir, firstRequest: firstRequest}
+func NewResolver(dir Directory, firstRequest *core.FirstRequest, supportEmail string) *Resolver {
+	return &Resolver{dir: dir, firstRequest: firstRequest, supportEmail: supportEmail}
 }
 
 // Resolve loads the customer, refusing a deleted or suspended one with the
@@ -83,7 +85,7 @@ func (r *Resolver) Resolve(ctx context.Context, extID string) (*core.Actor, erro
 	}
 	if rec.Status == "SUSPENDED" {
 		logger.FromContext(ctx).Warn("Blocked request — customer suspended", slog.String("consumerId", rec.ID))
-		return nil, ErrSuspended(rec.SuspensionReason)
+		return nil, ErrSuspended(r.supportEmail)
 	}
 	return &core.Actor{ID: rec.ID, Email: rec.Email}, nil
 }

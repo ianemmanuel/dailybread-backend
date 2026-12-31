@@ -48,7 +48,6 @@ import (
 var sessionPaths = map[string]string{
 	"/api/admin/v1/auth/session":    "admin",
 	"/api/merchant/v1/auth/session": "merchant",
-	"/api/customer/v1/auth/session": "customer",
 }
 
 func main() {
@@ -270,7 +269,7 @@ func (h *shadow) compare(res *http.Response) error {
 }
 
 // describe names the case a body is: the merchant lifecycle state, the admin
-// scope tier and whether nav dots are present, the customer's book size, or
+// scope tier and whether nav dots are present, or
 // the error code.
 func describe(realm string, body []byte) string {
 	if realm == "identity" { // data is an object or an array
@@ -317,16 +316,6 @@ func describe(realm string, body []byte) string {
 		}
 		perms, _ := b.Data["permissions"].([]any)
 		return fmt.Sprintf("tier=%v valid=%v perms=%d dots=%s", scope["tier"], scope["valid"], len(perms), dots)
-	case "customer":
-		a, _ := b.Data["addresses"].([]any)
-		m, _ := b.Data["markets"].([]any)
-		var st []string
-		for _, x := range a {
-			if sv, ok := x.(map[string]any)["serviceability"].(map[string]any); ok {
-				st = append(st, fmt.Sprint(sv["status"]))
-			}
-		}
-		return fmt.Sprintf("addresses=%d markets=%d %s", len(a), len(m), strings.Join(st, ","))
 	}
 	return ""
 }

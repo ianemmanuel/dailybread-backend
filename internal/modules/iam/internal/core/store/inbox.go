@@ -41,7 +41,12 @@ var ErrEmailTaken = errors.New("email belongs to another live principal")
 // Savepoint runs fn in its own (nested) transaction, mapping a violation of a
 // <Table>_email_active_key index to ErrEmailTaken.
 func Savepoint(ctx context.Context, db TxDB, fn func(q *sqlc.Queries) error) error {
-	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return fn(sqlc.New(tx)) })
+	return SavepointTx(ctx, db, func(tx pgx.Tx) error { return fn(sqlc.New(tx)) })
+}
+
+// SavepointTx is Savepoint for a change that another module takes part in.
+func SavepointTx(ctx context.Context, db TxDB, fn func(tx pgx.Tx) error) error {
+	err := pgx.BeginFunc(ctx, db, fn)
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "23505" && strings.HasSuffix(pg.ConstraintName, "_email_active_key") {
 		return ErrEmailTaken

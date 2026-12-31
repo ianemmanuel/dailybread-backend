@@ -39,6 +39,9 @@ WHERE a."id" = @id;
 -- name: AreaNames :many
 SELECT "id", "name" FROM "MarketplaceArea" WHERE "id" = ANY(@ids::text[]);
 
+-- name: AreaIDsOfCountries :many
+SELECT "id" FROM "MarketplaceArea" WHERE "countryId" = ANY(@country_ids::text[]) ORDER BY "id";
+
 -- name: GetAreaCountry :one
 SELECT "id", "name", "code" FROM "Country" WHERE "id" = @id;
 

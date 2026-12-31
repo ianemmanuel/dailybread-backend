@@ -31,7 +31,7 @@ type realmDef struct {
 	// principals are the realm's IAM-owned writes; nil when IAM does not
 	// create the realm's principals (admin: invited by an admin, not
 	// provisioned from Clerk).
-	principals provision.Principals
+	principals func(d Deps) provision.Principals
 	// processor applies the realm's webhook events when the core's
 	// provisioner does not (admin, 8F-2d).
 	processor func(w *identity.Writes) webhook.Processor
@@ -73,18 +73,20 @@ var realmDefs = []realmDef{
 			h := &merchant.Session{Sessions: c.Merchant}
 			return "/api/merchant/v1/auth/session", auth.Required, h.Serve
 		},
-		principals:     merchant.Principals{},
+		principals:     func(Deps) provision.Principals { return merchant.Principals{} },
 		webhookPath:    merchant.WebhookPath,
 		webhookAliases: merchant.WebhookAliases,
 	},
 	{
 		audience: auth.Customer,
-		resolver: func(d Deps, fr *core.FirstRequest) core.Resolver { return customer.NewResolver(d.Directory, fr) },
+		resolver: func(d Deps, fr *core.FirstRequest) core.Resolver {
+			return customer.NewResolver(d.Directory, fr, d.SupportEmail)
+		},
 		session: func(c SessionContributors) (string, auth.Policy, httpx.HandlerFunc) {
 			h := &customer.Session{Sessions: c.Customer}
 			return "/api/customer/v1/auth/session", auth.Required, h.Serve
 		},
-		principals:  customer.Principals{},
+		principals:  func(d Deps) provision.Principals { return customer.Principals{Admission: d.CustomerAdmission} },
 		webhookPath: customer.WebhookPath,
 	},
 }
