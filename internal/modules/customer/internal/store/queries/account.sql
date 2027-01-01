@@ -1,10 +1,9 @@
 -- Writes of "ConsumerAccount" (docs/table-ownership.md): the customer's names and
--- phone, and everything about suspension. The email, the identity and deletion are
--- IAM's; "countryId" is Express's until Part 2.
+-- phone, and everything about suspension. The email, the identity and deletion are IAM's.
 
 -- name: InsertAudit :exec
 INSERT INTO "AuditLog" ("adminUserId", "consumerAccountId", "action", "entityType", "entityId", "changes", "metadata")
-VALUES (@admin_user_id, @consumer_account_id, @action, 'ConsumerAccount', @entity_id, @changes, @metadata);
+VALUES (@admin_user_id, @consumer_account_id, @action, @entity_type, @entity_id, @changes, @metadata);
 
 -- name: LockAccount :one
 SELECT * FROM "ConsumerAccount" WHERE "id" = @id FOR UPDATE;

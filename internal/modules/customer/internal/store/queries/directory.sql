@@ -1,8 +1,9 @@
 -- What an admin reads of customers. Who they may see is the same condition in every
 -- query, before anything is searched, counted or paged: everywhere (GLOBAL), or a
 -- customer with an address in one of the countries, a chosen market among the areas,
--- or an address placed in the admin's market (placed). A deleted account is only
--- GLOBAL's. "ConsumerAccount"."countryId" is a hint and gives nobody access.
+-- or an address placed in the admin's market (placed). Only a market the customer chose
+-- themselves counts ("chosenAt"): looking at a city page shows them to nobody. A
+-- deleted account is only GLOBAL's.
 
 -- name: Customers :many
 SELECT a."id", a."email", a."firstName", a."lastName", a."fullName", a."phone", a."status"::text AS "status", a."suspendedAt", a."createdAt",
@@ -10,7 +11,7 @@ SELECT a."id", a."email", a."firstName", a."lastName", a."fullName", a."phone", 
 FROM "ConsumerAccount" a
 WHERE (@everywhere::boolean
     OR EXISTS (SELECT 1 FROM "ConsumerAddress" d WHERE d."consumerAccountId" = a."id" AND d."countryId" = ANY(@countries::text[]))
-    OR EXISTS (SELECT 1 FROM "ConsumerMarket" k WHERE k."consumerAccountId" = a."id" AND k."marketplaceAreaId" = ANY(@areas::text[]))
+    OR EXISTS (SELECT 1 FROM "ConsumerMarket" k WHERE k."consumerAccountId" = a."id" AND k."chosenAt" IS NOT NULL AND k."marketplaceAreaId" = ANY(@areas::text[]))
     OR a."id" = ANY(@placed::text[]))
   AND (@everywhere OR a."status" <> 'DELETED')
   AND CASE @status::text WHEN '' THEN a."status" <> 'DELETED' WHEN 'all' THEN true ELSE a."status"::text = @status END
@@ -23,7 +24,7 @@ ORDER BY a."createdAt" DESC, a."id" LIMIT @page_size OFFSET @page_offset;
 SELECT a.* FROM "ConsumerAccount" a
 WHERE (@everywhere::boolean
     OR EXISTS (SELECT 1 FROM "ConsumerAddress" d WHERE d."consumerAccountId" = a."id" AND d."countryId" = ANY(@countries::text[]))
-    OR EXISTS (SELECT 1 FROM "ConsumerMarket" k WHERE k."consumerAccountId" = a."id" AND k."marketplaceAreaId" = ANY(@areas::text[]))
+    OR EXISTS (SELECT 1 FROM "ConsumerMarket" k WHERE k."consumerAccountId" = a."id" AND k."chosenAt" IS NOT NULL AND k."marketplaceAreaId" = ANY(@areas::text[]))
     OR a."id" = ANY(@placed::text[]))
   AND (@everywhere OR a."status" <> 'DELETED')
   AND a."id" = @id;
@@ -35,7 +36,7 @@ SELECT count(*) FILTER (WHERE a."status" = 'ACTIVE') AS "active", count(*) FILTE
 FROM "ConsumerAccount" a
 WHERE (@everywhere::boolean
     OR EXISTS (SELECT 1 FROM "ConsumerAddress" d WHERE d."consumerAccountId" = a."id" AND d."countryId" = ANY(@countries::text[]))
-    OR EXISTS (SELECT 1 FROM "ConsumerMarket" k WHERE k."consumerAccountId" = a."id" AND k."marketplaceAreaId" = ANY(@areas::text[]))
+    OR EXISTS (SELECT 1 FROM "ConsumerMarket" k WHERE k."consumerAccountId" = a."id" AND k."chosenAt" IS NOT NULL AND k."marketplaceAreaId" = ANY(@areas::text[]))
     OR a."id" = ANY(@placed::text[]))
   AND (@everywhere OR a."status" <> 'DELETED')
   AND a."status" <> 'DELETED';
@@ -45,11 +46,17 @@ WHERE (@everywhere::boolean
 -- pin lies can say whether they are in it.
 SELECT d."consumerAccountId" AS "accountId", d."latitude", d."longitude" FROM "ConsumerAddress" d
 WHERE d."countryId" = @country_id AND (@account_id::text = '' OR d."consumerAccountId" = @account_id)
-  AND NOT EXISTS (SELECT 1 FROM "ConsumerMarket" k WHERE k."consumerAccountId" = d."consumerAccountId" AND k."marketplaceAreaId" = ANY(@areas::text[]));
+  AND NOT EXISTS (SELECT 1 FROM "ConsumerMarket" k WHERE k."consumerAccountId" = d."consumerAccountId" AND k."chosenAt" IS NOT NULL AND k."marketplaceAreaId" = ANY(@areas::text[]));
 
 -- name: ChosenMarkets :many
-SELECT "marketplaceAreaId" FROM "ConsumerMarket" WHERE "consumerAccountId" = @id AND (@everywhere::boolean OR "marketplaceAreaId" = ANY(@areas::text[]))
+SELECT "marketplaceAreaId" FROM "ConsumerMarket" WHERE "consumerAccountId" = @id AND "chosenAt" IS NOT NULL AND (@everywhere::boolean OR "marketplaceAreaId" = ANY(@areas::text[]))
 ORDER BY "lastSelectedAt" DESC, "id";
+
+-- name: AddressPlaces :many
+-- Where the customer's addresses are, of those in the countries: no more of an address
+-- than that leaves the database for an admin.
+SELECT "latitude", "longitude" FROM "ConsumerAddress" WHERE "consumerAccountId" = @id AND (@everywhere::boolean OR "countryId" = ANY(@countries::text[]))
+ORDER BY "createdAt" DESC, "id";
 
 -- name: RecreatedAccounts :many
 SELECT "id", "status"::text AS "status", "createdAt" FROM "ConsumerAccount" WHERE "recreatedFromId" = @id OR "id" = sqlc.narg(recreated_from_id)

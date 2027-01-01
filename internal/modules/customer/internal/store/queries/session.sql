@@ -1,25 +1,23 @@
--- Read-only queries behind the customer session (Go ADR-0002 §3.1). The address
--- and market ones are the statements Prisma sends for the Express read, without
--- an ORDER BY where Express has none: the order of rows decides tie-breaks
--- in the markets rule, so it must be the order Express sees.
+-- Read-only queries behind the customer session (Go ADR-0002 §3.1) and the address
+-- book. The order of rows decides ties in the markets rule.
 
 -- name: CustomerProfile :one
-SELECT "id", "email", "firstName", "lastName", "fullName", "phone", "countryId", "status"::text, "updatedAt"
+SELECT "id", "email", "firstName", "lastName", "fullName", "phone", "status"::text, "updatedAt"
 FROM "ConsumerAccount"
 WHERE "id" = $1;
 
 -- name: AddressRows :many
--- loadAddressBook (customer.address.service.ts).
 SELECT "id", "label", "addressLine1", "addressLine2", "city", "postalCode", "countryId",
-       "latitude", "longitude", "createdAt"
+       "latitude", "longitude", "deliveryInstructions", "createdAt", "updatedAt"
 FROM "ConsumerAddress"
 WHERE "consumerAccountId" = $1
-ORDER BY "createdAt" DESC;
+ORDER BY "createdAt" DESC, "id";
 
 -- name: MarketRows :many
-SELECT "id", "marketplaceAreaId", "isDefault", "defaultAddressId", "lastSelectedAt"
+SELECT "id", "marketplaceAreaId", "isDefault", "defaultAddressId", "lastSelectedAt", "chosenAt"
 FROM "ConsumerMarket"
-WHERE "consumerAccountId" = $1;
+WHERE "consumerAccountId" = $1
+ORDER BY "createdAt", "id";
 
 -- name: AddressPin :one
 -- One address of a customer's own book.

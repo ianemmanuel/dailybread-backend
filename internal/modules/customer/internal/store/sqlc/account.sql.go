@@ -50,26 +50,27 @@ func (q *Queries) HoldEmail(ctx context.Context, email string) error {
 const insertAudit = `-- name: InsertAudit :exec
 
 INSERT INTO "AuditLog" ("adminUserId", "consumerAccountId", "action", "entityType", "entityId", "changes", "metadata")
-VALUES ($1, $2, $3, 'ConsumerAccount', $4, $5, $6)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type InsertAuditParams struct {
 	AdminUserID       pgtype.Text
 	ConsumerAccountID pgtype.Text
 	Action            string
+	EntityType        string
 	EntityID          pgtype.Text
 	Changes           []byte
 	Metadata          []byte
 }
 
 // Writes of "ConsumerAccount" (docs/table-ownership.md): the customer's names and
-// phone, and everything about suspension. The email, the identity and deletion are
-// IAM's; "countryId" is Express's until Part 2.
+// phone, and everything about suspension. The email, the identity and deletion are IAM's.
 func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error {
 	_, err := q.db.Exec(ctx, insertAudit,
 		arg.AdminUserID,
 		arg.ConsumerAccountID,
 		arg.Action,
+		arg.EntityType,
 		arg.EntityID,
 		arg.Changes,
 		arg.Metadata,
@@ -78,7 +79,7 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 }
 
 const lockAccount = `-- name: LockAccount :one
-SELECT id, "externalAuthId", email, "createdAt", "countryId", "deletedAt", "fullName", phone, status, "suspendedAt", "suspensionReason", "updatedAt", "clerkUpdatedAt", "firstName", "lastName", "emailVerified", "suspendedEmail", "suspendedEmailVerified", "recreatedFromId" FROM "ConsumerAccount" WHERE "id" = $1 FOR UPDATE
+SELECT id, "externalAuthId", email, "createdAt", "deletedAt", "fullName", phone, status, "suspendedAt", "suspensionReason", "updatedAt", "clerkUpdatedAt", "firstName", "lastName", "emailVerified", "suspendedEmail", "suspendedEmailVerified", "recreatedFromId" FROM "ConsumerAccount" WHERE "id" = $1 FOR UPDATE
 `
 
 func (q *Queries) LockAccount(ctx context.Context, id string) (ConsumerAccount, error) {
@@ -89,7 +90,6 @@ func (q *Queries) LockAccount(ctx context.Context, id string) (ConsumerAccount, 
 		&i.ExternalAuthId,
 		&i.Email,
 		&i.CreatedAt,
-		&i.CountryId,
 		&i.DeletedAt,
 		&i.FullName,
 		&i.Phone,

@@ -15,8 +15,8 @@
 // through an interface it declares; it never reads or writes Outlet. Since
 // slice 10 it serves the customer's markets and point resolution
 // (internal/customergeo: /geo/markets, /geo/markets/{slug}, /geo/locate, and
-// the internal list of markets for Express's customer markets), and the listed markets Customer Management keys a customer's
-// chosen markets (ConsumerMarket) by. The City boundary test is gone: a
+// the internal list of markets for Express's hero promotions), and the listed
+// markets Customer Management keys a customer's markets (ConsumerMarket) by. The City boundary test is gone: a
 // customer's market is the MarketplaceArea Geography places a pin in.
 //
 // This root package is the module's contract and wiring only (Go ADR-0001
@@ -492,6 +492,12 @@ type ListedMarket = customergeo.ListedMarket
 // market switched off disappears when it is).
 func (m *Module) ListedMarkets(ctx context.Context) ([]ListedMarket, error) {
 	return m.customers.ListedMarkets(ctx)
+}
+
+// ListedMarketsIn is ListedMarkets read on the caller's connection: one that holds a
+// transaction must not wait for a second.
+func (*Module) ListedMarketsIn(ctx context.Context, db DB) ([]ListedMarket, error) {
+	return (&customergeo.Handlers{Store: store.NewMarkets(db)}).ListedMarkets(ctx)
 }
 
 // MarketNames answers the admin session's MARKET label (iam.MarketNames):

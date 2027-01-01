@@ -5,7 +5,7 @@
 //	GET  /api/customer/v1/geo/markets                         every market (listed MarketplaceArea), by country
 //	GET  /api/customer/v1/geo/markets/{slug}                  one market: zone names and a map viewport
 //	GET  /api/customer/v1/geo/locate?latitude=&longitude=     the geographic context of one point
-//	POST /internal/v1/geography/markets                       every listed market, for Customer Management in Express
+//	POST /internal/v1/geography/markets                       every listed market, for the hero promotions in Express
 //
 // Geography answers WHERE: which market and zone hold a point, and the
 // geographic destination policy there (§5.2 without an outlet). It does not
@@ -294,8 +294,8 @@ type noBody struct{}
 func (*noBody) Validate() []httpx.FieldError { return nil }
 
 // InternalMarkets serves POST /internal/v1/geography/markets {}: every listed
-// market. Customer Management in Express resolves a customer's chosen markets
-// and an address's market through this, never through Geography's tables.
+// market. Express's hero promotions name a market by this, never through
+// Geography's tables.
 func (h *Handlers) InternalMarkets(w http.ResponseWriter, r *http.Request) error {
 	var b noBody
 	if err := policy.DecodeStrict(w, r, &b); err != nil {

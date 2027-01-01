@@ -478,7 +478,6 @@ CREATE TABLE "ConsumerAccount" (
   "externalAuthId" text NOT NULL,
   "email" text NOT NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "countryId" text NULL,
   "deletedAt" timestamp(3) NULL,
   -- The name as it was kept before firstName and lastName. Never written any more:
   -- it is the original of a name that could not be told apart safely.
@@ -538,16 +537,28 @@ CREATE TABLE "ConsumerAddress" (
   "addressLine2" text NULL,
   "city" text NOT NULL,
   "postalCode" text NULL,
+  -- Where the pin is, as Geography placed it when it was last set.
   "countryId" text NOT NULL,
   "latitude" double precision NOT NULL,
   "longitude" double precision NOT NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  -- The version an edit says it was made from.
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  -- What the courier should know, as the customer wrote it.
+  "deliveryInstructions" text NULL,
   PRIMARY KEY ("id"),
-  CONSTRAINT "ConsumerAddress_consumerAccountId_fkey" FOREIGN KEY ("consumerAccountId") REFERENCES "ConsumerAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE
+  CONSTRAINT "ConsumerAddress_consumerAccountId_fkey" FOREIGN KEY ("consumerAccountId") REFERENCES "ConsumerAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
+  -- Hand-written (ADR-0006 §6).
+  CONSTRAINT "ConsumerAddress_latitude_check" CHECK ("latitude" BETWEEN -90 AND 90),
+  CONSTRAINT "ConsumerAddress_longitude_check" CHECK ("longitude" BETWEEN -180 AND 180)
 );
 -- Create index "ConsumerAddress_consumerAccountId_idx" to table: "ConsumerAddress"
 CREATE INDEX "ConsumerAddress_consumerAccountId_idx" ON "ConsumerAddress" ("consumerAccountId");
+-- Create index "ConsumerAddress_countryId_idx" to table: "ConsumerAddress"
+CREATE INDEX "ConsumerAddress_countryId_idx" ON "ConsumerAddress" ("countryId");
+-- Create index "ConsumerAddress_id_consumerAccountId_key" to table: "ConsumerAddress"
+-- What a market's default address points at, so that it is the same customer's.
+CREATE UNIQUE INDEX "ConsumerAddress_id_consumerAccountId_key" ON "ConsumerAddress" ("id", "consumerAccountId");
 -- Create "ConsumerMarket" table
 CREATE TABLE "ConsumerMarket" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
@@ -558,9 +569,13 @@ CREATE TABLE "ConsumerMarket" (
   "lastSelectedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  -- When the customer chose the market themselves. Null: the row is only here for
+  -- the default address of a market they have an address in, and goes with the last.
+  "chosenAt" timestamp(3) NULL,
   PRIMARY KEY ("id"),
   CONSTRAINT "ConsumerMarket_consumerAccountId_fkey" FOREIGN KEY ("consumerAccountId") REFERENCES "ConsumerAccount" ("id") ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT "ConsumerMarket_defaultAddressId_fkey" FOREIGN KEY ("defaultAddressId") REFERENCES "ConsumerAddress" ("id") ON UPDATE CASCADE ON DELETE SET NULL
+  -- The same customer's. Whoever deletes an address clears it here first.
+  CONSTRAINT "ConsumerMarket_defaultAddressId_consumerAccountId_fkey" FOREIGN KEY ("defaultAddressId", "consumerAccountId") REFERENCES "ConsumerAddress" ("id", "consumerAccountId") ON UPDATE CASCADE ON DELETE NO ACTION
 );
 -- Create index "ConsumerMarket_marketplaceAreaId_idx" to table: "ConsumerMarket"
 CREATE INDEX "ConsumerMarket_marketplaceAreaId_idx" ON "ConsumerMarket" ("marketplaceAreaId");
@@ -2587,6 +2602,7 @@ CREATE UNIQUE INDEX "MarketplaceArea_id_countryId_key" ON "MarketplaceArea" ("id
 -- retired, never deleted, and a retired area simply stops being listed, so
 -- the customer's row is dropped from "Your cities" on read, not by a cascade.
 -- Declared here, after the table it references.
+ALTER TABLE "ConsumerAddress" ADD CONSTRAINT "ConsumerAddress_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 ALTER TABLE "ConsumerMarket" ADD CONSTRAINT "ConsumerMarket_marketplaceAreaId_fkey" FOREIGN KEY ("marketplaceAreaId") REFERENCES "MarketplaceArea" ("id") ON UPDATE CASCADE ON DELETE RESTRICT;
 
 -- A MARKET-scoped hero promotion (Marketing) names its market, a

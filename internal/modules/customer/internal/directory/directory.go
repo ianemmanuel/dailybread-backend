@@ -246,8 +246,11 @@ type detail struct {
 	// HoldsBackNewAccounts: a new account with this one's verified email starts
 	// suspended.
 	HoldsBackNewAccounts bool `json:"holdsBackNewAccounts"`
-	// Markets are those they chose, of the ones the admin sees.
-	Markets []ref `json:"markets"`
+	// Markets are those they chose or have an address in, and SavedAddressCount how many
+	// addresses they have, both of what the admin sees and no more. What an address says
+	// is nobody's here.
+	Markets           []ref `json:"markets"`
+	SavedAddressCount int   `json:"savedAddressCount"`
 	// RecreatedFrom is the suspended account this one came back from, and
 	// RecreatedAs those that came back from it. Null and empty but for a global admin.
 	RecreatedFrom *related     `json:"recreatedFrom"`
@@ -267,6 +270,42 @@ func (h *Handlers) find(ctx context.Context, a admin, id string) (sqlc.ConsumerA
 	return c, in, err
 }
 
+// presence is which markets the customer is in and how many addresses they have, as far
+// as the admin sees. A market's admin is told of none outside it, not even that there
+// are any; a country's counts the addresses of a market that closed.
+func (h *Handlers) presence(ctx context.Context, s iam.Scope, in reach, id string) (areas []string, addresses int, err error) {
+	if areas, err = h.Store.Q.ChosenMarkets(ctx, sqlc.ChosenMarketsParams{ID: id, Everywhere: in.everywhere, Areas: in.areas}); err != nil {
+		return nil, 0, err
+	}
+	countries, oneMarket := in.countries, !in.everywhere && !s.IsCountryWide()
+	if oneMarket {
+		countries = []string{s.MarketCountryID()}
+	}
+	rows, err := h.Store.Q.AddressPlaces(ctx, sqlc.AddressPlacesParams{ID: id, Everywhere: in.everywhere, Countries: countries})
+	if err != nil || len(rows) == 0 {
+		return areas, 0, err
+	}
+	points := make([]geography.EvalPoint, len(rows))
+	for i, d := range rows {
+		points[i] = geography.EvalPoint{Latitude: d.Latitude, Longitude: d.Longitude}
+	}
+	where, err := h.Geography.PointPolicy(ctx, points, time.Now())
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, p := range where {
+		area := p.Placement.MarketplaceAreaID
+		seen := area != "" && (in.everywhere || slices.Contains(in.areas, area))
+		if seen || !oneMarket {
+			addresses++
+		}
+		if seen && !slices.Contains(areas, area) {
+			areas = append(areas, area)
+		}
+	}
+	return areas, addresses, nil
+}
+
 // Get: GET /api/admin/v1/customers/accounts/{id}.
 func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 	ctx, a := r.Context(), adminOf(r)
@@ -274,7 +313,7 @@ func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	areas, err := h.Store.Q.ChosenMarkets(ctx, sqlc.ChosenMarketsParams{ID: c.ID, Everywhere: in.everywhere, Areas: in.areas})
+	areas, addresses, err := h.presence(ctx, a.scope, in, c.ID)
 	if err != nil {
 		return err
 	}
@@ -284,7 +323,7 @@ func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 	}
 	out := detail{person: personOf(c), EmailVerified: c.EmailVerified, UpdatedAt: httpx.Time(c.UpdatedAt.Time), DeletedAt: store.Time(c.DeletedAt),
 		SuspensionReason: store.Ptr(c.SuspensionReason), HoldsBackNewAccounts: c.SuspendedEmail.Valid && c.SuspendedEmailVerified,
-		Markets: []ref{}, RecreatedAs: []related{}}
+		Markets: []ref{}, SavedAddressCount: addresses, RecreatedAs: []related{}}
 	for _, id := range areas {
 		out.Markets = append(out.Markets, ref{id, names[id]})
 	}

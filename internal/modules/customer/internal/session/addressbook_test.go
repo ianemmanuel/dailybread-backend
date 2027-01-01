@@ -10,9 +10,6 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography"
 )
 
-// Ported from the Express backend's customer.markets.test.ts, plus the order
-// guarantees the byte-equal session depends on.
-
 // Listed markets (MarketplaceAreas), keyed by area id. The slugs are the
 // areas' own: a market is never a City.
 var listed = map[string]marketInfo{
@@ -23,7 +20,7 @@ var listed = map[string]marketInfo{
 func at(day int) time.Time { return time.Date(2026, 1, day, 0, 0, 0, 0, time.UTC) }
 
 func row(area string, isDefault bool, defaultAddress string, selected time.Time) marketRow {
-	return marketRow{areaID: area, isDefault: isDefault, defaultAddressID: defaultAddress, lastSelectedAt: selected}
+	return marketRow{areaID: area, chosen: true, isDefault: isDefault, defaultAddressID: defaultAddress, lastSelectedAt: selected}
 }
 
 func addr(id, area string, created time.Time) addressArea {
@@ -101,10 +98,23 @@ func TestMarketsDropAMarketNoLongerListed(t *testing.T) {
 	}
 }
 
+func TestMarketsOnlyLookedAtAreNotTheirs(t *testing.T) {
+	looked := marketRow{areaID: "mba", lastSelectedAt: at(9)}
+	r := resolveMarkets([]marketRow{looked, row("nbo", false, "", at(1))}, nil, listed)
+	if !reflect.DeepEqual(slugs(r), []string{"nairobi-central"}) || r.defaultAreaID != "nbo" {
+		t.Fatalf("%v %s", slugs(r), r.defaultAreaID)
+	}
+	// With an address there it is, and says it was not chosen.
+	r = resolveMarkets([]marketRow{looked}, []addressArea{addr("a", "mba", at(1))}, listed)
+	if len(r.markets) != 1 || r.markets[0].IsChosen || r.markets[0].AddressCount != 1 {
+		t.Fatalf("%+v", r.markets)
+	}
+}
+
 func TestMarketsCountAddressesPerMarket(t *testing.T) {
 	r := resolveMarkets([]marketRow{row("mba", false, "", at(1))},
 		[]addressArea{addr("a", "nbo", at(1)), addr("b", "nbo", at(2))}, listed)
-	by := map[string]market{}
+	by := map[string]Market{}
 	for _, m := range r.markets {
 		by[m.MarketplaceAreaID] = m
 	}
@@ -133,11 +143,11 @@ func TestMarketKeyOrderIsExpress(t *testing.T) {
 	r := resolveMarkets([]marketRow{row("nbo", true, "", at(1))}, nil, listed)
 	b, _ := json.Marshal(r.markets[0])
 	want := `{"marketplaceAreaId":"nbo","slug":"nairobi-central","name":"Nairobi Central","countryId":"ke",` +
-		`"isDefault":true,"defaultAddressId":null,"addressCount":0,"lastSelectedAt":"2026-01-01T00:00:00.000Z"}`
+		`"isDefault":true,"isChosen":true,"defaultAddressId":null,"addressCount":0,"lastSelectedAt":"2026-01-01T00:00:00.000Z"}`
 	if string(b) != want {
 		t.Fatalf("got  %s\nwant %s", b, want)
 	}
-	a, _ := json.Marshal(address{Market: &addressMarket{ID: "nbo", Slug: "nairobi-central", Name: "Nairobi Central"}})
+	a, _ := json.Marshal(Address{Market: &AddressMarket{ID: "nbo", Slug: "nairobi-central", Name: "Nairobi Central"}})
 	if want := `"serviceability":{"status":"","isEligible":false,"marketplaceAreaId":null,"marketName":null,"zoneName":null,"countryId":null},` +
 		`"market":{"id":"nbo","slug":"nairobi-central","name":"Nairobi Central"}}`; !strings.HasSuffix(string(a), want) {
 		t.Fatalf("address ends %s", a)

@@ -1,8 +1,7 @@
 // Package customer is the Customer module: a customer's profile and whether they
 // may use DailyBread, the customer session's reads (Go ADR-0002 §3.1), what the
-// storefront asks about a saved address, and the ERP's customers
-// (docs/customer/customer.md). Addresses and chosen markets are read here and still
-// written by Express (Part 2).
+// storefront asks about a saved address, their addresses and chosen markets, and the
+// ERP's customers (docs/customer/customer.md).
 //
 // This root package is the module's contract and wiring only (Go ADR-0001
 // rule 1); the implementation is under internal/.
@@ -13,6 +12,7 @@ import (
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer/internal/directory"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer/internal/names"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer/internal/places"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer/internal/profile"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer/internal/session"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer/internal/standing"
@@ -34,6 +34,7 @@ type Module struct {
 	sessions  *session.Contributor
 	store     *store.Store
 	profile   profile.Handlers
+	places    places.Handlers
 	directory directory.Handlers
 }
 
@@ -64,10 +65,13 @@ func (*Module) AddressPin(ctx context.Context, db DB, customerID, addressID stri
 // customer surface puts it.
 func Describe(p geography.PointResult) Serviceability { return session.Describe(p) }
 
-// New returns the module over db (a pool, or a transaction in tests).
-func New(db store.TxDB, geo Geography) *Module {
+// New returns the module over db (a pool, or a transaction in tests). supportEmail is
+// who a suspended customer is told to ask.
+func New(db store.TxDB, geo Geography, supportEmail string) *Module {
 	s := store.New(db)
-	return &Module{sessions: session.New(db, geo), store: s, profile: profile.Handlers{Store: s}, directory: directory.Handlers{Store: s, Geography: geo}}
+	return &Module{sessions: session.New(db, geo), store: s, profile: profile.Handlers{Store: s},
+		places:    places.Handlers{Store: s, Geography: geo, SupportEmail: supportEmail},
+		directory: directory.Handlers{Store: s, Geography: geo}}
 }
 
 // UseAdmins sets who answers the admins' names.
@@ -85,11 +89,17 @@ func (m *Module) ImportNames(ctx context.Context, from names.Source, apply bool)
 // Name implements app.Module.
 func (*Module) Name() string { return "customer" }
 
-// RegisterRoutes implements app.Module. Express still serves the address and
-// chosen-market routes; IAM serves the session.
+// RegisterRoutes implements app.Module. IAM serves the session.
 func (m *Module) RegisterRoutes(r httpx.Routes) {
 	r.Customer.Handle("GET /api/customer/v1/me", auth.Required, m.profile.Get)
 	r.Customer.Handle("PATCH /api/customer/v1/me", auth.Required, m.profile.Update)
+	r.Customer.Handle("GET /api/customer/v1/addresses", auth.Required, m.places.List)
+	r.Customer.Handle("POST /api/customer/v1/addresses", auth.Required, m.places.Create)
+	r.Customer.Handle("PUT /api/customer/v1/addresses/{id}", auth.Required, m.places.Update)
+	r.Customer.Handle("DELETE /api/customer/v1/addresses/{id}", auth.Required, m.places.Delete)
+	r.Customer.Handle("PATCH /api/customer/v1/addresses/{id}/default", auth.Required, m.places.SetDefault)
+	r.Customer.Handle("PUT /api/customer/v1/markets/{slug}", auth.Required, m.places.Choose)
+	r.Customer.Handle("DELETE /api/customer/v1/markets/{slug}", auth.Required, m.places.Remove)
 
 	const p = " /api/admin/v1/customers"
 	read := iam.Permission(iam.PermCustomersProfilesRead)

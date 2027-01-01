@@ -28,7 +28,7 @@ Geography is the **only evaluator** of the geography rules and the sole writer o
 - City counts: `CityOutlets` and `CityDocumentTypes`.
 - Compliance: `DocumentTypeCounts` per country, for the country launch checklist.
 - Finance: the **temporary** read-only copy of the Express backend's financial readiness and payment-method counts (ADR-0003 decision 10; see `../CLAUDE.md` layout).
-- The customer session (`customer/internal/session`) copies point policy for an address's serviceability. Its `ConsumerMarket` is keyed by `marketplaceAreaId`, resolved against Geography's `ListedMarkets` and each pin's placement. No City is read.
+- Customer Management (`customer/internal/session`, `internal/places`) copies point policy for an address's serviceability, and reads it in its own transaction when an address is saved (`PointPolicyIn`, `ListedMarketsIn`). Its `ConsumerMarket` is keyed by `marketplaceAreaId`, resolved against Geography's `ListedMarkets` and each pin's placement. No City is read.
 
 ## Admin scope (ADR-0003 §18, ADR-0002 §7)
 
@@ -45,7 +45,7 @@ A MARKET admin writes no geography. The list routes return `canCreate`, the crea
 - **Merchant:** P7 (`@goCountryReads`); `/api/merchant/v1/geography/{cities,coverage,placement}` (`@goMerchantGeography`, GET only).
 - **Customer:** `/api/customer/v1/geo/{markets,markets/*,locate}` (`@goCustomerGeography`, GET only).
 - **Internal** (`r.Internal`, never routed by the gateway; Express reaches them only through `apps/backend/src/lib/geography/client.ts`):
-  - `/internal/v1/geography/{registration-eligibility,point-policy}`: the evaluation. `delivery-policy` and `market` ended with Express's customer pages (menu Part 3): Go's Delivery and storefront modules ask in process;
+  - `/internal/v1/geography/{registration-eligibility,point-policy}`: the evaluation. `delivery-policy` and `market` ended with Express's customer pages (menu Part 3): Go's Delivery and storefront modules ask in process. Customer Management stopped asking over HTTP in its Part 2; `point-policy` stays for Express's offers (outlet clocks) and `markets` for its hero promotions;
   - `/internal/v1/geography/markets`: every listed market, for the customer's markets.
 
 ## Testing notes

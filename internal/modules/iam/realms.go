@@ -207,3 +207,9 @@ type pgDirectory struct {
 func registerOutboxHandlers(o *outbox.Outbox, adminWrites *identity.Writes) {
 	identity.RegisterRevocation(o, adminWrites.Clerk)
 }
+
+// CustomerRefusal is what a customer whose account has this status is told; nil when
+// they may go on. For a write that checks again once it holds the account.
+func CustomerRefusal(status, supportEmail string) error {
+	return customer.Refusal(status, supportEmail)
+}

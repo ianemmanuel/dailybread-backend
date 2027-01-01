@@ -1,4 +1,4 @@
-h1:yIoiz2HRWx5j2pMHaBaNWtjncJoGrsqytj6FBPG7q4A=
+h1:IXUcHOyJBbsNjDby+4cecUn8Ycok8lkQHg7KBcqya6w=
 20261203130018_baseline.sql h1:lGJkd+urkDnpMkU32ZOmMZQ0JQqjcN2y14nLn/GAa2s=
 20261203163000_id_and_updated_at_defaults.sql h1:etFGk2Shx/RcICh9/+DOOeUD7iuIK/fh3L8EHg5ZyQU=
 20261204183815_iam_webhooks.sql h1:TNePJytWVPMRkPW3cecGMgYsaHMkm9a9QHyLCnem85w=
@@ -28,3 +28,5 @@ h1:yIoiz2HRWx5j2pMHaBaNWtjncJoGrsqytj6FBPG7q4A=
 20261229135716_dish_type_names.sql h1:OYOJSgkNgSc9izm4ggA8U0dgqfNFyvS4hVRfekOZ744=
 20261229151135_catalogue_legacy_drop.sql h1:iZMBo/OtwsgYCx+uXpdnSygslHhBWntX8g2ZHxZHFs0=
 20261231114525_customer_foundation.sql h1:toiRWjeCEvBcEL5DW4MVKvgSRW4Vuw3mj7xuHaCho1g=
+20270101184155_customer_addresses.sql h1:geWMLrf/++5QwL1joCfnljLwmLgEQWwbcC9b6IHGecM=
+20270101184300_customer_country_retired.sql h1:47rtJ+bPbHtzaD1BIzbYEfd/dgoQDOzcJvGKFIZJsBs=

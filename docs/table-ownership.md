@@ -20,7 +20,7 @@ cutover.
 | `AdminUser`, `AdminUserScope`, `AdminUserPermission`, `AdminPermissionSetup` | iam | **Go (iam), sole writer** (below) | 8F-2 cutover |
 | `AdminPermission`, `AdminRole`, `AdminRolePermission` (+ the super admins' grants, the system `AdminUser`) | iam (catalog) | **Go (iam), sole writer**: `cmd/admincatalog sync -apply` | 8F-2 cutover |
 | `MerchantUser` | iam (principal; see the exception below) | Express | 8C (read) |
-| `ConsumerAccount` | iam (principal) and customer (names, phone, suspension) | **Go** (iam, customer), and Express for `countryId` alone until Customer Part 2; the columns are below | Customer Part 1 |
+| `ConsumerAccount` | iam (principal) and customer (names, phone, suspension) | **Go** (iam, customer); the columns are below. Express writes none of it | Customer Parts 1 and 2 |
 | `ClerkWebhookEvent` | iam (the webhook inbox) | Go only | 8E |
 | `OutboxMessage` | platform/outbox (generic; each module owns its topics; iam: the admin Clerk revocations; geography: `geography.country.changed`, `geography.marketplace_area.changed`, `geography.operational_zone.changed`, `geography.restriction.changed`, `geography.outlets.left_outside` (slice 9)) | Go only | recon 05 PR B |
 | `AuditLog` | (audit; Express) | Express; **Go appends only**: system entries (below), the admin identity writes (8F-2), the Country writes (geography slice 4), the MarketplaceArea writes (slice 5), every catalogue write, a merchant's own in `merchantUserId` (menu Part 1), a customer's own in `consumerAccountId` (Customer Part 1) | 8E |
@@ -51,7 +51,7 @@ cutover.
 | `MarketplaceArea`, `GeographyRevision` | geography (`geography/internal/store`, `queries/areas.sql`) | **Go only** writes them (`marketplace-area-writes.guard.test.ts`). `GeographyRevision` is append-only (`TestGeographyRevisionIsAppendOnly`). **Reads outside Geography (slice 13):** IAM reads `MarketplaceArea` (`id`, `countryId`, `name`, `authorizedAt`, `retiredAt`) to resolve, assign and label a MARKET admin scope; Express reads the same `countryId`, `authorizedAt`, `retiredAt` (and nothing else) in `loadAdminUser` to revalidate a MARKET scope on every request. Neither ever decides a geography rule from it | geography slices 5, 13 |
 | `OperationalZone` | geography (`geography/internal/store`, `queries/zones.sql`) | **Go only**; no Express code reads or writes it (`operational-zone-writes.guard.test.ts`). It replaced the legacy `Zone`, dropped in slice 12 | geography slice 6 |
 | `GeographicRestriction` | geography (`geography/internal/store`, `queries/restrictions.sql`) | **Go only**; no Express code reads or writes it (`geographic-restriction-writes.guard.test.ts`). Rows are never deleted (`TestGeographicRestrictionsAreNeverDeleted`); history is `GeographyRevision` (entityType `RESTRICTION`) | geography slice 7 |
-| `ConsumerAddress`, `ConsumerMarket` | customer (read; the storefront asks it for the pin of a customer's own address) | Express | 8D (read) |
+| `ConsumerAddress`, `ConsumerMarket` | customer (the storefront asks it for the pin of a customer's own address) | **Go** (customer) | Customer Part 2 |
 | `MerchantType`, `MerchantTypeCountry` | merchant (read through `CountriesOfferingMerchantTypes`, `MerchantTypeLinkCounts`; `MerchantAccount` through `MerchantAccountCounts`, `ActiveMerchantAccountCount`) | Express | geography slice 3 (read) |
 | `CountryPaymentMethod`, `CountryFinancialConfig`, `CountryProviderAccount`, `PaymentProvider`, `PaymentMethod`, `Currency` | finance (**TEMPORARY**, below) | Express | geography slice 3 (read) |
 
@@ -124,7 +124,7 @@ Express writes move.
 | Table | Go writes (IAM, from 8E) | Express keeps writing | Notes |
 |---|---|---|---|
 | `MerchantUser` | create; `externalAuthId`, `email`, `isDeleted`, `clerkUpdatedAt` | none since merchant Part 1: the ERP ban is now `MerchantAccount.status` BANNED, written by Go (merchant PLAN 1.6). `isBanned`, `banReason`, `bannedAt`, `isActive` keep bans recorded before and are only read | Go's `user.deleted` sets `isDeleted`, never `isActive` |
-| `ConsumerAccount` | create (incl. the initial names and `phone`); `externalAuthId`, `email`, `emailVerified`, `deletedAt`, `clerkUpdatedAt`; `status` **only** to `DELETED`, conditionally (`WHERE status <> 'DELETED'`) | `countryId` only, with a first address (`customer-writes.guard.test.ts`) | Go's customer module (`customer/internal/store`) writes the rest: `firstName`, `lastName`, `phone`, `suspendedAt`, `suspensionReason`, `suspendedEmail`, `suspendedEmailVerified`, `recreatedFromId`, and `status` between `ACTIVE` and `SUSPENDED`, on a row it has locked. `fullName` has no writer |
+| `ConsumerAccount` | create (incl. the initial names and `phone`); `externalAuthId`, `email`, `emailVerified`, `deletedAt`, `clerkUpdatedAt`; `status` **only** to `DELETED`, conditionally (`WHERE status <> 'DELETED'`) | nothing (`customer-writes.guard.test.ts`) | Go's customer module (`customer/internal/store`) writes the rest: `firstName`, `lastName`, `phone`, `suspendedAt`, `suspensionReason`, `suspendedEmail`, `suspendedEmailVerified`, `recreatedFromId`, and `status` between `ACTIVE` and `SUSPENDED`, on a row it has locked. `fullName` has no writer |
 
 ## Go only: the admin identity tables and the catalog (8F-2 cutover, 2026-12-05)
 
@@ -166,8 +166,9 @@ column outside the "Go writes" lists, and `TestConsumerAccountSharedRules`
 fails if an UPDATE sets a name or `phone`, or sets `status` to anything
 but `DELETED`, or deletes without `WHERE status <> 'DELETED'`. The customer
 module's columns are held by `TestWritesOnlyItsColumns`
-(`customer/internal/store`), and Express's one column by DailyBread's
-`customer-writes.guard.test.ts`.
+(`customer/internal/store`), the only queries in Go that write `ConsumerAddress`
+and `ConsumerMarket`. DailyBread's `customer-writes.guard.test.ts`
+holds that Express writes none of the three.
 
 ## Merchant Management Part 1: column-split writers (interim, PLAN G-1)
 
