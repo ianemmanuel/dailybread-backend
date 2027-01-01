@@ -1,6 +1,6 @@
 # Customer Management (`internal/modules/customer`)
 
-Module reference: what runs today. Part 1 moved the customer's own account here from Express: names and phone, suspension, and what the ERP sees of customers. Part 2 moved their addresses and markets. The Customer Management architecture documents (V1.0 and V1.1) are kept by the product owner and are not committed to this repository. For what is built, the decisions recorded here and in Go ADR-0002 are the reference.
+Module reference: what runs today. Part 1 moved the customer's own account here from Express: names and phone, suspension, and what the ERP sees of customers. Part 2 moved their addresses and markets. The Customer Management architecture documents (V1.0, V1.1 and, for Part 2, V1.2) are kept by the product owner and are not committed to this repository. For what is built, the decisions recorded here and in Go ADR-0002 are the reference.
 
 A customer is one global account (`ConsumerAccount`), the same in every country. The account comes from the token, never from the request.
 
@@ -53,7 +53,6 @@ Customer App (`auth.Required`, customer realm):
 |---|---|
 | `GET /api/customer/v1/me` | The account: `id`, `email`, `firstName`, `lastName`, `fullName`, `phone`, `status`, `updatedAt`. The session's `customer` is the same object |
 | `PATCH /api/customer/v1/me` | `firstName`, `lastName`, `phone`, `expectedUpdatedAt`. What is left out stays; null or `""` clears. 400 `VALIDATION_ERROR` · `NO_CHANGES` · `MISSING_FIELDS`, 409 `PROFILE_CHANGED` |
-
 | `GET /api/customer/v1/addresses` | Every address, newest first, each with its market and today's serviceability |
 | `POST /api/customer/v1/addresses` | `label`, `addressLine1`\*, `addressLine2`, `city`\*, `postalCode`, `deliveryInstructions`, `latitude`\*, `longitude`\*, `isDefault`. 201; or 200 with the one already saved |
 | `PUT /api/customer/v1/addresses/{id}` | The same fields, **the whole address as it is to be**, and `expectedUpdatedAt`\* |
@@ -114,7 +113,7 @@ Decided here, before anything is searched, counted or paged:
 - An address counts for its country's admins also after its market closed.
 - **One customer's page** shows the markets they chose or have an address in and how many addresses they saved (`savedAddressCount`), both only as far as the asking admin's own area. It never shows an address: no label, line, instruction or point.
 - Anybody else's id is 404, the same as one that does not exist. A visible customer whom the admin may not suspend is 403 `CUSTOMER_SCOPE_FORBIDDEN`.
-- **The lookup** is the one way past the scope: the whole email or the whole phone number, never part of one. It shows who that is and how they stand, says whether the admin may open them, and is audited before it answers. A phone number is not unique, so it may find up to five.
+- **The lookup** is the one way past the scope: the whole email or the whole phone number, never part of one. It shows who that is and how they stand, says whether the admin may open them, and is audited before it answers. A phone number is not unique, so it may find up to five. A deleted account is never found this way; a global admin finds it in the list, by status.
 - Orders will be a further connection when they exist.
 
 ## Audit
