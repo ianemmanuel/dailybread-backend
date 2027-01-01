@@ -150,7 +150,7 @@ Every read is live. The customer app keeps a page for up to 60 seconds. Publishi
 
 ## What Express keeps
 
-Customer accounts, addresses, chosen markets and the hero promotion; **writing** offers (merchant and ERP) and their lifecycle labels; **writing** tax settings and categories. For those pages it keeps small copies of how an offer and a rate read (below). It prices nothing for customers and decides nothing about availability.
+The hero promotion; **writing** offers (merchant and ERP) and their lifecycle labels; **writing** tax settings and categories. For those pages it keeps small copies of how an offer and a rate read (below). It prices nothing for customers and decides nothing about availability.
 
 ## Fixtures
 
