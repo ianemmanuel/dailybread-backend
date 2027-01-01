@@ -43,9 +43,9 @@ type shoppers struct {
 	clock int64
 }
 
-func newShoppers(t *testing.T) *shoppers {
+func newShoppers(t *testing.T, pool ...string) *shoppers {
 	t.Helper()
-	s := &shoppers{cfx: newCfx(t), customers: iamtest.NewInstance("customer"), users: map[string]obj{}, clock: 1000,
+	s := &shoppers{cfx: newCfx(t, pool...), customers: iamtest.NewInstance("customer"), users: map[string]obj{}, clock: 1000,
 		secret: "whsec_" + base64.StdEncoding.EncodeToString([]byte(strings.Repeat("c", 32)))}
 	t.Cleanup(s.customers.Close)
 	clerk := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -516,10 +516,12 @@ func TestAdminsSeeCustomersWhereTheyAre(t *testing.T) {
 		s.exec(`INSERT INTO "ConsumerAddress" ("consumerAccountId","addressLine1","city","countryId","latitude","longitude") VALUES ($1,'1 Way','X',$2,-1.5,$3)`, w.id, country, lng)
 	}
 	chose := func(w who, areaID string) {
-		s.exec(`INSERT INTO "ConsumerMarket" ("consumerAccountId","marketplaceAreaId") VALUES ($1,$2)`, w.id, areaID)
+		s.exec(`INSERT INTO "ConsumerMarket" ("consumerAccountId","marketplaceAreaId","chosenAt") VALUES ($1,$2,now())`, w.id, areaID)
 	}
 	nobody := s.joins("u_nobody", "No", "Body", "nobody@example.test") // no address, no market
-	s.exec(`UPDATE "ConsumerAccount" SET "countryId"=$2, "phone"='+254700000111' WHERE "id"=$1`, nobody.id, s.country)
+	s.exec(`UPDATE "ConsumerAccount" SET "phone"='+254700000111' WHERE "id"=$1`, nobody.id)
+	// A market they only looked at, kept from when that was recorded, shows them to nobody.
+	s.exec(`INSERT INTO "ConsumerMarket" ("consumerAccountId","marketplaceAreaId") VALUES ($1,$2)`, nobody.id, here)
 	pinned := s.joins("u_pinned", "Pin", "Ned", "pinned@example.test") // an address in here, not chosen
 	address(pinned, s.country, 36.5)
 	chooser := s.joins("u_chooser", "", "", "chooser@example.test") // chose there, no address
@@ -577,9 +579,28 @@ func TestAdminsSeeCustomersWhereTheyAre(t *testing.T) {
 	open(mine, pinned, 200)
 	// Only the markets the admin has are named.
 	chose(both, abroad)
-	if m := list(s.get(country, custAdmin+"/accounts/"+both.id), "markets"); len(m) != 1 || m[0]["id"] != here {
-		t.Fatalf("%v", m)
+	// So is how many addresses there are: those elsewhere are not hinted at.
+	address(both, s.country, 30.5)
+	address(both, s.country, 36.5)
+	address(both, s.country, 50) // in a market that closed, or none
+	in := func(w who, addresses float64, markets ...string) {
+		t.Helper()
+		d, got := s.get(w, custAdmin+"/accounts/"+both.id), []string{}
+		for _, m := range list(d, "markets") {
+			got = append(got, id(m))
+		}
+		slices.Sort(got)
+		slices.Sort(markets)
+		if d["savedAddressCount"] != addresses || !slices.Equal(got, markets) {
+			t.Fatalf("%v addresses in %v, want %v in %v", d["savedAddressCount"], got, addresses, markets)
+		}
+		if raw, _ := json.Marshal(d); strings.Contains(string(raw), "1 Way") || strings.Contains(string(raw), "latitude") {
+			t.Fatalf("an address is shown: %s", raw)
+		}
 	}
+	in(mine, 1, here)
+	in(country, 3, here, there)
+	in(global, 4, here, there, abroad)
 	s.want(s.call(s.admin("", iam.PermMerchantsAccountsRead), "GET", custAdmin+"/accounts", nil), 403, "FORBIDDEN")
 
 	// Somebody got in touch: exactly them, whoever they are, and it is on record.

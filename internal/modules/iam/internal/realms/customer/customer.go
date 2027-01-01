@@ -42,13 +42,24 @@ var (
 
 // ErrSuspended is what a suspended customer is told: that they are, and who to
 // ask. Never why: the reason is the platform's own, so nothing here may take it.
-// Express says the same words (loadCustomerContext.ts).
 func ErrSuspended(supportEmail string) error {
 	who := supportEmail
 	if who == "" {
 		who = "DailyBread support"
 	}
 	return httpx.NewError(http.StatusForbidden, "CUSTOMER_SUSPENDED", "Your DailyBread account is suspended. If you think this is a mistake, contact "+who+".")
+}
+
+// Refusal is what a customer whose account has this status is told; nil when they may
+// go on.
+func Refusal(status, supportEmail string) error {
+	switch status {
+	case "ACTIVE":
+		return nil
+	case "SUSPENDED":
+		return ErrSuspended(supportEmail)
+	}
+	return ErrDeleted
 }
 
 // Resolver is the customer realm's core.Resolver.
@@ -80,12 +91,12 @@ func (r *Resolver) Resolve(ctx context.Context, extID string) (*core.Actor, erro
 		logger.FromContext(ctx).Warn("No consumer account for a verified customer token", slog.String("externalAuthId", extID))
 		return nil, ErrPending
 	}
-	if rec.Status == "DELETED" || rec.Deleted {
+	if rec.Deleted {
 		return nil, ErrDeleted
 	}
-	if rec.Status == "SUSPENDED" {
-		logger.FromContext(ctx).Warn("Blocked request — customer suspended", slog.String("consumerId", rec.ID))
-		return nil, ErrSuspended(r.supportEmail)
+	if err := Refusal(rec.Status, r.supportEmail); err != nil {
+		logger.FromContext(ctx).Warn("Blocked request: customer "+rec.Status, slog.String("consumerId", rec.ID))
+		return nil, err
 	}
 	return &core.Actor{ID: rec.ID, Email: rec.Email}, nil
 }

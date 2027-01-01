@@ -73,7 +73,7 @@ func newModules(d Deps) modules {
 		CityOutlets: m.merchant, CityDocumentTypes: m.compliance,
 		OSMUserAgent: d.Config.OSMUserAgent,
 	})
-	m.customer = customer.New(d.DB, m.geography)
+	m.customer = customer.New(d.DB, m.geography, d.Config.SupportEmail)
 	m.reasons = reasons.New(d.DB, reasonCountries{m.geography})
 	m.merchant.UseReasons(m.reasons)
 	m.catalogue.UseReasons(m.reasons)

@@ -7,21 +7,19 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer/internal/store/sqlc"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/geography"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/httpx"
 )
 
-// A port of loadAddressBook (customer.address.service.ts) and
-// resolveCustomerMarkets (customer.markets.ts). Each address's
-// serviceability is Geography's point policy for its pin, read on every
-// request and never stored (geography slice 10): Customer Management
-// composes it and decides nothing geographic itself.
+// The address book, put together. Each address's serviceability is Geography's point
+// policy for its pin, read on every request and never stored (geography slice 10):
+// this module composes it and decides nothing geographic itself.
 //
 // A market is a listed MarketplaceArea (Go ADR-0003 decision 1), never a
 // City. The customer's chosen markets (ConsumerMarket) are keyed by the area
 // id; an address belongs to the market Geography places its pin in, when that
-// market is listed. Both identities come from Geography: ListedMarkets for
-// the id, slug, name and country, PointPolicy for the pin's placement.
+// market is listed. Both identities come from Geography.
 
 // Statuses of an address's serviceability: ELIGIBLE, or the strongest of
 // Geography's destination reasons, or OUTSIDE_MARKETPLACE_AREA where no
@@ -34,7 +32,7 @@ const (
 
 // Serviceability is @repo/types' Serviceability: the geographic context of a
 // pin (Geography's destination eligibility, decision 5), never a delivery or
-// order decision. Keys in Express's order.
+// order decision.
 type Serviceability struct {
 	Status            string  `json:"status"`
 	IsEligible        bool    `json:"isEligible"`
@@ -44,121 +42,183 @@ type Serviceability struct {
 	CountryID         *string `json:"countryId"`
 }
 
-// addressMarket is the listed market (MarketplaceArea) a pin is placed in:
+// AddressMarket is the listed market (MarketplaceArea) a pin is placed in:
 // the market whose default address this address can be. Null when the pin is
 // in no listed market.
-type addressMarket struct {
+type AddressMarket struct {
 	ID   string `json:"id"`
 	Slug string `json:"slug"`
 	Name string `json:"name"`
 }
 
-// address is @repo/types' CustomerAddress.
-type address struct {
-	ID             string         `json:"id"`
-	Label          *string        `json:"label"`
-	AddressLine1   string         `json:"addressLine1"`
-	AddressLine2   *string        `json:"addressLine2"`
-	City           string         `json:"city"`
-	PostalCode     *string        `json:"postalCode"`
-	CountryID      string         `json:"countryId"`
-	Latitude       float64        `json:"latitude"`
-	Longitude      float64        `json:"longitude"`
-	IsDefault      bool           `json:"isDefault"`
-	CreatedAt      httpx.Time     `json:"createdAt"`
+// Address is @repo/types' CustomerAddress.
+type Address struct {
+	ID           string  `json:"id"`
+	Label        *string `json:"label"`
+	AddressLine1 string  `json:"addressLine1"`
+	AddressLine2 *string `json:"addressLine2"`
+	City         string  `json:"city"`
+	PostalCode   *string `json:"postalCode"`
+	// DeliveryInstructions are for whoever delivers.
+	DeliveryInstructions *string    `json:"deliveryInstructions"`
+	CountryID            string     `json:"countryId"`
+	Latitude             float64    `json:"latitude"`
+	Longitude            float64    `json:"longitude"`
+	IsDefault            bool       `json:"isDefault"`
+	CreatedAt            httpx.Time `json:"createdAt"`
+	// UpdatedAt is the version an edit sends back.
+	UpdatedAt      httpx.Time     `json:"updatedAt"`
 	Serviceability Serviceability `json:"serviceability"`
-	Market         *addressMarket `json:"market"`
+	Market         *AddressMarket `json:"market"`
 }
 
-// market is @repo/types' CustomerMarket.
-type market struct {
-	MarketplaceAreaID string      `json:"marketplaceAreaId"`
-	Slug              string      `json:"slug"`
-	Name              string      `json:"name"`
-	CountryID         string      `json:"countryId"`
-	IsDefault         bool        `json:"isDefault"`
-	DefaultAddressID  *string     `json:"defaultAddressId"`
-	AddressCount      int         `json:"addressCount"`
-	LastSelectedAt    *httpx.Time `json:"lastSelectedAt"`
+// Market is @repo/types' CustomerMarket.
+type Market struct {
+	MarketplaceAreaID string `json:"marketplaceAreaId"`
+	Slug              string `json:"slug"`
+	Name              string `json:"name"`
+	CountryID         string `json:"countryId"`
+	IsDefault         bool   `json:"isDefault"`
+	// IsChosen: they chose it themselves. Otherwise it is here for its addresses.
+	IsChosen         bool        `json:"isChosen"`
+	DefaultAddressID *string     `json:"defaultAddressId"`
+	AddressCount     int         `json:"addressCount"`
+	LastSelectedAt   *httpx.Time `json:"lastSelectedAt"`
 }
 
-type addressBook struct {
-	addresses         []address
-	markets           []market
-	defaultMarketSlug *string
-	defaultAddressID  *string
+// Kept is what is stored of a customer's addresses and markets.
+type Kept struct {
+	Addresses []sqlc.AddressRowsRow
+	Markets   []sqlc.MarketRowsRow
 }
 
-func (m *Contributor) addressBook(ctx context.Context, customerID string) (addressBook, error) {
-	rows, err := m.q.AddressRows(ctx, customerID)
-	if err != nil {
-		return addressBook{}, err
+// Read reads them on db.
+func Read(ctx context.Context, db DB, customerID string) (k Kept, err error) {
+	q := sqlc.New(db)
+	if k.Addresses, err = q.AddressRows(ctx, customerID); err != nil {
+		return k, err
 	}
-	marketRows, err := m.q.MarketRows(ctx, customerID)
-	if err != nil {
-		return addressBook{}, err
-	}
-	listed, err := m.geo.ListedMarkets(ctx)
-	if err != nil {
-		return addressBook{}, err
-	}
-	byID := make(map[string]marketInfo, len(listed))
-	for _, l := range listed {
-		byID[l.ID] = marketInfo{slug: l.Slug, name: l.Name, countryID: l.CountryID}
-	}
-	var policies []geography.PointResult
-	if len(rows) > 0 {
-		points := make([]geography.EvalPoint, len(rows))
-		for i, r := range rows {
-			points[i] = geography.EvalPoint{Latitude: r.Latitude, Longitude: r.Longitude}
-		}
-		if policies, err = m.geo.PointPolicy(ctx, points, m.now().UTC().Truncate(time.Millisecond)); err != nil {
-			return addressBook{}, err
-		}
-	}
+	k.Markets, err = q.MarketRows(ctx, customerID)
+	return k, err
+}
 
-	addresses := make([]address, 0, len(rows))
-	inputs := make([]addressArea, 0, len(rows))
-	for i, r := range rows {
-		var am *addressMarket
-		if id := policies[i].Placement.MarketplaceAreaID; id != "" {
-			if l, ok := byID[id]; ok {
-				am = &addressMarket{ID: id, Slug: l.slug, Name: l.name}
-			}
+// PointOf is where an address is.
+func PointOf(a sqlc.AddressRowsRow) geography.EvalPoint {
+	return geography.EvalPoint{Latitude: a.Latitude, Longitude: a.Longitude}
+}
+
+// Points are where the addresses are.
+func (k Kept) Points() []geography.EvalPoint {
+	out := make([]geography.EvalPoint, len(k.Addresses))
+	for i, a := range k.Addresses {
+		out[i] = PointOf(a)
+	}
+	return out
+}
+
+// Places is what Geography says of some points and which markets it lists, asked once:
+// a write is decided and answered from the same one.
+type Places struct {
+	listed map[string]marketInfo
+	at     map[geography.EvalPoint]geography.PointResult
+}
+
+// Locate asks Geography, on db.
+func Locate(ctx context.Context, db DB, geo Geography, points []geography.EvalPoint) (Places, error) {
+	markets, err := geo.ListedMarketsIn(ctx, db)
+	if err != nil {
+		return Places{}, err
+	}
+	p := Places{make(map[string]marketInfo, len(markets)), make(map[geography.EvalPoint]geography.PointResult, len(points))}
+	for _, l := range markets {
+		p.listed[l.ID] = marketInfo{slug: l.Slug, name: l.Name, countryID: l.CountryID}
+	}
+	if len(points) == 0 {
+		return p, nil
+	}
+	found, err := geo.PointPolicyIn(ctx, db, points, time.Now().UTC().Truncate(time.Millisecond))
+	if err != nil {
+		return Places{}, err
+	}
+	for i, r := range found {
+		p.at[points[i]] = r
+	}
+	return p, nil
+}
+
+// Of is a located point as customers are told it.
+func (p Places) Of(at geography.EvalPoint) Serviceability { return Describe(p.at[at]) }
+
+// Area is the market a located point is in, listed or not; "" for none.
+func (p Places) Area(at geography.EvalPoint) string { return p.at[at].Placement.MarketplaceAreaID }
+
+// Listed is the market a located point is in, when customers can browse it.
+func (p Places) Listed(at geography.EvalPoint) *AddressMarket {
+	id := p.Area(at)
+	if l, ok := p.listed[id]; ok && id != "" {
+		return &AddressMarket{ID: id, Slug: l.slug, Name: l.name}
+	}
+	return nil
+}
+
+// BySlug is the id of the listed market with the slug; "" for none.
+func (p Places) BySlug(slug string) string {
+	for id, l := range p.listed {
+		if l.slug == slug {
+			return id
 		}
-		addresses = append(addresses, address{
-			ID: r.ID, Label: text(r.Label), AddressLine1: r.AddressLine1, AddressLine2: text(r.AddressLine2),
-			City: r.City, PostalCode: text(r.PostalCode), CountryID: r.CountryId,
-			Latitude: r.Latitude, Longitude: r.Longitude,
-			CreatedAt: httpx.Time(r.CreatedAt.Time), Serviceability: Describe(policies[i]), Market: am,
-		})
-		areaID := ""
+	}
+	return ""
+}
+
+// Book is a customer's address book with its markets and defaults.
+type Book struct {
+	Addresses         []Address
+	Markets           []Market
+	DefaultMarketSlug *string
+	DefaultAddressID  *string
+}
+
+// Compose puts the book together. Every answer about it is made here, so a write never
+// answers with another default than the next read.
+func Compose(k Kept, places Places) Book {
+	addresses := make([]Address, 0, len(k.Addresses))
+	inputs := make([]addressArea, 0, len(k.Addresses))
+	for _, r := range k.Addresses {
+		at, areaID := PointOf(r), ""
+		am := places.Listed(at)
 		if am != nil {
 			areaID = am.ID
 		}
+		addresses = append(addresses, Address{
+			ID: r.ID, Label: text(r.Label), AddressLine1: r.AddressLine1, AddressLine2: text(r.AddressLine2),
+			City: r.City, PostalCode: text(r.PostalCode), DeliveryInstructions: text(r.DeliveryInstructions), CountryID: r.CountryId,
+			Latitude: r.Latitude, Longitude: r.Longitude,
+			CreatedAt: httpx.Time(r.CreatedAt.Time), UpdatedAt: httpx.Time(r.UpdatedAt.Time), Serviceability: places.Of(at), Market: am,
+		})
 		inputs = append(inputs, addressArea{id: r.ID, areaID: areaID, createdAt: r.CreatedAt.Time})
 	}
 
-	markets := make([]marketRow, 0, len(marketRows))
-	for _, r := range marketRows {
-		markets = append(markets, marketRow{areaID: r.MarketplaceAreaId, isDefault: r.IsDefault,
+	markets := make([]marketRow, 0, len(k.Markets))
+	for _, r := range k.Markets {
+		markets = append(markets, marketRow{areaID: r.MarketplaceAreaId, isDefault: r.IsDefault, chosen: r.ChosenAt.Valid,
 			defaultAddressID: r.DefaultAddressId.String, lastSelectedAt: r.LastSelectedAt.Time})
 	}
-	res := resolveMarkets(markets, inputs, byID)
+	res := resolveMarkets(markets, inputs, places.listed)
 
 	for i := range addresses {
 		areaID := inputs[i].areaID
 		addresses[i].IsDefault = areaID != "" && res.defaultAddressByArea[areaID] == addresses[i].ID
 	}
-	book := addressBook{addresses: addresses, markets: res.markets}
+	book := Book{Addresses: addresses, Markets: res.markets}
 	for _, mk := range res.markets {
 		if mk.MarketplaceAreaID == res.defaultAreaID {
-			book.defaultMarketSlug = &mk.Slug
-			book.defaultAddressID = mk.DefaultAddressID
+			book.DefaultMarketSlug = &mk.Slug
+			book.DefaultAddressID = mk.DefaultAddressID
 			break
 		}
 	}
-	return book, nil
+	return book
 }
 
 // Describe composes Geography's point policy for a pin into the address's
@@ -182,11 +242,11 @@ func Describe(r geography.PointResult) Serviceability {
 	return s
 }
 
-// ─── resolveCustomerMarkets ──────────────────────────────────────────────────
+// ─── Their markets ──────────────────────────────────────────────────
 
 type marketRow struct {
 	areaID, defaultAddressID string // "" for null
-	isDefault                bool
+	isDefault, chosen        bool
 	lastSelectedAt           time.Time
 }
 
@@ -198,21 +258,29 @@ type addressArea struct {
 type marketInfo struct{ slug, name, countryID string }
 
 type resolvedMarkets struct {
-	markets              []market
+	markets              []Market
 	defaultAreaID        string // "" for none
 	defaultAddressByArea map[string]string
 }
 
-// resolveMarkets is resolveCustomerMarkets, step for step. Every sort is
-// stable, as JavaScript's Array.prototype.sort is, so ties keep the order the
-// rows were loaded in.
+// resolveMarkets says which markets are the customer's and what is the default:
+//
+//   - a market's address: the one they set, else their newest there;
+//   - their market: the one they set, else the one they last chose or saved an address
+//     in, else that of their newest address. It is where signing in lands.
+//
+// A market customers can no longer browse is left out, and so is one that was never
+// chosen and has no address. Every sort is stable, so ties keep the order the rows
+// were loaded in.
 func resolveMarkets(rows []marketRow, addresses []addressArea, listed map[string]marketInfo) resolvedMarkets {
-	// rowByArea, in row order (a JS Map keeps insertion order; a later row for
-	// the same market replaces the value but keeps the first position).
+	inUse := map[string]bool{}
+	for _, a := range addresses {
+		inUse[a.areaID] = true
+	}
 	rowByArea := map[string]marketRow{}
 	var rowOrder []string
 	for _, r := range rows {
-		if _, ok := listed[r.areaID]; !ok {
+		if _, ok := listed[r.areaID]; !ok || !r.chosen && !inUse[r.areaID] {
 			continue
 		}
 		if _, seen := rowByArea[r.areaID]; !seen {
@@ -287,12 +355,12 @@ func resolveMarkets(rows []marketRow, addresses []addressArea, listed map[string
 		}
 	}
 
-	markets := make([]market, 0, len(areaIDs))
+	markets := make([]Market, 0, len(areaIDs))
 	for _, areaID := range areaIDs {
 		c := listed[areaID]
-		mk := market{
+		mk := Market{
 			MarketplaceAreaID: areaID, Slug: c.slug, Name: c.name, CountryID: c.countryID,
-			IsDefault: areaID == defaultAreaID, AddressCount: len(addressesByArea[areaID]),
+			IsDefault: areaID == defaultAreaID, IsChosen: rowByArea[areaID].chosen, AddressCount: len(addressesByArea[areaID]),
 		}
 		if id, ok := defaultAddressByArea[areaID]; ok {
 			mk.DefaultAddressID = &id
@@ -307,10 +375,9 @@ func resolveMarkets(rows []marketRow, addresses []addressArea, listed map[string
 	return resolvedMarkets{markets: markets, defaultAreaID: defaultAreaID, defaultAddressByArea: defaultAddressByArea}
 }
 
-// marketLess: the default first, then the most recently selected (ISO strings
-// compared, as Express compares them; a never-selected market's "" sorts last),
-// then the market name.
-func marketLess(a, b market) bool {
+// marketLess: the default first, then the most recently selected (a market never
+// selected last), then the market name.
+func marketLess(a, b Market) bool {
 	if a.IsDefault != b.IsDefault {
 		return a.IsDefault
 	}

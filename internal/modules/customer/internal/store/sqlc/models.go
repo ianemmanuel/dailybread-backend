@@ -59,7 +59,6 @@ type ConsumerAccount struct {
 	ExternalAuthId         string
 	Email                  string
 	CreatedAt              pgtype.Timestamp
-	CountryId              pgtype.Text
 	DeletedAt              pgtype.Timestamp
 	FullName               pgtype.Text
 	Phone                  pgtype.Text

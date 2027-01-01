@@ -35,26 +35,27 @@ func (q *Queries) AddressPin(ctx context.Context, arg AddressPinParams) (Address
 
 const addressRows = `-- name: AddressRows :many
 SELECT "id", "label", "addressLine1", "addressLine2", "city", "postalCode", "countryId",
-       "latitude", "longitude", "createdAt"
+       "latitude", "longitude", "deliveryInstructions", "createdAt", "updatedAt"
 FROM "ConsumerAddress"
 WHERE "consumerAccountId" = $1
-ORDER BY "createdAt" DESC
+ORDER BY "createdAt" DESC, "id"
 `
 
 type AddressRowsRow struct {
-	ID           string
-	Label        pgtype.Text
-	AddressLine1 string
-	AddressLine2 pgtype.Text
-	City         string
-	PostalCode   pgtype.Text
-	CountryId    string
-	Latitude     float64
-	Longitude    float64
-	CreatedAt    pgtype.Timestamp
+	ID                   string
+	Label                pgtype.Text
+	AddressLine1         string
+	AddressLine2         pgtype.Text
+	City                 string
+	PostalCode           pgtype.Text
+	CountryId            string
+	Latitude             float64
+	Longitude            float64
+	DeliveryInstructions pgtype.Text
+	CreatedAt            pgtype.Timestamp
+	UpdatedAt            pgtype.Timestamp
 }
 
-// loadAddressBook (customer.address.service.ts).
 func (q *Queries) AddressRows(ctx context.Context, consumeraccountid string) ([]AddressRowsRow, error) {
 	rows, err := q.db.Query(ctx, addressRows, consumeraccountid)
 	if err != nil {
@@ -74,7 +75,9 @@ func (q *Queries) AddressRows(ctx context.Context, consumeraccountid string) ([]
 			&i.CountryId,
 			&i.Latitude,
 			&i.Longitude,
+			&i.DeliveryInstructions,
 			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -88,7 +91,7 @@ func (q *Queries) AddressRows(ctx context.Context, consumeraccountid string) ([]
 
 const customerProfile = `-- name: CustomerProfile :one
 
-SELECT "id", "email", "firstName", "lastName", "fullName", "phone", "countryId", "status"::text, "updatedAt"
+SELECT "id", "email", "firstName", "lastName", "fullName", "phone", "status"::text, "updatedAt"
 FROM "ConsumerAccount"
 WHERE "id" = $1
 `
@@ -100,15 +103,12 @@ type CustomerProfileRow struct {
 	LastName  pgtype.Text
 	FullName  pgtype.Text
 	Phone     pgtype.Text
-	CountryId pgtype.Text
 	Status    string
 	UpdatedAt pgtype.Timestamp
 }
 
-// Read-only queries behind the customer session (Go ADR-0002 §3.1). The address
-// and market ones are the statements Prisma sends for the Express read, without
-// an ORDER BY where Express has none: the order of rows decides tie-breaks
-// in the markets rule, so it must be the order Express sees.
+// Read-only queries behind the customer session (Go ADR-0002 §3.1) and the address
+// book. The order of rows decides ties in the markets rule.
 func (q *Queries) CustomerProfile(ctx context.Context, id string) (CustomerProfileRow, error) {
 	row := q.db.QueryRow(ctx, customerProfile, id)
 	var i CustomerProfileRow
@@ -119,7 +119,6 @@ func (q *Queries) CustomerProfile(ctx context.Context, id string) (CustomerProfi
 		&i.LastName,
 		&i.FullName,
 		&i.Phone,
-		&i.CountryId,
 		&i.Status,
 		&i.UpdatedAt,
 	)
@@ -127,9 +126,10 @@ func (q *Queries) CustomerProfile(ctx context.Context, id string) (CustomerProfi
 }
 
 const marketRows = `-- name: MarketRows :many
-SELECT "id", "marketplaceAreaId", "isDefault", "defaultAddressId", "lastSelectedAt"
+SELECT "id", "marketplaceAreaId", "isDefault", "defaultAddressId", "lastSelectedAt", "chosenAt"
 FROM "ConsumerMarket"
 WHERE "consumerAccountId" = $1
+ORDER BY "createdAt", "id"
 `
 
 type MarketRowsRow struct {
@@ -138,6 +138,7 @@ type MarketRowsRow struct {
 	IsDefault         bool
 	DefaultAddressId  pgtype.Text
 	LastSelectedAt    pgtype.Timestamp
+	ChosenAt          pgtype.Timestamp
 }
 
 func (q *Queries) MarketRows(ctx context.Context, consumeraccountid string) ([]MarketRowsRow, error) {
@@ -155,6 +156,7 @@ func (q *Queries) MarketRows(ctx context.Context, consumeraccountid string) ([]M
 			&i.IsDefault,
 			&i.DefaultAddressId,
 			&i.LastSelectedAt,
+			&i.ChosenAt,
 		); err != nil {
 			return nil, err
 		}

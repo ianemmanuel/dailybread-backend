@@ -69,10 +69,48 @@ func (q *Queries) AccountHistory(ctx context.Context, arg AccountHistoryParams) 
 	return items, nil
 }
 
+const addressPlaces = `-- name: AddressPlaces :many
+SELECT "latitude", "longitude" FROM "ConsumerAddress" WHERE "consumerAccountId" = $1 AND ($2::boolean OR "countryId" = ANY($3::text[]))
+ORDER BY "createdAt" DESC, "id"
+`
+
+type AddressPlacesParams struct {
+	ID         string
+	Everywhere bool
+	Countries  []string
+}
+
+type AddressPlacesRow struct {
+	Latitude  float64
+	Longitude float64
+}
+
+// Where the customer's addresses are, of those in the countries: no more of an address
+// than that leaves the database for an admin.
+func (q *Queries) AddressPlaces(ctx context.Context, arg AddressPlacesParams) ([]AddressPlacesRow, error) {
+	rows, err := q.db.Query(ctx, addressPlaces, arg.ID, arg.Everywhere, arg.Countries)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AddressPlacesRow
+	for rows.Next() {
+		var i AddressPlacesRow
+		if err := rows.Scan(&i.Latitude, &i.Longitude); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const addressesWithoutMarket = `-- name: AddressesWithoutMarket :many
 SELECT d."consumerAccountId" AS "accountId", d."latitude", d."longitude" FROM "ConsumerAddress" d
 WHERE d."countryId" = $1 AND ($2::text = '' OR d."consumerAccountId" = $2)
-  AND NOT EXISTS (SELECT 1 FROM "ConsumerMarket" k WHERE k."consumerAccountId" = d."consumerAccountId" AND k."marketplaceAreaId" = ANY($3::text[]))
+  AND NOT EXISTS (SELECT 1 FROM "ConsumerMarket" k WHERE k."consumerAccountId" = d."consumerAccountId" AND k."chosenAt" IS NOT NULL AND k."marketplaceAreaId" = ANY($3::text[]))
 `
 
 type AddressesWithoutMarketParams struct {
@@ -110,7 +148,7 @@ func (q *Queries) AddressesWithoutMarket(ctx context.Context, arg AddressesWitho
 }
 
 const chosenMarkets = `-- name: ChosenMarkets :many
-SELECT "marketplaceAreaId" FROM "ConsumerMarket" WHERE "consumerAccountId" = $1 AND ($2::boolean OR "marketplaceAreaId" = ANY($3::text[]))
+SELECT "marketplaceAreaId" FROM "ConsumerMarket" WHERE "consumerAccountId" = $1 AND "chosenAt" IS NOT NULL AND ($2::boolean OR "marketplaceAreaId" = ANY($3::text[]))
 ORDER BY "lastSelectedAt" DESC, "id"
 `
 
@@ -141,10 +179,10 @@ func (q *Queries) ChosenMarkets(ctx context.Context, arg ChosenMarketsParams) ([
 }
 
 const customer = `-- name: Customer :one
-SELECT a.id, a."externalAuthId", a.email, a."createdAt", a."countryId", a."deletedAt", a."fullName", a.phone, a.status, a."suspendedAt", a."suspensionReason", a."updatedAt", a."clerkUpdatedAt", a."firstName", a."lastName", a."emailVerified", a."suspendedEmail", a."suspendedEmailVerified", a."recreatedFromId" FROM "ConsumerAccount" a
+SELECT a.id, a."externalAuthId", a.email, a."createdAt", a."deletedAt", a."fullName", a.phone, a.status, a."suspendedAt", a."suspensionReason", a."updatedAt", a."clerkUpdatedAt", a."firstName", a."lastName", a."emailVerified", a."suspendedEmail", a."suspendedEmailVerified", a."recreatedFromId" FROM "ConsumerAccount" a
 WHERE ($1::boolean
     OR EXISTS (SELECT 1 FROM "ConsumerAddress" d WHERE d."consumerAccountId" = a."id" AND d."countryId" = ANY($2::text[]))
-    OR EXISTS (SELECT 1 FROM "ConsumerMarket" k WHERE k."consumerAccountId" = a."id" AND k."marketplaceAreaId" = ANY($3::text[]))
+    OR EXISTS (SELECT 1 FROM "ConsumerMarket" k WHERE k."consumerAccountId" = a."id" AND k."chosenAt" IS NOT NULL AND k."marketplaceAreaId" = ANY($3::text[]))
     OR a."id" = ANY($4::text[]))
   AND ($1 OR a."status" <> 'DELETED')
   AND a."id" = $5
@@ -172,7 +210,6 @@ func (q *Queries) Customer(ctx context.Context, arg CustomerParams) (ConsumerAcc
 		&i.ExternalAuthId,
 		&i.Email,
 		&i.CreatedAt,
-		&i.CountryId,
 		&i.DeletedAt,
 		&i.FullName,
 		&i.Phone,
@@ -198,7 +235,7 @@ SELECT count(*) FILTER (WHERE a."status" = 'ACTIVE') AS "active", count(*) FILTE
 FROM "ConsumerAccount" a
 WHERE ($1::boolean
     OR EXISTS (SELECT 1 FROM "ConsumerAddress" d WHERE d."consumerAccountId" = a."id" AND d."countryId" = ANY($2::text[]))
-    OR EXISTS (SELECT 1 FROM "ConsumerMarket" k WHERE k."consumerAccountId" = a."id" AND k."marketplaceAreaId" = ANY($3::text[]))
+    OR EXISTS (SELECT 1 FROM "ConsumerMarket" k WHERE k."consumerAccountId" = a."id" AND k."chosenAt" IS NOT NULL AND k."marketplaceAreaId" = ANY($3::text[]))
     OR a."id" = ANY($4::text[]))
   AND ($1 OR a."status" <> 'DELETED')
   AND a."status" <> 'DELETED'
@@ -242,7 +279,7 @@ SELECT a."id", a."email", a."firstName", a."lastName", a."fullName", a."phone", 
 FROM "ConsumerAccount" a
 WHERE ($1::boolean
     OR EXISTS (SELECT 1 FROM "ConsumerAddress" d WHERE d."consumerAccountId" = a."id" AND d."countryId" = ANY($2::text[]))
-    OR EXISTS (SELECT 1 FROM "ConsumerMarket" k WHERE k."consumerAccountId" = a."id" AND k."marketplaceAreaId" = ANY($3::text[]))
+    OR EXISTS (SELECT 1 FROM "ConsumerMarket" k WHERE k."consumerAccountId" = a."id" AND k."chosenAt" IS NOT NULL AND k."marketplaceAreaId" = ANY($3::text[]))
     OR a."id" = ANY($4::text[]))
   AND ($1 OR a."status" <> 'DELETED')
   AND CASE $5::text WHEN '' THEN a."status" <> 'DELETED' WHEN 'all' THEN true ELSE a."status"::text = $5 END
@@ -280,8 +317,9 @@ type CustomersRow struct {
 // What an admin reads of customers. Who they may see is the same condition in every
 // query, before anything is searched, counted or paged: everywhere (GLOBAL), or a
 // customer with an address in one of the countries, a chosen market among the areas,
-// or an address placed in the admin's market (placed). A deleted account is only
-// GLOBAL's. "ConsumerAccount"."countryId" is a hint and gives nobody access.
+// or an address placed in the admin's market (placed). Only a market the customer chose
+// themselves counts ("chosenAt"): looking at a city page shows them to nobody. A
+// deleted account is only GLOBAL's.
 func (q *Queries) Customers(ctx context.Context, arg CustomersParams) ([]CustomersRow, error) {
 	rows, err := q.db.Query(ctx, customers,
 		arg.Everywhere,
@@ -324,7 +362,7 @@ func (q *Queries) Customers(ctx context.Context, arg CustomersParams) ([]Custome
 }
 
 const lookupByEmail = `-- name: LookupByEmail :many
-SELECT id, "externalAuthId", email, "createdAt", "countryId", "deletedAt", "fullName", phone, status, "suspendedAt", "suspensionReason", "updatedAt", "clerkUpdatedAt", "firstName", "lastName", "emailVerified", "suspendedEmail", "suspendedEmailVerified", "recreatedFromId" FROM "ConsumerAccount" WHERE "email" = $1::text AND "status" <> 'DELETED' LIMIT 5
+SELECT id, "externalAuthId", email, "createdAt", "deletedAt", "fullName", phone, status, "suspendedAt", "suspensionReason", "updatedAt", "clerkUpdatedAt", "firstName", "lastName", "emailVerified", "suspendedEmail", "suspendedEmailVerified", "recreatedFromId" FROM "ConsumerAccount" WHERE "email" = $1::text AND "status" <> 'DELETED' LIMIT 5
 `
 
 func (q *Queries) LookupByEmail(ctx context.Context, email string) ([]ConsumerAccount, error) {
@@ -341,7 +379,6 @@ func (q *Queries) LookupByEmail(ctx context.Context, email string) ([]ConsumerAc
 			&i.ExternalAuthId,
 			&i.Email,
 			&i.CreatedAt,
-			&i.CountryId,
 			&i.DeletedAt,
 			&i.FullName,
 			&i.Phone,
@@ -368,7 +405,7 @@ func (q *Queries) LookupByEmail(ctx context.Context, email string) ([]ConsumerAc
 }
 
 const lookupByPhone = `-- name: LookupByPhone :many
-SELECT id, "externalAuthId", email, "createdAt", "countryId", "deletedAt", "fullName", phone, status, "suspendedAt", "suspensionReason", "updatedAt", "clerkUpdatedAt", "firstName", "lastName", "emailVerified", "suspendedEmail", "suspendedEmailVerified", "recreatedFromId" FROM "ConsumerAccount" WHERE "phone" = $1::text AND "status" <> 'DELETED' ORDER BY "createdAt" DESC, "id" LIMIT 5
+SELECT id, "externalAuthId", email, "createdAt", "deletedAt", "fullName", phone, status, "suspendedAt", "suspensionReason", "updatedAt", "clerkUpdatedAt", "firstName", "lastName", "emailVerified", "suspendedEmail", "suspendedEmailVerified", "recreatedFromId" FROM "ConsumerAccount" WHERE "phone" = $1::text AND "status" <> 'DELETED' ORDER BY "createdAt" DESC, "id" LIMIT 5
 `
 
 // Not unique: nobody has verified whose it is.
@@ -386,7 +423,6 @@ func (q *Queries) LookupByPhone(ctx context.Context, phone string) ([]ConsumerAc
 			&i.ExternalAuthId,
 			&i.Email,
 			&i.CreatedAt,
-			&i.CountryId,
 			&i.DeletedAt,
 			&i.FullName,
 			&i.Phone,
