@@ -62,12 +62,15 @@ type Principals interface {
 	// live principal; applied is false when it is deleted or the user is not
 	// newer than the last applied (clerkUpdatedAt).
 	UpdateFromClerk(ctx context.Context, db store.TxDB, u *clerkapi.User) (applied bool, err error)
-	// Delete marks the principal deleted; false when nothing live was deleted.
+	// Delete deletes the principal of a Clerk user that was deleted; false when
+	// nothing live was deleted.
 	Delete(ctx context.Context, db store.TxDB, externalAuthID string) (deleted bool, err error)
+	// ReleaseOrphan deletes a live principal whose Clerk user no longer exists, and
+	// records why in AuditLog, atomically: the email it holds is needed by forUser.
+	// false when it was no longer live.
+	ReleaseOrphan(ctx context.Context, db store.TxDB, holder Holder, email string, forUser *clerkapi.User) (released bool, err error)
 	// LiveByEmail is the live principal holding email.
 	LiveByEmail(ctx context.Context, db store.TxDB, email string) (*Holder, error)
-	// OrphanAudit names the AuditLog entry of an orphan release.
-	OrphanAudit() (entityType, action string)
 }
 
 // State is what provisioning needs to know about an existing principal.
@@ -134,7 +137,7 @@ func (p *Provisioner) ApplyUser(ctx context.Context, db store.TxDB, realm auth.A
 			inserted, err := rl.Principals.Insert(ctx, db, u)
 			switch {
 			case errors.Is(err, store.ErrEmailTaken) && attempt == 0:
-				if err := p.releaseEmail(ctx, db, realm, email, u.ID); err != nil {
+				if err := p.releaseEmail(ctx, db, realm, email, u); err != nil {
 					return "", err
 				}
 				continue
@@ -151,7 +154,7 @@ func (p *Provisioner) ApplyUser(ctx context.Context, db store.TxDB, realm auth.A
 		applied, err := rl.Principals.UpdateFromClerk(ctx, db, u)
 		switch {
 		case errors.Is(err, store.ErrEmailTaken) && attempt == 0:
-			if err := p.releaseEmail(ctx, db, realm, email, u.ID); err != nil {
+			if err := p.releaseEmail(ctx, db, realm, email, u); err != nil {
 				return "", err
 			}
 			continue
@@ -180,7 +183,7 @@ func emailErr(err error) error {
 // Any other Clerk answer (5xx, timeout, an ambiguous 404) leaves it untouched
 // and fails the event as transient, so Svix retries. If the holder exists at
 // Clerk the conflict is real and permanent.
-func (p *Provisioner) releaseEmail(ctx context.Context, db store.TxDB, realm auth.Audience, email, newID string) error {
+func (p *Provisioner) releaseEmail(ctx context.Context, db store.TxDB, realm auth.Audience, email string, u *clerkapi.User) error {
 	rl, err := p.realm(realm)
 	if err != nil {
 		return err
@@ -192,7 +195,7 @@ func (p *Provisioner) releaseEmail(ctx context.Context, db store.TxDB, realm aut
 	_, err = rl.Clerk.GetUser(ctx, holder.ExternalAuthID)
 	switch {
 	case errors.Is(err, clerkapi.ErrNotFound):
-		released, err := releaseOrphan(ctx, db, rl.Principals, *holder, newID)
+		released, err := rl.Principals.ReleaseOrphan(ctx, db, *holder, email, u)
 		if err != nil {
 			return err
 		}
@@ -314,11 +317,9 @@ func (p *Provisioner) realm(realm auth.Audience) (Realm, error) {
 	return rl, nil
 }
 
-// releaseOrphan marks a live principal deleted because its Clerk user no
-// longer exists, and records why in AuditLog, atomically (one savepoint).
-// released is false when the principal was no longer live.
-func releaseOrphan(ctx context.Context, db store.TxDB, pr Principals, holder Holder, newClerkUserID string) (released bool, err error) {
-	entity, action := pr.OrphanAudit()
+// DeleteOrphan is ReleaseOrphan for a realm whose deletion is its Delete and nothing
+// more: both in one savepoint, with an AuditLog entry of this entity and action.
+func DeleteOrphan(ctx context.Context, db store.TxDB, pr Principals, entity, action string, holder Holder, newClerkUserID string) (released bool, err error) {
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		ok, err := pr.Delete(ctx, tx, holder.ExternalAuthID)
 		if err != nil || !ok {

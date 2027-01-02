@@ -41,11 +41,11 @@ func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *Handlers) answer(w http.ResponseWriter, r *http.Request, id string) error {
-	p, err := h.Store.Q.CustomerProfile(r.Context(), id)
+	p, err := session.Profile(r.Context(), h.Store.Q, id)
 	if err != nil {
 		return err
 	}
-	return httpx.OK(w, session.Present(p))
+	return httpx.OK(w, p)
 }
 
 // field is one that may be sent: absent leaves it alone, null or "" clears it.

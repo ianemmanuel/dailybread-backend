@@ -66,6 +66,8 @@ type App struct {
 	router *httpx.Router
 	outbox *outbox.Outbox
 	jobs   []Jobs
+	// clerk refuses a Clerk secret key of another instance than its realm's tokens.
+	clerk func(context.Context, *slog.Logger) error
 }
 
 // New connects to the database and mounts every enabled module.
@@ -97,7 +99,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			jobs = append(jobs, j)
 		}
 	}
-	return &App{deps: deps, health: hc, router: router, outbox: mods.outbox, jobs: jobs}, nil
+	return &App{deps: deps, health: hc, router: router, outbox: mods.outbox, jobs: jobs, clerk: mods.iam.CheckClerkInstances}, nil
 }
 
 // buildRouter mounts health and every module. It touches no database, so the
@@ -143,6 +145,11 @@ func (a *App) Routes() []httpx.Route { return a.router.Routes() }
 func (a *App) Run(ctx context.Context) error {
 	defer a.deps.DB.Close()
 	log := a.deps.Log
+	if a.deps.Config.ClerkAPIURL == "" { // set, it is the harness's fake Clerk, which is no instance
+		if err := a.clerk(ctx, log); err != nil {
+			return err
+		}
+	}
 	addr := fmt.Sprintf(":%d", a.deps.Config.Port)
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {

@@ -59,10 +59,18 @@ type Account struct {
 	UpdatedAt httpx.Time `json:"updatedAt"`
 }
 
-// Present is a profile row as the customer sees it.
-func Present(p sqlc.CustomerProfileRow) Account {
-	return Account{ID: p.ID, Email: p.Email, FirstName: text(p.FirstName), LastName: text(p.LastName), FullName: text(p.FullName),
-		Phone: text(p.Phone), Status: p.Status, UpdatedAt: httpx.Time(p.UpdatedAt.Time)}
+// Profile reads the customer's own account. One closed since the request was let in
+// answers as a closed one does.
+func Profile(ctx context.Context, q *sqlc.Queries, customerID string) (Account, error) {
+	p, err := q.CustomerProfile(ctx, customerID)
+	if err != nil {
+		return Account{}, err
+	}
+	if p.Status == string(sqlc.ConsumerStatusDELETED) {
+		return Account{}, iam.CustomerRefusal(p.Status, "")
+	}
+	return Account{ID: p.ID, Email: p.Email.String, FirstName: text(p.FirstName), LastName: text(p.LastName), FullName: text(p.FullName),
+		Phone: text(p.Phone), Status: p.Status, UpdatedAt: httpx.Time(p.UpdatedAt.Time)}, nil
 }
 
 // session is CustomerSessionData (getCustomerSession).
@@ -76,7 +84,7 @@ type session struct {
 
 // CustomerSession implements iam.CustomerSessions.
 func (m *Contributor) CustomerSession(ctx context.Context, customerID string) (any, error) {
-	p, err := sqlc.New(m.db).CustomerProfile(ctx, customerID)
+	me, err := Profile(ctx, sqlc.New(m.db), customerID)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +98,7 @@ func (m *Contributor) CustomerSession(ctx context.Context, customerID string) (a
 	}
 	book := Compose(kept, places)
 	return session{
-		Customer:  Present(p),
+		Customer:  me,
 		Addresses: book.Addresses, Markets: book.Markets,
 		DefaultMarketSlug: book.DefaultMarketSlug, DefaultAddressID: book.DefaultAddressID,
 	}, nil

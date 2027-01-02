@@ -116,6 +116,7 @@ const (
 	PermCustomersProfilesRead      PermissionKey = "customers:profiles:read"
 	PermCustomersAccountsSuspend   PermissionKey = "customers:accounts:suspend"
 	PermCustomersAccountsReinstate PermissionKey = "customers:accounts:reinstate"
+	PermCustomersAccountsClose     PermissionKey = "customers:accounts:close"
 	PermSettingsAllergensApprove   PermissionKey = "settings:allergens:approve"
 )
 
@@ -141,6 +142,7 @@ var GoPermissionKeys = []PermissionKey{
 	PermCustomersProfilesRead,
 	PermCustomersAccountsSuspend,
 	PermCustomersAccountsReinstate,
+	PermCustomersAccountsClose,
 	PermSettingsAllergensApprove,
 	PermMerchantsReviewersManageAvailability,
 	PermMerchantsAccountsRead,

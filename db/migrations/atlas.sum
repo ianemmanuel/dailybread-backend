@@ -1,4 +1,4 @@
-h1:IXUcHOyJBbsNjDby+4cecUn8Ycok8lkQHg7KBcqya6w=
+h1:oWv0RwQf39fy4QJUNLvQClotdExneNDcI3YoN1wBrZo=
 20261203130018_baseline.sql h1:lGJkd+urkDnpMkU32ZOmMZQ0JQqjcN2y14nLn/GAa2s=
 20261203163000_id_and_updated_at_defaults.sql h1:etFGk2Shx/RcICh9/+DOOeUD7iuIK/fh3L8EHg5ZyQU=
 20261204183815_iam_webhooks.sql h1:TNePJytWVPMRkPW3cecGMgYsaHMkm9a9QHyLCnem85w=
@@ -30,3 +30,5 @@ h1:IXUcHOyJBbsNjDby+4cecUn8Ycok8lkQHg7KBcqya6w=
 20261231114525_customer_foundation.sql h1:toiRWjeCEvBcEL5DW4MVKvgSRW4Vuw3mj7xuHaCho1g=
 20270101184155_customer_addresses.sql h1:geWMLrf/++5QwL1joCfnljLwmLgEQWwbcC9b6IHGecM=
 20270101184300_customer_country_retired.sql h1:47rtJ+bPbHtzaD1BIzbYEfd/dgoQDOzcJvGKFIZJsBs=
+20270101231806_customer_email_nullable.sql h1:9pKyaXcH2SGtA3m2whq4hSnOKIkSPcrOQuFmTdu0Xz8=
+20270101231807_customer_account_closure.sql h1:2BQX8mQUxCBe8aFQRiQx0XndKQhGFr2tSwIu/7Z2wWE=

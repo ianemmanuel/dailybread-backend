@@ -98,7 +98,7 @@ WHERE "id" = $1
 
 type CustomerProfileRow struct {
 	ID        string
-	Email     string
+	Email     pgtype.Text
 	FirstName pgtype.Text
 	LastName  pgtype.Text
 	FullName  pgtype.Text

@@ -41,11 +41,12 @@ func (q *Queries) InsertSystemAuditLog(ctx context.Context, arg InsertSystemAudi
 	return err
 }
 
-const insertWebhookEvent = `-- name: InsertWebhookEvent :execrows
+const insertWebhookEvent = `-- name: InsertWebhookEvent :exec
 
 INSERT INTO "ClerkWebhookEvent" ("svixId", "realm", "type", "clerkUserId", "eventAt", "payload")
 VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT ("svixId") DO NOTHING
+ON CONFLICT ("svixId") DO UPDATE SET "payload" = EXCLUDED."payload", "updatedAt" = CURRENT_TIMESTAMP
+WHERE EXCLUDED."payload" = '{}' AND "ClerkWebhookEvent"."payload" <> '{}'
 `
 
 type InsertWebhookEventParams struct {
@@ -68,13 +69,15 @@ type InsertWebhookEventParams struct {
 //	MerchantUser:    externalAuthId, email, isDeleted, clerkUpdatedAt (+ updatedAt)
 //	ConsumerAccount: externalAuthId, email, emailVerified,
 //	                 firstName + lastName + phone (INSERT only),
-//	                 status (only to DELETED), deletedAt, clerkUpdatedAt (+ updatedAt)
+//	                 clerkUpdatedAt (+ updatedAt)
 //	AuditLog:        INSERT only, system entries (adminUserId = the system user)
 //
 // TestGoWritesOnlyItsColumns parses this file and fails on any other column.
-// Once per svix-id: a redelivery inserts nothing.
-func (q *Queries) InsertWebhookEvent(ctx context.Context, arg InsertWebhookEventParams) (int64, error) {
-	result, err := q.db.Exec(ctx, insertWebhookEvent,
+// Once per svix-id: a redelivery inserts nothing. One of a realm whose payloads are not
+// kept ('{}') empties what an earlier version stored of it, before the row is locked and
+// processed: ForgetCustomerEvents relies on that.
+func (q *Queries) InsertWebhookEvent(ctx context.Context, arg InsertWebhookEventParams) error {
+	_, err := q.db.Exec(ctx, insertWebhookEvent,
 		arg.SvixId,
 		arg.Realm,
 		arg.Type,
@@ -82,10 +85,7 @@ func (q *Queries) InsertWebhookEvent(ctx context.Context, arg InsertWebhookEvent
 		arg.EventAt,
 		arg.Payload,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	return err
 }
 
 const lockWebhookEvent = `-- name: LockWebhookEvent :one

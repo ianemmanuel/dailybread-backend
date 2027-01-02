@@ -1,5 +1,5 @@
 // Package directory is the ERP's side of customers: finding them, reading an
-// account and its history, and suspending or reinstating one. Which customers an
+// account and its history, and suspending, reinstating or closing one. Which customers an
 // admin sees is decided here (docs/customer/customer.md), never by the ERP.
 package directory
 
@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer/internal/closure"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer/internal/profile"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer/internal/standing"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer/internal/store"
@@ -38,11 +39,19 @@ type Admins interface {
 	AdminNames(ctx context.Context, ids []string) (map[string]string, error)
 }
 
+// SignIns answers how far the removal of closed customers' sign-ins got (IAM).
+type SignIns interface {
+	CustomerSignInRemoval(ctx context.Context, accountID string) (iam.CustomerSignInRemoval, error)
+	CustomerSignInsToRemove(ctx context.Context) (pending, failed int64, err error)
+}
+
 // Handlers serve the ERP.
 type Handlers struct {
 	Store     *store.Store
 	Geography Geography
 	Admins    Admins
+	SignIns   SignIns
+	Closer    *closure.Closer
 }
 
 const (
@@ -60,8 +69,9 @@ func refuse(status int, code, msg string) error { return httpx.NewError(status, 
 var (
 	errNotFound = refuse(http.StatusNotFound, "NOT_FOUND", "Customer not found")
 	errGlobal   = refuse(http.StatusForbidden, "CUSTOMER_SCOPE_FORBIDDEN",
-		"A customer's account is the same in every country, so only a global admin can suspend or reinstate it.")
+		"A customer's account is the same in every country, so only a global admin can suspend, reinstate or close it.")
 	errReason = refuse(http.StatusBadRequest, "REASON_REQUIRED", "A reason is required to suspend a customer")
+	errWhy    = refuse(http.StatusBadRequest, "REASON_REQUIRED", "A reason is required to close a customer's account")
 )
 
 type admin struct {
@@ -128,8 +138,9 @@ func (h *Handlers) placed(ctx context.Context, countryID string, areas []string,
 // ─── Who they are ────────────────────────────────────────────────────────────
 
 type person struct {
-	ID        string  `json:"id"`
-	Email     string  `json:"email"`
+	ID string `json:"id"`
+	// Email is null on a closed account, as everything that said who they were.
+	Email     *string `json:"email"`
 	FirstName *string `json:"firstName"`
 	LastName  *string `json:"lastName"`
 	// FullName is a name from before there were two, not told apart yet.
@@ -143,7 +154,7 @@ type person struct {
 }
 
 func personOf(a sqlc.ConsumerAccount) person {
-	return person{ID: a.ID, Email: a.Email, FirstName: store.Ptr(a.FirstName), LastName: store.Ptr(a.LastName), FullName: store.Ptr(a.FullName),
+	return person{ID: a.ID, Email: store.Ptr(a.Email), FirstName: store.Ptr(a.FirstName), LastName: store.Ptr(a.LastName), FullName: store.Ptr(a.FullName),
 		NameComplete: a.FirstName.Valid && a.LastName.Valid, Phone: store.Ptr(a.Phone), Status: string(a.Status),
 		SuspendedAt: store.Time(a.SuspendedAt), CreatedAt: httpx.Time(a.CreatedAt.Time)}
 }
@@ -215,7 +226,13 @@ func (h *Handlers) Summary(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return httpx.OK(w, map[string]int64{"active": n.Active, "suspended": n.Suspended, "nameIncomplete": n.NameIncomplete, "joinedLast30Days": n.JoinedLast30Days})
+	out := map[string]int64{"active": n.Active, "suspended": n.Suspended, "nameIncomplete": n.NameIncomplete, "joinedLast30Days": n.JoinedLast30Days}
+	if in.everywhere { // closed accounts are only theirs to see
+		if out["signInRemovalsPending"], out["signInRemovalsFailed"], err = h.SignIns.CustomerSignInsToRemove(r.Context()); err != nil {
+			return err
+		}
+	}
+	return httpx.OK(w, out)
 }
 
 // ─── One account ─────────────────────────────────────────────────────────────
@@ -234,6 +251,26 @@ type related struct {
 type capabilities struct {
 	Suspend   bool `json:"canSuspend"`
 	Reinstate bool `json:"canReinstate"`
+	Close     bool `json:"canClose"`
+}
+
+// How a closed customer's sign-in at Clerk stands.
+const (
+	signInRemoved = "REMOVED"
+	signInPending = "PENDING" // tried again until it is gone
+	signInFailed  = "FAILED"  // somebody has to look
+	signInUnknown = "UNKNOWN" // closed before this was recorded
+)
+
+// closing is how an account was closed.
+type closing struct {
+	// Cause is CUSTOMER, SUPPORT, CLERK or EMAIL_RELEASED; null for an account closed
+	// before this was recorded.
+	Cause *string `json:"cause"`
+	// ClosedBy is the admin's name and Reason what they gave, when it was SUPPORT.
+	ClosedBy *string `json:"closedBy"`
+	Reason   *string `json:"reason"`
+	SignIn   string  `json:"signIn"`
 }
 
 type detail struct {
@@ -253,9 +290,11 @@ type detail struct {
 	SavedAddressCount int   `json:"savedAddressCount"`
 	// RecreatedFrom is the suspended account this one came back from, and
 	// RecreatedAs those that came back from it. Null and empty but for a global admin.
-	RecreatedFrom *related     `json:"recreatedFrom"`
-	RecreatedAs   []related    `json:"recreatedAs"`
-	Capabilities  capabilities `json:"capabilities"`
+	RecreatedFrom *related  `json:"recreatedFrom"`
+	RecreatedAs   []related `json:"recreatedAs"`
+	// Closure is null on an account that is open.
+	Closure      *closing     `json:"closure"`
+	Capabilities capabilities `json:"capabilities"`
 }
 
 func (h *Handlers) find(ctx context.Context, a admin, id string) (sqlc.ConsumerAccount, reach, error) {
@@ -340,13 +379,61 @@ func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) error {
 				out.RecreatedAs = append(out.RecreatedAs, x)
 			}
 		}
+		if c.Status == sqlc.ConsumerStatusDELETED {
+			if out.Closure, err = h.closing(ctx, c.ID); err != nil {
+				return err
+			}
+		}
 		out.Capabilities = capabilities{
+			Close:   c.Status != sqlc.ConsumerStatusDELETED && a.perms.Has(iam.PermCustomersAccountsClose),
 			Suspend: c.Status == sqlc.ConsumerStatusACTIVE && a.perms.Has(iam.PermCustomersAccountsSuspend),
 			Reinstate: (c.Status == sqlc.ConsumerStatusSUSPENDED || c.Status == sqlc.ConsumerStatusDELETED && c.SuspendedEmail.Valid) &&
 				a.perms.Has(iam.PermCustomersAccountsReinstate),
 		}
 	}
 	return httpx.OK(w, out)
+}
+
+func (h *Handlers) closing(ctx context.Context, id string) (*closing, error) {
+	out := closing{SignIn: signInUnknown}
+	r, err := h.Store.Q.ClosureRecord(ctx, id)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	if err == nil {
+		var about struct {
+			Cause  *string `json:"cause"`
+			Reason *string `json:"reason"`
+		}
+		_ = json.Unmarshal(r.Metadata, &about)
+		out.Cause, out.Reason = about.Cause, about.Reason
+		if r.AdminId != "" {
+			names, err := h.Admins.AdminNames(ctx, []string{r.AdminId})
+			if err != nil {
+				return nil, err
+			}
+			if n := names[r.AdminId]; n != "" {
+				out.ClosedBy = &n
+			}
+		}
+	}
+	state, err := h.SignIns.CustomerSignInRemoval(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	switch state {
+	case iam.SignInRemovalDone:
+		out.SignIn = signInRemoved
+	case iam.SignInRemovalPending:
+		out.SignIn = signInPending
+	case iam.SignInRemovalFailed:
+		out.SignIn = signInFailed
+	default: // IAM closes an account because the sign-in is gone
+		if out.Cause != nil && (*out.Cause == string(iam.CustomerClosedAtClerk) || *out.Cause == string(iam.CustomerClosedEmailReleased)) {
+			out.SignIn = signInRemoved
+		}
+	}
+	return &out, nil
 }
 
 type event struct {
@@ -357,8 +444,10 @@ type event struct {
 		Name *string `json:"name"` // of an admin; null when no longer known
 	} `json:"actor"`
 	// Fields are which of the account's fields changed, not to what.
-	Fields    []string   `json:"fields"`
-	Reason    *string    `json:"reason"`
+	Fields []string `json:"fields"`
+	Reason *string  `json:"reason"`
+	// Cause is why an account was closed; null on any other event.
+	Cause     *string    `json:"cause"`
 	CreatedAt httpx.Time `json:"createdAt"`
 }
 
@@ -397,9 +486,10 @@ func (h *Handlers) History(w http.ResponseWriter, r *http.Request) error {
 		}
 		var metadata struct {
 			Reason *string `json:"reason"`
+			Cause  *string `json:"cause"`
 		}
 		_, _ = json.Unmarshal(x.Changes, &changes), json.Unmarshal(x.Metadata, &metadata)
-		e := event{ID: x.ID, Action: x.Action, Fields: append([]string{}, changes.Fields...), Reason: metadata.Reason, CreatedAt: httpx.Time(x.CreatedAt.Time)}
+		e := event{ID: x.ID, Action: x.Action, Fields: append([]string{}, changes.Fields...), Reason: metadata.Reason, Cause: metadata.Cause, CreatedAt: httpx.Time(x.CreatedAt.Time)}
 		switch {
 		case x.CustomerId != "":
 			e.Actor.Type = "CUSTOMER"
@@ -490,6 +580,25 @@ func (h *Handlers) Lookup(w http.ResponseWriter, r *http.Request) error {
 
 // Suspend: POST /api/admin/v1/customers/accounts/{id}/suspend {reason}.
 func (h *Handlers) Suspend(w http.ResponseWriter, r *http.Request) error {
+	return h.because(w, r, errReason, func(ctx context.Context, a admin, id, reason string) error {
+		return standing.Suspend(ctx, h.Store, a.id, id, reason)
+	})
+}
+
+// Close: POST /api/admin/v1/customers/accounts/{id}/close {reason}: closed for good,
+// suspended or not, and what it said of the customer erased.
+func (h *Handlers) Close(w http.ResponseWriter, r *http.Request) error {
+	return h.because(w, r, errWhy, func(ctx context.Context, a admin, id, reason string) error {
+		err := h.Closer.ForSupport(ctx, a.id, id, reason)
+		if errors.Is(err, standing.ErrDeleted) {
+			return refuse(http.StatusConflict, "CUSTOMER_DELETED", "This account is closed already")
+		}
+		return err
+	})
+}
+
+// because is a decision that needs a reason; without one it is refused with missing.
+func (h *Handlers) because(w http.ResponseWriter, r *http.Request, missing error, do func(ctx context.Context, a admin, id, reason string) error) error {
 	var in struct {
 		Reason string `json:"reason"`
 	}
@@ -499,12 +608,12 @@ func (h *Handlers) Suspend(w http.ResponseWriter, r *http.Request) error {
 	in.Reason = strings.TrimSpace(in.Reason)
 	return h.decide(w, r, func(ctx context.Context, a admin, id string) error {
 		if in.Reason == "" {
-			return errReason
+			return missing
 		}
 		if utf8.RuneCountInString(in.Reason) > longestReason {
 			return httpx.Validation(httpx.FieldError{Field: "reason", Message: "must be 1000 characters or fewer"})
 		}
-		return standing.Suspend(ctx, h.Store, a.id, id, in.Reason)
+		return do(ctx, a, id, in.Reason)
 	})
 }
 
@@ -533,7 +642,7 @@ func (h *Handlers) decide(w http.ResponseWriter, r *http.Request, do func(ctx co
 	case errors.Is(err, standing.ErrNotSuspended):
 		return refuse(http.StatusBadRequest, "NOT_SUSPENDED", "Customer is not suspended")
 	case errors.Is(err, standing.ErrDeleted):
-		return refuse(http.StatusConflict, "CUSTOMER_DELETED", "This account was deleted, so there is nothing to suspend")
+		return refuse(http.StatusConflict, "CUSTOMER_DELETED", "This account is closed, so there is nothing to suspend")
 	case errors.Is(err, standing.ErrChanged):
 		return refuse(http.StatusConflict, "STATUS_CHANGED", "The customer's account changed; reload and try again")
 	case err != nil:

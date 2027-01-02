@@ -21,13 +21,16 @@ import (
 )
 
 // Actor is the resolved caller of a request (ADR-0002 §2.2–2.6): the active
-// principal of its realm. It is loaded from Postgres on every request;
-// nothing in it comes from token claims.
+// principal of its realm. It is loaded from Postgres on every request; nothing
+// in it comes from token claims but SignedInMinutesAgo.
 type Actor struct {
 	Realm          auth.Audience
 	ID             string // the realm's principal id (AdminUser.id, MerchantUser.id, ConsumerAccount.id)
 	ExternalAuthID string // the Clerk user id
 	Email          string
+	// SignedInMinutesAgo is how long ago the caller last proved who they are to Clerk,
+	// from the verified token. nil: not known, which is never recent.
+	SignedInMinutesAgo *int64
 
 	// Authority is the realm's own state of the principal, set by its
 	// resolver and read with that realm package's Of (admin: its role, scope

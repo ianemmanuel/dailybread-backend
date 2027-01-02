@@ -15,9 +15,9 @@ const accountEmail = `-- name: AccountEmail :one
 SELECT "email" FROM "ConsumerAccount" WHERE "id" = $1
 `
 
-func (q *Queries) AccountEmail(ctx context.Context, id string) (string, error) {
+func (q *Queries) AccountEmail(ctx context.Context, id string) (pgtype.Text, error) {
 	row := q.db.QueryRow(ctx, accountEmail, id)
-	var email string
+	var email pgtype.Text
 	err := row.Scan(&email)
 	return email, err
 }
@@ -30,6 +30,43 @@ WHERE "id" = ANY($1::text[])
 
 func (q *Queries) ClearRestrictions(ctx context.Context, ids []string) error {
 	_, err := q.db.Exec(ctx, clearRestrictions, ids)
+	return err
+}
+
+const erase = `-- name: Erase :exec
+
+UPDATE "ConsumerAccount" SET "status" = 'DELETED', "deletedAt" = CURRENT_TIMESTAMP, "email" = NULL, "emailVerified" = false,
+  "firstName" = NULL, "lastName" = NULL, "fullName" = NULL, "phone" = NULL,
+  "suspendedEmail" = CASE WHEN "suspendedEmailVerified" THEN "suspendedEmail" END,
+  "updatedAt" = GREATEST(CURRENT_TIMESTAMP::timestamp(3), "updatedAt" + interval '1 millisecond')
+WHERE "id" = $1
+`
+
+// ─── Closure (internal/closure, its only caller) ─────────────────────────────
+// Everything that says who it was, in one statement with the status: the database refuses
+// either without the other (ConsumerAccount_erased_when_deleted_check). What a suspension
+// recorded stays, its email only if that was verified: then it holds back a new account with
+// the same one. An email nobody verified holds nobody back, and on a closed account never will.
+func (q *Queries) Erase(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, erase, id)
+	return err
+}
+
+const eraseAddresses = `-- name: EraseAddresses :exec
+DELETE FROM "ConsumerAddress" WHERE "consumerAccountId" = $1
+`
+
+func (q *Queries) EraseAddresses(ctx context.Context, accountID string) error {
+	_, err := q.db.Exec(ctx, eraseAddresses, accountID)
+	return err
+}
+
+const eraseMarkets = `-- name: EraseMarkets :exec
+DELETE FROM "ConsumerMarket" WHERE "consumerAccountId" = $1
+`
+
+func (q *Queries) EraseMarkets(ctx context.Context, accountID string) error {
+	_, err := q.db.Exec(ctx, eraseMarkets, accountID)
 	return err
 }
 
@@ -64,7 +101,8 @@ type InsertAuditParams struct {
 }
 
 // Writes of "ConsumerAccount" (docs/table-ownership.md): the customer's names and
-// phone, and everything about suspension. The email, the identity and deletion are IAM's.
+// phone, everything about suspension, and its closure. While it is open, the email and the
+// identity are IAM's.
 func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error {
 	_, err := q.db.Exec(ctx, insertAudit,
 		arg.AdminUserID,
@@ -223,7 +261,7 @@ func (q *Queries) SplitName(ctx context.Context, arg SplitNameParams) (int64, er
 }
 
 const suspend = `-- name: Suspend :exec
-UPDATE "ConsumerAccount" SET "status" = 'SUSPENDED', "suspendedAt" = CURRENT_TIMESTAMP, "suspensionReason" = $1,
+UPDATE "ConsumerAccount" SET "status" = 'SUSPENDED', "suspendedAt" = clock_timestamp(), "suspensionReason" = $1,
   "suspendedEmail" = $2, "suspendedEmailVerified" = $3, "recreatedFromId" = COALESCE($4, "recreatedFromId"),
   "updatedAt" = GREATEST(CURRENT_TIMESTAMP::timestamp(3), "updatedAt" + interval '1 millisecond')
 WHERE "id" = $5
@@ -237,6 +275,7 @@ type SuspendParams struct {
 	ID              string
 }
 
+// "suspendedAt" is now, with the email held: it is compared with when accounts were made.
 func (q *Queries) Suspend(ctx context.Context, arg SuspendParams) error {
 	_, err := q.db.Exec(ctx, suspend,
 		arg.Reason,

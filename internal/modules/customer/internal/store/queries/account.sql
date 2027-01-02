@@ -1,5 +1,6 @@
 -- Writes of "ConsumerAccount" (docs/table-ownership.md): the customer's names and
--- phone, and everything about suspension. The email, the identity and deletion are IAM's.
+-- phone, everything about suspension, and its closure. While it is open, the email and the
+-- identity are IAM's.
 
 -- name: InsertAudit :exec
 INSERT INTO "AuditLog" ("adminUserId", "consumerAccountId", "action", "entityType", "entityId", "changes", "metadata")
@@ -22,7 +23,8 @@ WHERE "id" = @id;
 SELECT pg_advisory_xact_lock(hashtext('customer-email:' || @email::text));
 
 -- name: Suspend :exec
-UPDATE "ConsumerAccount" SET "status" = 'SUSPENDED', "suspendedAt" = CURRENT_TIMESTAMP, "suspensionReason" = @reason,
+-- "suspendedAt" is now, with the email held: it is compared with when accounts were made.
+UPDATE "ConsumerAccount" SET "status" = 'SUSPENDED', "suspendedAt" = clock_timestamp(), "suspensionReason" = @reason,
   "suspendedEmail" = @email, "suspendedEmailVerified" = @email_verified, "recreatedFromId" = COALESCE(sqlc.narg(recreated_from_id), "recreatedFromId"),
   "updatedAt" = GREATEST(CURRENT_TIMESTAMP::timestamp(3), "updatedAt" + interval '1 millisecond')
 WHERE "id" = @id;
@@ -61,6 +63,25 @@ ORDER BY r."id";
 UPDATE "ConsumerAccount" SET "suspendedEmail" = NULL, "suspendedEmailVerified" = false,
   "updatedAt" = GREATEST(CURRENT_TIMESTAMP::timestamp(3), "updatedAt" + interval '1 millisecond')
 WHERE "id" = ANY(@ids::text[]);
+
+-- ─── Closure (internal/closure, its only caller) ─────────────────────────────
+
+-- name: Erase :exec
+-- Everything that says who it was, in one statement with the status: the database refuses
+-- either without the other (ConsumerAccount_erased_when_deleted_check). What a suspension
+-- recorded stays, its email only if that was verified: then it holds back a new account with
+-- the same one. An email nobody verified holds nobody back, and on a closed account never will.
+UPDATE "ConsumerAccount" SET "status" = 'DELETED', "deletedAt" = CURRENT_TIMESTAMP, "email" = NULL, "emailVerified" = false,
+  "firstName" = NULL, "lastName" = NULL, "fullName" = NULL, "phone" = NULL,
+  "suspendedEmail" = CASE WHEN "suspendedEmailVerified" THEN "suspendedEmail" END,
+  "updatedAt" = GREATEST(CURRENT_TIMESTAMP::timestamp(3), "updatedAt" + interval '1 millisecond')
+WHERE "id" = @id;
+
+-- name: EraseMarkets :exec
+DELETE FROM "ConsumerMarket" WHERE "consumerAccountId" = @account_id;
+
+-- name: EraseAddresses :exec
+DELETE FROM "ConsumerAddress" WHERE "consumerAccountId" = @account_id;
 
 -- ─── Names kept as one string (cmd/customernames) ────────────────────────────
 

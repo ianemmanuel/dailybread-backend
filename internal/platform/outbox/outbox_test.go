@@ -158,6 +158,64 @@ func TestDeliveryRetryAndDeadLetter(t *testing.T) {
 	}
 }
 
+// A topic that keeps retrying outlives any outage, an hour apart at most, and only a
+// message no retry can fix is given up on. Its state can be read at every step.
+func TestKeepRetryingAndState(t *testing.T) {
+	tx := testTx(t)
+	ctx := context.Background()
+	o := New(tx, nil)
+	o.MaxAttempts = 3
+	var answer error
+	o.Handle("t.promise", func(context.Context, pgx.Tx, Delivery) error { return answer })
+	o.KeepRetrying("t.promise")
+	is := func(key string, want State, pending, failed int64) {
+		t.Helper()
+		got, err := StateOf(ctx, tx, "t.promise", key)
+		p, f, err2 := Undelivered(ctx, tx, "t.promise")
+		if err != nil || err2 != nil || got != want || p != pending || f != failed {
+			t.Fatalf("%q, %d pending, %d failed (%v, %v); want %q, %d, %d", got, p, f, err, err2, want, pending, failed)
+		}
+	}
+	is("a", StateNone, 0, 0)
+	id, err := Enqueue(ctx, tx, Message{Topic: "t.promise", Key: "a", Payload: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer = errors.New("down")
+	for range 25 {
+		if outcome, _ := o.Dispatch(ctx, id); outcome != Retrying {
+			t.Fatalf("given up: %v", outcome)
+		}
+	}
+	if r := read(t, tx, id); r.attempts != 25 || r.failed || r.next.After(time.Now().UTC().Add(time.Hour+time.Minute)) {
+		t.Fatalf("%+v", r)
+	}
+	is("a", StatePending, 1, 0)
+	answer = nil
+	if outcome, _ := o.Dispatch(ctx, id); outcome != Delivered {
+		t.Fatal(outcome)
+	}
+	is("a", StateDelivered, 0, 0)
+	id, _ = Enqueue(ctx, tx, Message{Topic: "t.promise", Key: "b", Payload: 1})
+	answer = Permanent(errors.New("bad"))
+	if outcome, _ := o.Dispatch(ctx, id); outcome != DeadLettered {
+		t.Fatal(outcome)
+	}
+	is("b", StateFailed, 0, 1)
+	is("a", StateDelivered, 0, 1)
+	// What docs/customer/customer.md has an operator do about it.
+	if _, err := tx.Exec(ctx, `UPDATE "OutboxMessage" SET "failedAt" = NULL, "attempts" = 0, "nextAttemptAt" = now(), "updatedAt" = now()
+		WHERE "topic" = 't.promise' AND "failedAt" IS NOT NULL AND "processedAt" IS NULL`); err != nil {
+		t.Fatal(err)
+	}
+	is("b", StatePending, 1, 0)
+	answer = nil
+	if outcome, _ := o.Dispatch(ctx, id); outcome != Delivered {
+		t.Fatal(outcome)
+	}
+	is("b", StateDelivered, 0, 0)
+}
+
 func TestBackoff(t *testing.T) {
 	for n, want := range map[int]time.Duration{1: 10 * time.Second, 2: 20 * time.Second, 5: 160 * time.Second, 12: time.Hour, 100: time.Hour} {
 		if got := Backoff(n); got != want {

@@ -148,6 +148,24 @@ func (c *Client) DeleteUser(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/users/"+url.PathEscape(id), "", nil, nil)
 }
 
+// EnsureDeleted deletes the user, and succeeds only when Clerk definitely has no such
+// user any more. A 404 to the deletion is not enough: a proxy or a wrong base URL
+// answers one too, and the user would live on with nobody trying again. So it is asked
+// for, where only Clerk's own resource_not_found counts.
+func (c *Client) EnsureDeleted(ctx context.Context, id string) error {
+	err := c.DeleteUser(ctx, id)
+	if !IsNotFound(err) {
+		return err
+	}
+	switch _, got := c.GetUser(ctx, id); {
+	case errors.Is(got, ErrNotFound):
+		return nil
+	case got != nil:
+		return fmt.Errorf("clerk: the deletion answered 404, and whether the user is gone could not be confirmed: %w", got)
+	}
+	return errors.New("clerk: the deletion answered 404, but the user still exists")
+}
+
 // do sends one request. body nil sends none (the SDK sends no body for a
 // request without parameters); out nil discards the answer. Errors never
 // carry the key or a body.

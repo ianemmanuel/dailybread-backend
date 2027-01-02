@@ -52,7 +52,7 @@ RETURNING "id"
 
 type ConfirmConsumerEmailVerifiedParams struct {
 	ExternalAuthId string
-	Email          string
+	Email          pgtype.Text
 }
 
 // For an account from before "emailVerified" was kept (cmd/customernames).
@@ -84,7 +84,7 @@ func (q *Queries) ConsumerAccountState(ctx context.Context, externalauthid strin
 
 const customerByExternalAuthID = `-- name: CustomerByExternalAuthID :one
 
-SELECT "id", "email", "status", "deletedAt"
+SELECT "id", COALESCE("email", '')::text AS "email", "status", "deletedAt"
 FROM "ConsumerAccount"
 WHERE "externalAuthId" = $1
 `
@@ -113,33 +113,33 @@ func (q *Queries) CustomerByExternalAuthID(ctx context.Context, externalauthid s
 	return i, err
 }
 
-const deleteConsumerAccount = `-- name: DeleteConsumerAccount :execrows
-UPDATE "ConsumerAccount"
-SET "status" = 'DELETED', "deletedAt" = CURRENT_TIMESTAMP, "updatedAt" = CURRENT_TIMESTAMP
-WHERE "externalAuthId" = $1 AND "status" <> 'DELETED'
+const forgetCustomerEvents = `-- name: ForgetCustomerEvents :exec
+
+UPDATE "ClerkWebhookEvent" SET "payload" = '{}', "updatedAt" = CURRENT_TIMESTAMP
+WHERE "realm" = 'customer' AND "svixId" IN (SELECT e."svixId" FROM "ClerkWebhookEvent" e
+  WHERE e."realm" = 'customer' AND e."clerkUserId" = $1 AND e."payload" <> '{}' FOR UPDATE SKIP LOCKED)
 `
 
-// Conditional: deleting twice changes nothing. What a suspension left on the row
-// ("suspendedEmail", "suspensionReason") stays: it is what a new account with the
-// same verified email is held back by.
-func (q *Queries) DeleteConsumerAccount(ctx context.Context, externalauthid string) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteConsumerAccount, externalauthid)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// Closing an account is the Customer module's (customer.Closure): nothing here does it.
+// What Clerk sent of a customer whose account is closed. Newer deliveries are stored
+// without it (webhook.Handler.Forgetful), so this only ever finds older ones. It waits for
+// none of them: the caller holds the account, and a delivery being processed holds its event
+// and then wants the account. That event was emptied before it was locked (InsertWebhookEvent).
+func (q *Queries) ForgetCustomerEvents(ctx context.Context, clerkuserid pgtype.Text) error {
+	_, err := q.db.Exec(ctx, forgetCustomerEvents, clerkuserid)
+	return err
 }
 
 const insertConsumerAccount = `-- name: InsertConsumerAccount :one
-INSERT INTO "ConsumerAccount" ("externalAuthId", "email", "emailVerified", "firstName", "lastName", "phone", "clerkUpdatedAt")
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO "ConsumerAccount" ("externalAuthId", "email", "emailVerified", "firstName", "lastName", "phone", "clerkUpdatedAt", "createdAt")
+VALUES ($1, $2, $3, $4, $5, $6, $7, clock_timestamp())
 ON CONFLICT ("externalAuthId") DO NOTHING
 RETURNING "id"
 `
 
 type InsertConsumerAccountParams struct {
 	ExternalAuthId string
-	Email          string
+	Email          pgtype.Text
 	EmailVerified  bool
 	FirstName      pgtype.Text
 	LastName       pgtype.Text
@@ -149,7 +149,9 @@ type InsertConsumerAccountParams struct {
 
 // Names and phone come from Clerk only here, at creation; afterwards the
 // Customer module owns them (PATCH /me, ADR-0002 §3.2c). "fullName" is only what
-// was kept before there were two names: nothing writes it.
+// was kept before there were two names: nothing writes it. "createdAt" is now and not
+// when the transaction began: it may have waited for a suspension of the same email
+// (HoldCustomerEmails), and must not look older than that.
 func (q *Queries) InsertConsumerAccount(ctx context.Context, arg InsertConsumerAccountParams) (string, error) {
 	row := q.db.QueryRow(ctx, insertConsumerAccount,
 		arg.ExternalAuthId,
@@ -174,7 +176,7 @@ type LiveConsumerAccountByEmailRow struct {
 	ExternalAuthId string
 }
 
-func (q *Queries) LiveConsumerAccountByEmail(ctx context.Context, email string) (LiveConsumerAccountByEmailRow, error) {
+func (q *Queries) LiveConsumerAccountByEmail(ctx context.Context, email pgtype.Text) (LiveConsumerAccountByEmailRow, error) {
 	row := q.db.QueryRow(ctx, liveConsumerAccountByEmail, email)
 	var i LiveConsumerAccountByEmailRow
 	err := row.Scan(&i.ID, &i.ExternalAuthId)
@@ -191,7 +193,7 @@ RETURNING "id"
 
 type UpdateConsumerAccountFromClerkParams struct {
 	ExternalAuthId string
-	Email          string
+	Email          pgtype.Text
 	EmailVerified  bool
 	ClerkUpdatedAt pgtype.Timestamp
 }

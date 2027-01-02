@@ -40,7 +40,11 @@ type Handler struct {
 	// whose principals the core does not provision (admin, 8F-2d). It runs in
 	// the inbox transaction like Prov.
 	Proc Processor
-	Now  func() time.Time // time.Now when nil
+	// Forgetful keeps nothing of what Clerk sent but its type, user and time, which
+	// have columns: what was said of a customer must not outlive their account. Nothing
+	// is lost by it, because a retry is processed from the body it comes with.
+	Forgetful bool
+	Now       func() time.Time // time.Now when nil
 }
 
 // Processor applies one verified Clerk event inside the inbox transaction.
@@ -86,9 +90,12 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	ev, user := h.parse(body, svixID)
+	if h.Forgetful {
+		ev.Payload = []byte("{}")
+	}
 	log = log.With(slog.String("type", ev.Type))
 	ctx = logger.WithContext(ctx, log)
-	if _, err := store.InsertEvent(ctx, h.DB, ev); err != nil {
+	if err := store.InsertEvent(ctx, h.DB, ev); err != nil {
 		log.Error("Clerk webhook: inbox insert failed — Svix will retry", slog.String("err", err.Error()))
 		return errRetry
 	}

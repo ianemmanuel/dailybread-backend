@@ -15,7 +15,7 @@ WHERE (@everywhere::boolean
     OR a."id" = ANY(@placed::text[]))
   AND (@everywhere OR a."status" <> 'DELETED')
   AND CASE @status::text WHEN '' THEN a."status" <> 'DELETED' WHEN 'all' THEN true ELSE a."status"::text = @status END
-  AND (NOT @incomplete::boolean OR a."firstName" IS NULL OR a."lastName" IS NULL)
+  AND (NOT @incomplete::boolean OR a."status" <> 'DELETED' AND (a."firstName" IS NULL OR a."lastName" IS NULL))
   AND (@search::text = '' OR a."email" ILIKE @search OR a."phone" ILIKE @search OR a."fullName" ILIKE @search
     OR concat_ws(' ', a."firstName", a."lastName") ILIKE @search)
 ORDER BY a."createdAt" DESC, a."id" LIMIT @page_size OFFSET @page_offset;
@@ -68,6 +68,16 @@ SELECT * FROM "ConsumerAccount" WHERE "email" = @email::text AND "status" <> 'DE
 -- name: LookupByPhone :many
 -- Not unique: nobody has verified whose it is.
 SELECT * FROM "ConsumerAccount" WHERE "phone" = @phone::text AND "status" <> 'DELETED' ORDER BY "createdAt" DESC, "id" LIMIT 5;
+
+-- name: ClosureRecord :one
+-- Who closed the account and why. None for one closed before this was recorded.
+SELECT COALESCE(r."adminUserId", '')::text AS "adminId", r."metadata" FROM (
+  SELECT l."adminUserId", l."metadata", l."createdAt" FROM "AuditLog" l
+  WHERE l."entityType" = 'ConsumerAccount' AND l."entityId" = @id::text AND l."action" = 'customer_account.closed'
+  UNION ALL
+  SELECT v."adminUserId", v."metadata", v."createdAt" FROM "AuditLogArchive" v
+  WHERE v."entityType" = 'ConsumerAccount' AND v."entityId" = @id::text AND v."action" = 'customer_account.closed'
+) r ORDER BY r."createdAt" DESC LIMIT 1;
 
 -- name: AccountHistory :many
 SELECT r."id", COALESCE(r."adminUserId", '')::text AS "adminId", COALESCE(r."consumerAccountId", '')::text AS "customerId", r."action", r."changes", r."metadata", r."createdAt",

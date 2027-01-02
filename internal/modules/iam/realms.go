@@ -4,6 +4,7 @@ import (
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/outbox"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core"
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/clerkapi"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/provision"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/store"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/webhook"
@@ -41,6 +42,8 @@ type realmDef struct {
 	// webhookAliases are the realm's old webhook paths, served for one
 	// release after a rename and logged at warn on every hit (§2.10).
 	webhookAliases []string
+	// forgetful: what Clerk sent is not kept in the inbox (webhook.Handler.Forgetful).
+	forgetful bool
 }
 
 // realmDefs are the realms IAM resolves, in startup-log order. A realm not
@@ -86,8 +89,11 @@ var realmDefs = []realmDef{
 			h := &customer.Session{Sessions: c.Customer}
 			return "/api/customer/v1/auth/session", auth.Required, h.Serve
 		},
-		principals:  func(d Deps) provision.Principals { return customer.Principals{Admission: d.CustomerAdmission} },
+		principals: func(d Deps) provision.Principals {
+			return customer.Principals{Admission: d.CustomerAdmission, Closure: d.CustomerClosure}
+		},
 		webhookPath: customer.WebhookPath,
+		forgetful:   true,
 	},
 }
 
@@ -203,9 +209,10 @@ type pgDirectory struct {
 }
 
 // registerOutboxHandlers registers each realm's outbox topics: the admin
-// realm's Clerk revocations (recon 05 PR B).
-func registerOutboxHandlers(o *outbox.Outbox, adminWrites *identity.Writes) {
+// realm's Clerk revocations (recon 05 PR B) and the customer realm's deletions.
+func registerOutboxHandlers(o *outbox.Outbox, adminWrites *identity.Writes, customerClerk *clerkapi.Client) {
 	identity.RegisterRevocation(o, adminWrites.Clerk)
+	customer.RegisterRemoval(o, customerClerk)
 }
 
 // CustomerRefusal is what a customer whose account has this status is told; nil when

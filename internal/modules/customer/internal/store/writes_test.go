@@ -5,17 +5,25 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 )
 
 // The columns this module writes (docs/table-ownership.md). Of "ConsumerAccount" the
-// identity, the email and deletion are IAM's, and "fullName" is nobody's; the other two
+// identity is IAM's, and so is the email while the account is open; the other two
 // tables are this module's alone.
 var ours = map[string][]string{
-	"ConsumerAccount": {"firstName", "lastName", "phone", "status", "suspendedAt", "suspensionReason", "suspendedEmail", "suspendedEmailVerified", "recreatedFromId", "updatedAt"},
+	"ConsumerAccount": {"email", "emailVerified", "fullName", "deletedAt", "firstName", "lastName", "phone", "status", "suspendedAt", "suspensionReason", "suspendedEmail", "suspendedEmailVerified", "recreatedFromId", "updatedAt"},
 	"ConsumerAddress": {"label", "addressLine1", "addressLine2", "city", "postalCode", "countryId", "latitude", "longitude", "deliveryInstructions", "updatedAt"},
 	"ConsumerMarket":  {"isDefault", "defaultAddressId", "lastSelectedAt", "chosenAt", "updatedAt"},
 }
+
+// onClosure are written only to erase them, and only by the query that closes an account.
+var onClosure = []string{"email", "emailVerified", "fullName", "deletedAt"}
+
+const eraser = `"status" = 'DELETED', "deletedAt" = CURRENT_TIMESTAMP, "email" = NULL, "emailVerified" = false,
+  "firstName" = NULL, "lastName" = NULL, "fullName" = NULL, "phone" = NULL,
+  "suspendedEmail" = CASE WHEN "suspendedEmailVerified" THEN "suspendedEmail" END,`
 
 // inserted and removed are the tables it adds rows to and deletes them from.
 var (
@@ -60,8 +68,14 @@ func TestWritesOnlyItsColumns(t *testing.T) {
 			if !slices.Contains(columns, "updatedAt") {
 				t.Errorf("%s: an UPDATE leaves updatedAt: %v", f, columns)
 			}
-			if s := toState.FindStringSubmatch(m[2]); s != nil && s[1] == "DELETED" {
-				t.Errorf("%s deletes an account: that is IAM's", f)
+			closes := strings.HasPrefix(strings.ReplaceAll(m[2], "\r", ""), eraser)
+			if s := toState.FindStringSubmatch(m[2]); s != nil && s[1] == "DELETED" && !closes {
+				t.Errorf("%s closes an account without erasing it: %s", f, m[2])
+			}
+			for _, c := range columns {
+				if m[1] == "ConsumerAccount" && slices.Contains(onClosure, c) && !closes {
+					t.Errorf("%s writes %s on an open account", f, c)
+				}
 			}
 		}
 	}
