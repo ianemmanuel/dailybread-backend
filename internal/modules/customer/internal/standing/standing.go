@@ -83,14 +83,14 @@ func (Admission) AdmitCustomer(ctx context.Context, tx pgx.Tx, accountID string,
 	// Its own email is recorded where that is verified: the one it matched on still
 	// stands on the account it came back from.
 	email := from.Email
-	if own := normal(a.Email); slices.Contains(verified, own) {
+	if own := normal(a.Email.String); slices.Contains(verified, own) {
 		email = own
 	}
 	if err = t.Suspend(ctx, sqlc.SuspendParams{ID: a.ID, Reason: store.Text(reasonReturned), Email: store.Text(email), EmailVerified: true,
 		RecreatedFromID: store.Text(from.ID)}); err != nil {
 		return err
 	}
-	return t.Record(ctx, store.Audit{Action: ActionHeldBack, About: a.ID, Changes: change(active, suspended),
+	return t.Record(ctx, store.Audit{Action: ActionHeldBack, About: a.ID, Changes: Change(active, suspended),
 		Metadata: map[string]any{"reason": reasonReturned, "recreatedFromId": from.ID}})
 }
 
@@ -107,7 +107,8 @@ func hold(ctx context.Context, q *sqlc.Queries, emails []string) error {
 	return nil
 }
 
-func change(from, to sqlc.ConsumerStatus) map[string]any {
+// Change is a status change as the audit log keeps it.
+func Change(from, to sqlc.ConsumerStatus) map[string]any {
 	return map[string]any{"before": map[string]any{"status": from}, "after": map[string]any{"status": to}}
 }
 
@@ -120,8 +121,11 @@ func Suspend(ctx context.Context, s *store.Store, adminID, accountID, reason str
 	if err != nil {
 		return missing(err)
 	}
+	if !seen.Valid {
+		return ErrDeleted
+	}
 	return s.Write(ctx, func(t store.Tx) error {
-		if err := hold(ctx, t.Queries, []string{normal(seen)}); err != nil {
+		if err := hold(ctx, t.Queries, []string{normal(seen.String)}); err != nil {
 			return err
 		}
 		a, err := t.LockAccount(ctx, accountID)
@@ -135,10 +139,10 @@ func Suspend(ctx context.Context, s *store.Store, adminID, accountID, reason str
 		case a.Email != seen:
 			return ErrChanged
 		}
-		if err = t.Suspend(ctx, sqlc.SuspendParams{ID: a.ID, Reason: store.Text(reason), Email: store.Text(normal(a.Email)), EmailVerified: a.EmailVerified}); err != nil {
+		if err = t.Suspend(ctx, sqlc.SuspendParams{ID: a.ID, Reason: store.Text(reason), Email: store.Text(normal(a.Email.String)), EmailVerified: a.EmailVerified}); err != nil {
 			return err
 		}
-		return t.Record(ctx, store.Audit{Action: ActionSuspended, About: a.ID, AdminID: adminID, Changes: change(active, suspended),
+		return t.Record(ctx, store.Audit{Action: ActionSuspended, About: a.ID, AdminID: adminID, Changes: Change(active, suspended),
 			Metadata: map[string]any{"reason": reason}})
 	})
 }
@@ -182,7 +186,7 @@ func Reinstate(ctx context.Context, s *store.Store, adminID, accountID string) e
 		}
 		about := store.Audit{Action: ActionLifted, About: a.ID, AdminID: adminID, Metadata: map[string]any{"restrictionsCleared": cleared}}
 		if a.Status == suspended {
-			about.Action, about.Changes = ActionReinstated, change(suspended, active)
+			about.Action, about.Changes = ActionReinstated, Change(suspended, active)
 			if err = t.Reactivate(ctx, a.ID); err != nil {
 				return err
 			}

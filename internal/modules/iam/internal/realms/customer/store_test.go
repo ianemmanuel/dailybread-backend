@@ -58,6 +58,9 @@ func TestPrincipalsNeedAnAdmission(t *testing.T) {
 	if _, err := (Principals{}).Insert(context.Background(), nil, &clerkapi.User{ID: "u"}); !errors.Is(err, errNoAdmission) {
 		t.Fatalf("insert: %v", err)
 	}
+	if _, err := (Principals{}).close(context.Background(), nil, "a", CauseClerk, nil); !errors.Is(err, errNoClosure) {
+		t.Fatalf("close: %v", err)
+	}
 	if _, err := (Principals{}).UpdateFromClerk(context.Background(), nil, &clerkapi.User{ID: "u"}); !errors.Is(err, errNoAdmission) {
 		t.Fatalf("update: %v", err)
 	}

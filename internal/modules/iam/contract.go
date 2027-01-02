@@ -88,6 +88,7 @@ const (
 	PermCustomersProfilesRead                        = admin.PermCustomersProfilesRead
 	PermCustomersAccountsSuspend                     = admin.PermCustomersAccountsSuspend
 	PermCustomersAccountsReinstate                   = admin.PermCustomersAccountsReinstate
+	PermCustomersAccountsClose                       = admin.PermCustomersAccountsClose
 	PermAdminUsersAccountsSuspend                    = admin.PermAdminUsersAccountsSuspend
 	PermAdminUsersAccountsDeactivate                 = admin.PermAdminUsersAccountsDeactivate
 	PermSettingsAllergensApprove                     = admin.PermSettingsAllergensApprove
@@ -232,6 +233,9 @@ type (
 	CustomerSessions  = customer.Sessions
 	// CustomerAdmission is asked about every customer account IAM writes.
 	CustomerAdmission = customer.Admission
+	// CustomerClosure closes the account of a customer whose Clerk user is gone.
+	CustomerClosure      = customer.Closure
+	CustomerClosureCause = customer.ClosureCause
 	// ClerkName is a first and a last name as Clerk has or had them.
 	ClerkName = customer.Name
 )

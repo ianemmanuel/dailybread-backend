@@ -224,7 +224,7 @@
 	# profile, addresses and chosen markets, and the ERP's customers, all methods.
 	# Express has none of them left.
 	@goCustomers {
-		path_regexp ^/api/(customer/v1/(me|addresses(/.*)?|markets/.+)|admin/v1/customers(/.*)?)/?$
+		path_regexp ^/api/(customer/v1/(me(/close)?|addresses(/.*)?|markets/.+)|admin/v1/customers(/.*)?)/?$
 	}
 	handle @goCustomers {
 		reverse_proxy {$GO_UPSTREAM}

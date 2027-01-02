@@ -82,8 +82,8 @@ const (
 	InboxFailed    = "failed"
 )
 
-// InsertEvent records a delivery once; fresh is false for a redelivery.
-func InsertEvent(ctx context.Context, db TxDB, e InboxEvent) (fresh bool, err error) {
+// InsertEvent records a delivery once.
+func InsertEvent(ctx context.Context, db TxDB, e InboxEvent) error {
 	p := sqlc.InsertWebhookEventParams{SvixId: e.SvixID, Realm: string(e.Realm), Type: e.Type, Payload: e.Payload}
 	if e.ClerkUserID != "" {
 		p.ClerkUserId = pgtype.Text{String: e.ClerkUserID, Valid: true}
@@ -91,8 +91,7 @@ func InsertEvent(ctx context.Context, db TxDB, e InboxEvent) (fresh bool, err er
 	if e.EventAt != nil {
 		p.EventAt = Timestamp(*e.EventAt)
 	}
-	n, err := sqlc.New(db).InsertWebhookEvent(ctx, p)
-	return n > 0, err
+	return sqlc.New(db).InsertWebhookEvent(ctx, p)
 }
 
 // LockEvent locks the delivery's row for the caller's transaction and returns its status.

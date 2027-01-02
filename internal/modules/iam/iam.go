@@ -69,6 +69,9 @@ type Deps struct {
 	// CustomerAdmission decides whether an account IAM creates or refreshes may be
 	// active (Customer Management). Without it no customer is written.
 	CustomerAdmission CustomerAdmission
+	// CustomerClosure closes an account whose Clerk user is gone (Customer
+	// Management). Without it none is.
+	CustomerClosure CustomerClosure
 	// SupportEmail (CUSTOMER_SUPPORT_EMAIL) is who a suspended customer is told to ask.
 	SupportEmail string
 }
@@ -106,6 +109,8 @@ type Module struct {
 	// customerClerk and customers are the customer realm's, for CustomerAtClerk.
 	customerClerk *clerkapi.Client
 	customers     customer.Principals
+	outbox        *outbox.Outbox
+	instances     []instance // for CheckClerkInstances
 }
 
 // New builds a realm for every configured realm in realmDefs, and the
@@ -129,14 +134,15 @@ func New(realms map[auth.Audience]config.ClerkRealm, d Deps) *Module {
 		caseload:      d.Caseload,
 		merchantClerk: &clerkapi.Client{BaseURL: d.ClerkAPIURL, SecretKey: realms[auth.Merchant].SecretKey, HTTP: d.HTTPClient},
 		customerClerk: &clerkapi.Client{BaseURL: d.ClerkAPIURL, SecretKey: realms[auth.Customer].SecretKey, HTTP: d.HTTPClient},
-		customers:     customer.Principals{Admission: d.CustomerAdmission},
+		customers:     customer.Principals{Admission: d.CustomerAdmission, Closure: d.CustomerClosure},
+		outbox:        d.Outbox,
 	}
 	if d.Outbox != nil {
-		registerOutboxHandlers(d.Outbox, m.adminWrites)
+		registerOutboxHandlers(d.Outbox, m.adminWrites, m.customerClerk)
 	}
 	for _, def := range webhookRealms() {
 		a := def.audience
-		h := &webhook.Handler{Realm: a, Secret: realms[a].WebhookSecret, DB: d.DB, Prov: m.prov}
+		h := &webhook.Handler{Realm: a, Secret: realms[a].WebhookSecret, DB: d.DB, Prov: m.prov, Forgetful: def.forgetful}
 		if def.processor != nil {
 			h.Proc = def.processor(m.adminWrites)
 		}
@@ -156,16 +162,18 @@ func New(realms map[auth.Audience]config.ClerkRealm, d Deps) *Module {
 		if def.principals != nil && rc.SecretKey != "" { // first-request provisioning reads Clerk's Backend API
 			firstRequest = &core.FirstRequest{Realm: a, Prov: m.prov}
 		}
-		rl := core.NewRealm(a,
-			token.NewVerifier(token.Config{
-				Issuer:            rc.Issuer,
-				JWKSURL:           rc.JWKSURL,
-				AuthorizedParties: rc.AuthorizedParties,
-				RequireAZP:        true, // every resolvable realm is a browser realm
-				RequireMFA:        rc.RequireMFA,
-				HTTPClient:        d.HTTPClient,
-			}),
-			def.resolver(d, firstRequest))
+		verifier := token.NewVerifier(token.Config{
+			Issuer:            rc.Issuer,
+			JWKSURL:           rc.JWKSURL,
+			AuthorizedParties: rc.AuthorizedParties,
+			RequireAZP:        true, // every resolvable realm is a browser realm
+			RequireMFA:        rc.RequireMFA,
+			HTTPClient:        d.HTTPClient,
+		})
+		if rc.SecretKey != "" {
+			m.instances = append(m.instances, instance{a, verifier, &clerkapi.Client{BaseURL: d.ClerkAPIURL, SecretKey: rc.SecretKey, HTTP: d.HTTPClient}})
+		}
+		rl := core.NewRealm(a, verifier, def.resolver(d, firstRequest))
 		m.realms[a] = rl
 		if d.Log != nil {
 			d.Log.Info("IAM realm enabled", slog.String("realm", string(a)),

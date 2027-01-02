@@ -50,6 +50,21 @@ func ErrSuspended(supportEmail string) error {
 	return httpx.NewError(http.StatusForbidden, "CUSTOMER_SUSPENDED", "Your DailyBread account is suspended. If you think this is a mistake, contact "+who+".")
 }
 
+// RecentMinutes is how recently a customer must have proved who they are to Clerk for
+// what cannot be undone. Clerk's own window for a sensitive action.
+const RecentMinutes = 10
+
+// ErrReauthenticate: they are signed in, but it is too long since they proved it.
+var ErrReauthenticate = httpx.NewError(http.StatusForbidden, "REAUTHENTICATION_REQUIRED", "Confirm that it is you, then try again.")
+
+// Recent refuses an actor whose last first factor is not recent, or not known.
+func Recent(a *core.Actor) error {
+	if a == nil || a.SignedInMinutesAgo == nil || *a.SignedInMinutesAgo < 0 || *a.SignedInMinutesAgo >= RecentMinutes {
+		return ErrReauthenticate
+	}
+	return nil
+}
+
 // Refusal is what a customer whose account has this status is told; nil when they may
 // go on.
 func Refusal(status, supportEmail string) error {

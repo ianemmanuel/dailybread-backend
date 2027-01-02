@@ -10,6 +10,7 @@ package customer
 import (
 	"context"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer/internal/closure"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer/internal/directory"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer/internal/names"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer/internal/places"
@@ -36,6 +37,7 @@ type Module struct {
 	profile   profile.Handlers
 	places    places.Handlers
 	directory directory.Handlers
+	closer    *closure.Closer
 }
 
 // What other modules ask about a customer's addresses.
@@ -48,6 +50,12 @@ type (
 
 // Admins answers the admins' names for an account's history (IAM).
 type Admins = directory.Admins
+
+// SignIns is what IAM keeps of a customer and answers about it: needed to close an account.
+type SignIns interface {
+	closure.SignIns
+	directory.SignIns
+}
 
 // NamesImported is what ImportNames found and did.
 type NamesImported = names.Result
@@ -69,13 +77,21 @@ func Describe(p geography.PointResult) Serviceability { return session.Describe(
 // who a suspended customer is told to ask.
 func New(db store.TxDB, geo Geography, supportEmail string) *Module {
 	s := store.New(db)
-	return &Module{sessions: session.New(db, geo), store: s, profile: profile.Handlers{Store: s},
+	closer := &closure.Closer{Store: s, SupportEmail: supportEmail}
+	return &Module{sessions: session.New(db, geo), store: s, profile: profile.Handlers{Store: s}, closer: closer,
 		places:    places.Handlers{Store: s, Geography: geo, SupportEmail: supportEmail},
-		directory: directory.Handlers{Store: s, Geography: geo}}
+		directory: directory.Handlers{Store: s, Geography: geo, Closer: closer}}
 }
 
 // UseAdmins sets who answers the admins' names.
 func (m *Module) UseAdmins(a Admins) { m.directory.Admins = a }
+
+// UseSignIns sets who answers for the customers' sign-ins. Until then no account can
+// be closed.
+func (m *Module) UseSignIns(s SignIns) { m.closer.SignIns, m.directory.SignIns = s, s }
+
+// Closure closes the account of a customer whose Clerk user is gone.
+func (m *Module) Closure() iam.CustomerClosure { return m.closer }
 
 // Admission decides whether an account IAM writes may be active.
 func (*Module) Admission() iam.CustomerAdmission { return standing.Admission{} }
@@ -93,6 +109,8 @@ func (*Module) Name() string { return "customer" }
 func (m *Module) RegisterRoutes(r httpx.Routes) {
 	r.Customer.Handle("GET /api/customer/v1/me", auth.Required, m.profile.Get)
 	r.Customer.Handle("PATCH /api/customer/v1/me", auth.Required, m.profile.Update)
+	// Then a recent sign-in (closure.Close).
+	r.Customer.Handle("POST /api/customer/v1/me/close", auth.Required, m.closer.Close)
 	r.Customer.Handle("GET /api/customer/v1/addresses", auth.Required, m.places.List)
 	r.Customer.Handle("POST /api/customer/v1/addresses", auth.Required, m.places.Create)
 	r.Customer.Handle("PUT /api/customer/v1/addresses/{id}", auth.Required, m.places.Update)
@@ -111,6 +129,7 @@ func (m *Module) RegisterRoutes(r httpx.Routes) {
 	// Then a GLOBAL scope (directory.decide).
 	r.Admin.Handle("POST"+p+"/accounts/{id}/suspend", iam.Permission(iam.PermCustomersAccountsSuspend), m.directory.Suspend)
 	r.Admin.Handle("POST"+p+"/accounts/{id}/reinstate", iam.Permission(iam.PermCustomersAccountsReinstate), m.directory.Reinstate)
+	r.Admin.Handle("POST"+p+"/accounts/{id}/close", iam.Permission(iam.PermCustomersAccountsClose), m.directory.Close)
 }
 
 // CustomerSession implements iam.CustomerSessions.

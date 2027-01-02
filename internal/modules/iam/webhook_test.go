@@ -25,6 +25,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ianemmanuel/dailybread-backend/internal/modules/customer"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/iamtest"
 	"github.com/ianemmanuel/dailybread-backend/internal/platform/auth"
@@ -144,6 +145,9 @@ type hookWorld struct {
 	tag     string
 }
 
+// openGeography is for a Customer module that is only asked to close accounts.
+type openGeography struct{ customer.Geography }
+
 // admitAll lets every customer in; Customer Management's own answer is tested in
 // internal/app (customers_test.go).
 type admitAll struct{}
@@ -183,12 +187,14 @@ func newHookWorld(t *testing.T) *hookWorld {
 			SecretKey: fakeSecretKey, WebhookSecret: hookSecrets[a]}
 	}
 	nav := fakeNav{calls: &navCalls{}}
+	customers := customer.New(tx, openGeography{}, "")
 	w.m = iam.New(realms, iam.Deps{
 		Directory: iam.NewPostgresDirectory(tx), DB: tx, ClerkAPIURL: w.clerk.server.URL, Tenants: fakeTenants{},
 		HTTPClient:        &http.Client{Timeout: time.Second},
-		CustomerAdmission: admitAll{},
-		Sessions:          iam.SessionContributors{MerchantNav: nav, MealNav: nav, Markets: nav, Merchant: fakeLifecycle{}, Customer: fakeCustomer{}},
+		CustomerAdmission: admitAll{}, CustomerClosure: customers.Closure(),
+		Sessions: iam.SessionContributors{MerchantNav: nav, MealNav: nav, Markets: nav, Merchant: fakeLifecycle{}, Customer: fakeCustomer{}},
 	})
+	customers.UseSignIns(w.m)
 	authns := w.m.Authenticators()
 	rt := httpx.NewRouter()
 	w.m.RegisterRoutes(httpx.Routes{
@@ -301,7 +307,7 @@ type customerRow struct {
 func (w *hookWorld) customer(clerkID string) *customerRow {
 	var r customerRow
 	err := w.tx.QueryRow(context.Background(),
-		`SELECT "id", "email", "status"::text, NULLIF(concat_ws(' ', "firstName", "lastName"), ''), "phone", "deletedAt" IS NOT NULL FROM "ConsumerAccount" WHERE "externalAuthId" = $1`, clerkID).
+		`SELECT "id", COALESCE("email", ''), "status"::text, NULLIF(concat_ws(' ', "firstName", "lastName"), ''), "phone", "deletedAt" IS NOT NULL FROM "ConsumerAccount" WHERE "externalAuthId" = $1`, clerkID).
 		Scan(&r.ID, &r.Email, &r.Status, &r.FullName, &r.Phone, &r.Deleted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -438,8 +444,8 @@ func TestMerchantUserDeletedSetsIsDeletedNotIsActive(t *testing.T) {
 	}
 }
 
-// S-5: a re-sign-up after deletion is a NEW principal; the old one's data
-// stays attached to the deleted row.
+// S-5: a re-sign-up after deletion is a NEW principal. A merchant's old data stays
+// attached to the deleted row; a customer's is erased from it.
 func TestReSignUpAfterDeletionGetsANewPrincipal(t *testing.T) {
 	w := newHookWorld(t)
 	for _, c := range []struct {
@@ -467,8 +473,8 @@ func TestReSignUpAfterDeletionGetsANewPrincipal(t *testing.T) {
 			if n == nil || n.ID == o.ID || n.Status != "ACTIVE" {
 				t.Fatalf("new principal %+v (old %+v)", n, o)
 			}
-			if o.Status != "DELETED" || o.FullName == nil || *o.FullName != "Old Tester" || o.Email != email {
-				t.Fatalf("the deleted account was changed: %+v", o)
+			if o.Status != "DELETED" || !o.Deleted || o.FullName != nil || o.Phone != nil || o.Email != "" {
+				t.Fatalf("the deleted account was not erased: %+v", o)
 			}
 			if *n.FullName != "New Tester" {
 				t.Fatalf("the new account inherited data: %+v", n)

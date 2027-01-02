@@ -97,7 +97,7 @@ func (Principals) LiveByEmail(ctx context.Context, db store.TxDB, email string) 
 	return &provision.Holder{ID: r.ID, ExternalAuthID: r.ExternalAuthId}, nil
 }
 
-// OrphanAudit implements provision.Principals.
-func (Principals) OrphanAudit() (entityType, action string) {
-	return "MerchantUser", "merchant_user.orphan_released"
+// ReleaseOrphan implements provision.Principals.
+func (p Principals) ReleaseOrphan(ctx context.Context, db store.TxDB, holder provision.Holder, _ string, forUser *clerkapi.User) (bool, error) {
+	return provision.DeleteOrphan(ctx, db, p, "MerchantUser", "merchant_user.orphan_released", holder, forUser.ID)
 }

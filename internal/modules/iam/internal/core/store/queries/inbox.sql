@@ -8,15 +8,18 @@
 --   MerchantUser:    externalAuthId, email, isDeleted, clerkUpdatedAt (+ updatedAt)
 --   ConsumerAccount: externalAuthId, email, emailVerified,
 --                    firstName + lastName + phone (INSERT only),
---                    status (only to DELETED), deletedAt, clerkUpdatedAt (+ updatedAt)
+--                    clerkUpdatedAt (+ updatedAt)
 --   AuditLog:        INSERT only, system entries (adminUserId = the system user)
 -- TestGoWritesOnlyItsColumns parses this file and fails on any other column.
 
--- name: InsertWebhookEvent :execrows
--- Once per svix-id: a redelivery inserts nothing.
+-- name: InsertWebhookEvent :exec
+-- Once per svix-id: a redelivery inserts nothing. One of a realm whose payloads are not
+-- kept ('{}') empties what an earlier version stored of it, before the row is locked and
+-- processed: ForgetCustomerEvents relies on that.
 INSERT INTO "ClerkWebhookEvent" ("svixId", "realm", "type", "clerkUserId", "eventAt", "payload")
 VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT ("svixId") DO NOTHING;
+ON CONFLICT ("svixId") DO UPDATE SET "payload" = EXCLUDED."payload", "updatedAt" = CURRENT_TIMESTAMP
+WHERE EXCLUDED."payload" = '{}' AND "ClerkWebhookEvent"."payload" <> '{}';
 
 -- name: LockWebhookEvent :one
 -- Serialises concurrent deliveries of one svix-id.

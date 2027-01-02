@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/clerkapi"
 	"github.com/ianemmanuel/dailybread-backend/internal/modules/iam/internal/core/provision"
@@ -49,9 +50,32 @@ type Admission interface {
 
 var errNoAdmission = errors.New("iam: no customer admission is wired: an account cannot be created or refreshed without it")
 
-// Principals is the customer realm's provision.Principals. Without an Admission
-// it writes nothing: a suspended customer must not come back for want of one.
-type Principals struct{ Admission Admission }
+// ClosureCause is why an account was closed.
+type ClosureCause string
+
+// The causes IAM knows of: the customer's Clerk user was deleted, or was found gone
+// when somebody else signed up with the email.
+const (
+	CauseClerk         ClosureCause = "CLERK"
+	CauseEmailReleased ClosureCause = "EMAIL_RELEASED"
+)
+
+// Closure closes a customer's account and erases what it says of them, inside IAM's
+// transaction. Customer Management does it: there is one way an account is closed.
+type Closure interface {
+	// CloseCustomer answers false when the account was closed already.
+	CloseCustomer(ctx context.Context, tx store.PgTx, accountID string, cause ClosureCause) (closed bool, err error)
+}
+
+var errNoClosure = errors.New("iam: no customer closure is wired: an account cannot be closed without it")
+
+// Principals is the customer realm's provision.Principals. Without an Admission it
+// writes nothing, and without a Closure it deletes nothing: a suspended customer must
+// not come back, nor a deleted one's data stay, for want of one.
+type Principals struct {
+	Admission Admission
+	Closure   Closure
+}
 
 var _ provision.Principals = Principals{}
 
@@ -96,7 +120,7 @@ func (p Principals) Insert(ctx context.Context, db store.TxDB, u *clerkapi.User)
 	first, last := u.Names()
 	return p.admitted(ctx, db, u, func(q *sqlc.Queries) (string, error) {
 		return q.InsertConsumerAccount(ctx, sqlc.InsertConsumerAccountParams{
-			ExternalAuthId: u.ID, Email: u.PrimaryEmail(), EmailVerified: verified(u),
+			ExternalAuthId: u.ID, Email: primary(u), EmailVerified: verified(u),
 			FirstName: store.Text(first), LastName: store.Text(last), Phone: store.Text(u.PrimaryPhone()),
 			ClerkUpdatedAt: store.Timestamp(u.Updated()),
 		})
@@ -108,7 +132,7 @@ func (p Principals) Insert(ctx context.Context, db store.TxDB, u *clerkapi.User)
 func (p Principals) UpdateFromClerk(ctx context.Context, db store.TxDB, u *clerkapi.User) (applied bool, err error) {
 	return p.admitted(ctx, db, u, func(q *sqlc.Queries) (string, error) {
 		return q.UpdateConsumerAccountFromClerk(ctx, sqlc.UpdateConsumerAccountFromClerkParams{
-			ExternalAuthId: u.ID, Email: u.PrimaryEmail(), EmailVerified: verified(u), ClerkUpdatedAt: store.Timestamp(u.Updated()),
+			ExternalAuthId: u.ID, Email: primary(u), EmailVerified: verified(u), ClerkUpdatedAt: store.Timestamp(u.Updated()),
 		})
 	})
 }
@@ -120,8 +144,13 @@ func (p Principals) ConfirmVerified(ctx context.Context, db store.TxDB, u *clerk
 		return false, nil
 	}
 	return p.admitted(ctx, db, u, func(q *sqlc.Queries) (string, error) {
-		return q.ConfirmConsumerEmailVerified(ctx, sqlc.ConfirmConsumerEmailVerifiedParams{ExternalAuthId: u.ID, Email: u.PrimaryEmail()})
+		return q.ConfirmConsumerEmailVerified(ctx, sqlc.ConfirmConsumerEmailVerifiedParams{ExternalAuthId: u.ID, Email: primary(u)})
 	})
+}
+
+func primary(u *clerkapi.User) pgtype.Text {
+	e := u.PrimaryEmail()
+	return store.Text(&e)
 }
 
 func verified(u *clerkapi.User) bool { return slices.Contains(u.VerifiedEmails(), u.PrimaryEmail()) }
@@ -139,16 +168,50 @@ func NamesInEvents(ctx context.Context, db store.DB, extID string) ([]Name, erro
 	return out, err
 }
 
-// Delete implements provision.Principals: status DELETED + deletedAt, only
-// from a live status.
-func (Principals) Delete(ctx context.Context, db store.TxDB, extID string) (deleted bool, err error) {
-	n, err := sqlc.New(db).DeleteConsumerAccount(ctx, extID)
-	return n > 0, err
+// Delete implements provision.Principals: the account is closed.
+func (p Principals) Delete(ctx context.Context, db store.TxDB, extID string) (deleted bool, err error) {
+	st, err := p.State(ctx, db, extID)
+	if err != nil || st == nil {
+		return false, err
+	}
+	return p.close(ctx, db, st.ID, CauseClerk, nil)
+}
+
+// ReleaseOrphan implements provision.Principals. The email is held first, as by
+// everybody who locks an account with it (Admission.HoldCustomerEmails), together with
+// those the new account is about to be admitted with.
+func (p Principals) ReleaseOrphan(ctx context.Context, db store.TxDB, holder provision.Holder, email string, forUser *clerkapi.User) (bool, error) {
+	if p.Admission == nil {
+		return false, errNoAdmission
+	}
+	return p.close(ctx, db, holder.ID, CauseEmailReleased, append(forUser.VerifiedEmails(), email))
+}
+
+func (p Principals) close(ctx context.Context, db store.TxDB, accountID string, cause ClosureCause, hold []string) (closed bool, err error) {
+	if p.Closure == nil {
+		return false, errNoClosure
+	}
+	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if len(hold) > 0 {
+			if err := p.Admission.HoldCustomerEmails(ctx, tx, hold); err != nil {
+				return err
+			}
+		}
+		var err error
+		closed, err = p.Closure.CloseCustomer(ctx, tx, accountID, cause)
+		return err
+	})
+	return closed && err == nil, err
+}
+
+// ForgetEvents empties what was stored of Clerk's events about a user.
+func ForgetEvents(ctx context.Context, db store.DB, extID string) error {
+	return sqlc.New(db).ForgetCustomerEvents(ctx, store.Text(&extID))
 }
 
 // LiveByEmail implements provision.Principals.
 func (Principals) LiveByEmail(ctx context.Context, db store.TxDB, email string) (*provision.Holder, error) {
-	r, err := sqlc.New(db).LiveConsumerAccountByEmail(ctx, email)
+	r, err := sqlc.New(db).LiveConsumerAccountByEmail(ctx, store.Text(&email))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -156,9 +219,4 @@ func (Principals) LiveByEmail(ctx context.Context, db store.TxDB, email string) 
 		return nil, err
 	}
 	return &provision.Holder{ID: r.ID, ExternalAuthID: r.ExternalAuthId}, nil
-}
-
-// OrphanAudit implements provision.Principals.
-func (Principals) OrphanAudit() (entityType, action string) {
-	return "ConsumerAccount", "consumer_account.orphan_released"
 }

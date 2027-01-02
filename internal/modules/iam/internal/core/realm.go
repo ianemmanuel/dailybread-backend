@@ -63,7 +63,7 @@ func (rl *Realm) Authenticate(r *http.Request) (auth.Principal, error) {
 		}
 		return auth.Principal{}, fmt.Errorf("%w: %w", auth.ErrInvalidCredentials, err)
 	}
-	return auth.Principal{Audience: rl.audience, ExternalAuthID: claims.Subject}, nil
+	return auth.Principal{Audience: rl.audience, ExternalAuthID: claims.Subject, SignedInMinutesAgo: claims.FirstFactorAge}, nil
 }
 
 // Resolve loads the realm's principal and its authority through the realm's
@@ -73,7 +73,7 @@ func (rl *Realm) Resolve(ctx context.Context, p auth.Principal) (context.Context
 	if err != nil {
 		return ctx, err
 	}
-	a.Realm, a.ExternalAuthID = rl.audience, p.ExternalAuthID
+	a.Realm, a.ExternalAuthID, a.SignedInMinutesAgo = rl.audience, p.ExternalAuthID, p.SignedInMinutesAgo
 	return WithActor(ctx, a), nil
 }
 

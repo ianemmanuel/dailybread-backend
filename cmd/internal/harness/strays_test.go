@@ -58,6 +58,11 @@ func TestSweepStrays(t *testing.T) {
 	}
 	// MerchantUser addresses above end in ".m" (not a TestAddress); add matching ones.
 	exec(`INSERT INTO "MerchantUser" ("externalAuthId", "email", "createdAt") VALUES (gen_random_uuid()::text, $1, $2)`, strayS, old)
+	// A customer's delivery is kept without what it said: found by the account.
+	for _, email := range []string{strayS, real} {
+		exec(`INSERT INTO "ClerkWebhookEvent" ("svixId", "realm", "type", "clerkUserId", "payload", "createdAt")
+			SELECT gen_random_uuid()::text, 'customer', 'user.created', "externalAuthId", '{}', $2 FROM "ConsumerAccount" WHERE "email" = $1`, email, old)
+	}
 	// A harness-address AdminUser activation audit (not a SecurityEvent) is never swept.
 	exec(`INSERT INTO "AuditLog" ("action", "entityType", "metadata", "createdAt") VALUES ('admin_user.activated', 'AdminUser', jsonb_build_object('email', $1::text), $2)`, stray, old)
 
@@ -73,7 +78,7 @@ func TestSweepStrays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "2 SecurityEvent audit, 2 webhook inbox, 1 MerchantUser, 2 ConsumerAccount"; got != want {
+	if want := "2 SecurityEvent audit, 2 webhook inbox, 1 customer webhook inbox, 1 MerchantUser, 2 ConsumerAccount"; got != want {
 		t.Fatalf("swept %q, want %q", got, want)
 	}
 	for _, c := range []struct {
@@ -87,6 +92,7 @@ func TestSweepStrays(t *testing.T) {
 		{"real consumer kept", `SELECT count(*) FROM "ConsumerAccount" WHERE "email" = 'someone+clerk_test@example.com'`, 1},
 		{"non-matching merchants kept", `SELECT count(*) FROM "MerchantUser" WHERE "email" LIKE '%.m'`, 4},
 		{"real inbox kept", `SELECT count(*) FROM "ClerkWebhookEvent" WHERE "payload"::text LIKE '%someone+clerk_test%'`, 1},
+		{"real customer's inbox kept", `SELECT count(*) FROM "ClerkWebhookEvent" e JOIN "ConsumerAccount" a ON a."externalAuthId" = e."clerkUserId" WHERE a."email" = 'someone+clerk_test@example.com'`, 1},
 	} {
 		if n := count(c.sql); n != c.want {
 			t.Errorf("%s: %d, want %d", c.name, n, c.want)

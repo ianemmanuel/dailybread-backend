@@ -40,6 +40,9 @@ type shoppers struct {
 	mu    sync.Mutex
 	users map[string]obj // Clerk's
 	calls []string       // what was asked of Clerk, method and path
+	// clerk is how it answers: "" as it should, "down" 503, "proxy" a 404 that is not
+	// Clerk's to everything, "lost" the same but only to a deletion.
+	clerk string
 	clock int64
 }
 
@@ -52,11 +55,25 @@ func newShoppers(t *testing.T, pool ...string) *shoppers {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.calls = append(s.calls, r.Method+" "+r.URL.Path)
-		u, ok := s.users[strings.TrimPrefix(r.URL.Path, "/v1/users/")]
+		if s.clerk == "down" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if s.clerk == "proxy" || s.clerk == "lost" && r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`<html>Not Found</html>`))
+			return
+		}
+		user := strings.TrimPrefix(r.URL.Path, "/v1/users/")
+		u, ok := s.users[user]
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"errors":[{"code":"resource_not_found"}]}`))
 			return
+		}
+		if r.Method == http.MethodDelete {
+			delete(s.users, user)
+			u = obj{"id": user, "deleted": true}
 		}
 		_ = json.NewEncoder(w).Encode(u)
 	}))
@@ -162,7 +179,7 @@ func (s *shoppers) get(w who, path string) obj {
 
 func (s *shoppers) boss() who {
 	s.t.Helper()
-	return s.admin("", iam.PermCustomersProfilesRead, iam.PermCustomersAccountsSuspend, iam.PermCustomersAccountsReinstate)
+	return s.admin("", iam.PermCustomersProfilesRead, iam.PermCustomersAccountsSuspend, iam.PermCustomersAccountsReinstate, iam.PermCustomersAccountsClose)
 }
 
 func (s *shoppers) suspend(boss, w who) {
@@ -632,17 +649,18 @@ func TestAdminsSeeCustomersWhereTheyAre(t *testing.T) {
 	open(mine, far, 404) // looking somebody up opens nothing
 
 	// Suspending is a global decision, whatever the keys.
-	keys := []iam.PermissionKey{read, iam.PermCustomersAccountsSuspend, iam.PermCustomersAccountsReinstate}
+	keys := []iam.PermissionKey{read, iam.PermCustomersAccountsSuspend, iam.PermCustomersAccountsReinstate, iam.PermCustomersAccountsClose}
 	for _, w := range []who{s.admin(s.country, keys...), market(here, keys...)} {
-		for _, act := range []string{"/suspend", "/reinstate"} {
+		for _, act := range []string{"/suspend", "/reinstate", "/close"} {
 			s.want(s.call(w, "POST", custAdmin+"/accounts/"+pinned.id+act, obj{"reason": "x"}), 403, "CUSTOMER_SCOPE_FORBIDDEN")
 			s.want(s.call(w, "POST", custAdmin+"/accounts/"+far.id+act, obj{"reason": "x"}), 404, "NOT_FOUND")
 		}
-		if c := s.get(w, custAdmin+"/accounts/"+pinned.id)["capabilities"].(obj); c["canSuspend"] != false || c["canReinstate"] != false {
+		if c := s.get(w, custAdmin+"/accounts/"+pinned.id)["capabilities"].(obj); c["canSuspend"] != false || c["canReinstate"] != false || c["canClose"] != false {
 			t.Fatalf("%v", c)
 		}
 	}
 	s.want(s.call(global, "POST", custAdmin+"/accounts/"+pinned.id+"/suspend", obj{"reason": "x"}), 403, "FORBIDDEN")
+	s.want(s.call(global, "POST", custAdmin+"/accounts/"+pinned.id+"/close", obj{"reason": "x"}), 403, "FORBIDDEN")
 	s.is(pinned, "ACTIVE")
 
 	// A deleted account is a global admin's to see.
@@ -650,6 +668,10 @@ func TestAdminsSeeCustomersWhereTheyAre(t *testing.T) {
 	open(country, pinned, 404)
 	sees(country, "?status=all", chooser, both)
 	sees(global, "?status=DELETED", pinned)
+	sees(global, "?status=all&name=incomplete", chooser) // there is nobody to complete a closed one
+	if _, told := s.get(country, custAdmin+"/summary")["signInRemovalsPending"]; told {
+		t.Fatal("a country's admin is told of closed accounts")
+	}
 	sees(global, "", nobody, chooser, far, both)
 }
 

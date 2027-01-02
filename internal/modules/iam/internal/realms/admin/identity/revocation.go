@@ -71,10 +71,7 @@ func RegisterRevocation(o *outbox.Outbox, clerk *clerkapi.Client) {
 		}
 		// The identity was unlinked by the deactivation; whatever the row
 		// became since, this Clerk user must go.
-		if err := clerk.DeleteUser(ctx, m.ClerkUserID); err != nil && !clerkapi.IsNotFound(err) {
-			return err
-		}
-		return nil
+		return clerk.EnsureDeleted(ctx, m.ClerkUserID)
 	})
 	o.Handle(TopicClerkRevokeInvitations, func(ctx context.Context, tx pgx.Tx, d outbox.Delivery) error {
 		var m invitationsMessage

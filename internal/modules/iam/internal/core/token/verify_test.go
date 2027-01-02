@@ -137,6 +137,31 @@ func TestRequireMFA(t *testing.T) {
 	}
 }
 
+// How long ago the caller proved who they are is read from the token, and anything it
+// does not clearly say is never.
+func TestFirstFactorAge(t *testing.T) {
+	inst, v := setup(t, nil)
+	for _, c := range []struct {
+		fva  any
+		want int64 // -1: not known
+	}{
+		{[]int{0, -1}, 0}, {[]int{9, 2}, 9}, {[]int{4000, -1}, 4000}, {[]int{-1, 3}, -1}, {nil, -1}, {"yes", -1},
+		{[]int{1}, -1}, {[]int{1, 1, 1}, -1}, {[]any{nil, 1}, -1}, {[]any{"0", 1}, -1}, {[]any{0.5, 1}, -1}, {[]any{0, nil}, -1},
+	} {
+		claims := inst.Claims("u", origin)
+		if claims["fva"] = c.fva; c.fva == nil {
+			delete(claims, "fva")
+		}
+		got, err := v.Verify(context.Background(), inst.Sign(claims, nil))
+		if err != nil {
+			t.Fatalf("%v: %v", c.fva, err)
+		}
+		if age := got.FirstFactorAge; (age == nil) != (c.want < 0) || age != nil && *age != c.want {
+			t.Errorf("fva %v: %v, want %d", c.fva, age, c.want)
+		}
+	}
+}
+
 func TestMFAIsNotCheckedWhenOff(t *testing.T) {
 	inst, v := setup(t, nil)
 	c := inst.Claims("u", origin)

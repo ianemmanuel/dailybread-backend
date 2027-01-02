@@ -58,6 +58,46 @@ func (f *fakeClerk) take() []string {
 	return c
 }
 
+// A deactivated admin's Clerk user counts as deleted only when Clerk says so itself: a 404
+// of something in between leaves the message to be tried again.
+func TestRevocationNeedsClerksOwnWord(t *testing.T) {
+	tx := testTx(t)
+	ctx := context.Background()
+	const gone = `{"errors":[{"code":"resource_not_found"}]}`
+	for name, c := range map[string]struct {
+		get  int
+		body string
+		want outbox.Outcome
+	}{
+		"gone":              {404, gone, outbox.Delivered},
+		"a proxy's 404":     {404, "<html>", outbox.Retrying},
+		"the user is there": {200, `{"id":"user_zz"}`, outbox.Retrying},
+		"no answer":         {503, "", outbox.Retrying},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodDelete {
+					w.WriteHeader(http.StatusNotFound)
+					_, _ = w.Write([]byte("<html>"))
+					return
+				}
+				w.WriteHeader(c.get)
+				_, _ = w.Write([]byte(c.body))
+			}))
+			defer srv.Close()
+			ob := outbox.New(tx, nil)
+			RegisterRevocation(ob, &clerkapi.Client{BaseURL: srv.URL, SecretKey: "k"})
+			id, err := outbox.Enqueue(ctx, tx, outbox.Message{Topic: TopicClerkDelete, Payload: clerkUserMessage{"zz", "user_zz"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := ob.Dispatch(ctx, id); got != c.want {
+				t.Fatalf("%v (%v), want %v", got, err, c.want)
+			}
+		})
+	}
+}
+
 // TestRevocationSurvivesClerkDown pins recon 05 PR B: suspend and deactivate
 // take effect in the database even when Clerk is down, record the Clerk side
 // durably, audit the gap, and the outbox finishes the job when Clerk is back.

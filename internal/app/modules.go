@@ -93,7 +93,9 @@ func newModules(d Deps) modules {
 		Log:           d.Log,
 		// Customer Management decides whether an account IAM writes may be active.
 		CustomerAdmission: m.customer.Admission(),
-		SupportEmail:      d.Config.SupportEmail,
+		// And closes the account when the customer's Clerk user is gone.
+		CustomerClosure: m.customer.Closure(),
+		SupportEmail:    d.Config.SupportEmail,
 		Sessions: iam.SessionContributors{
 			MerchantNav: merchantNav{m.merchant, m.compliance},
 			MealNav:     m.catalogue,
@@ -105,6 +107,7 @@ func newModules(d Deps) modules {
 	// IAM answers the verified email an invitation is accepted with.
 	m.merchant.UseEmailVerifier(m.iam)
 	m.customer.UseAdmins(m.iam)
+	m.customer.UseSignIns(m.iam)
 	// What an outlet trades on (outlets.go): Geography, Compliance, Finance and
 	// Meals each answer for their part.
 	m.merchant.UseRegistrationGeography(outletGeography{m.geography})

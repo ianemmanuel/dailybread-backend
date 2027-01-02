@@ -27,11 +27,16 @@ const StrayAge = 15 * time.Minute
 //   - merchant/customer user.created (Go): the principal is provisioned anew
 //     for a deleted Clerk user, and the delivery is kept in the inbox.
 //
-// Each statement touches only rows naming a TestAddress.
+// Each statement touches only rows naming a TestAddress. A customer's delivery is
+// kept without what it said, so it is found by the Clerk user of an account that has
+// such an address, before that account goes. One whose account is gone, or closed and
+// so erased, holds a Clerk id and nothing else, and stays.
 var strayQueries = []struct{ what, sql string }{
 	{"SecurityEvent audit", `DELETE FROM "AuditLog" WHERE "entityType" = 'SecurityEvent'
 		AND "metadata"->>'email' ~ $1 AND "createdAt" < $2`},
 	{"webhook inbox", `DELETE FROM "ClerkWebhookEvent" WHERE "payload"::text ~ $3 AND "createdAt" < $2`},
+	{"customer webhook inbox", `DELETE FROM "ClerkWebhookEvent" e USING "ConsumerAccount" a WHERE e."realm" = 'customer'
+		AND e."clerkUserId" = a."externalAuthId" AND a."email" ~ $1 AND a."createdAt" < $2 AND e."createdAt" < $2`},
 	{"MerchantUser", `DELETE FROM "MerchantUser" m WHERE m."email" ~ $1 AND m."createdAt" < $2
 		AND NOT EXISTS (SELECT 1 FROM "MerchantApplication" a WHERE a."userId" = m."id")
 		AND NOT EXISTS (SELECT 1 FROM "MerchantAccount" a WHERE a."userId" = m."id")`},

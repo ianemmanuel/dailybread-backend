@@ -39,6 +39,10 @@ type Claims struct {
 	Subject   string // the Clerk user id (externalAuthId)
 	SessionID string
 	AZP       string
+	// FirstFactorAge is how many minutes before the token was issued the caller last
+	// proved who they are (Clerk's fva). nil: never in this session, or the token does
+	// not say, which must read as never.
+	FirstFactorAge *int64
 }
 
 // Failure is why a token did not verify. Reason uses the Express backend's
@@ -78,6 +82,16 @@ func NewVerifier(cfg Config) *Verifier {
 		cfg.Now = time.Now
 	}
 	return &Verifier{cfg: cfg, keys: newKeySet(cfg.JWKSURL, cfg.HTTPClient, cfg.Now)}
+}
+
+// KeyIDs are the ids of the keys the realm's issuer signs with now.
+func (v *Verifier) KeyIDs(ctx context.Context) ([]string, error) {
+	keys, err := v.keys.fetch(ctx)
+	out := make([]string, 0, len(keys))
+	for kid := range keys {
+		out = append(out, kid)
+	}
+	return out, err
 }
 
 type header struct {
@@ -154,21 +168,22 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Claims, error) {
 		return Claims{}, &Failure{Reason: "unauthorized_party"}
 	}
 
-	if v.cfg.RequireMFA && !secondFactorVerified(p.Fva) {
+	if v.cfg.RequireMFA && factorAge(p.Fva, 1) == nil {
 		return Claims{}, &Failure{Reason: "mfa_required"}
 	}
-	return Claims{Subject: p.Sub, SessionID: p.Sid, AZP: p.Azp}, nil
+	return Claims{Subject: p.Sub, SessionID: p.Sid, AZP: p.Azp, FirstFactorAge: factorAge(p.Fva, 0)}, nil
 }
 
-// secondFactorVerified reads Clerk's fva claim: [minutes since first factor,
-// minutes since second factor], -1 for never. Absent or malformed fails
-// closed: an instance that does not emit fva cannot satisfy REQUIRE_MFA.
-func secondFactorVerified(raw json.RawMessage) bool {
-	var fva []int64
-	if len(raw) == 0 || json.Unmarshal(raw, &fva) != nil || len(fva) != 2 {
-		return false
+// factorAge reads Clerk's fva claim: [minutes since first factor, minutes since
+// second factor], -1 for never. nil for never, and for a claim that is absent or
+// malformed, which fails closed: an instance that does not emit fva can satisfy
+// neither REQUIRE_MFA nor a recent sign-in.
+func factorAge(raw json.RawMessage, factor int) *int64 {
+	var fva []*int64
+	if len(raw) == 0 || json.Unmarshal(raw, &fva) != nil || len(fva) != 2 || fva[0] == nil || fva[1] == nil || *fva[factor] < 0 {
+		return nil
 	}
-	return fva[1] >= 0
+	return fva[factor]
 }
 
 func decodeSegment(seg string, into any) error {

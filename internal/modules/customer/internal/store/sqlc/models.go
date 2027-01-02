@@ -57,7 +57,7 @@ func (ns NullConsumerStatus) Value() (driver.Value, error) {
 type ConsumerAccount struct {
 	ID                     string
 	ExternalAuthId         string
-	Email                  string
+	Email                  pgtype.Text
 	CreatedAt              pgtype.Timestamp
 	DeletedAt              pgtype.Timestamp
 	FullName               pgtype.Text

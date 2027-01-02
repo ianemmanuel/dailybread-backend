@@ -35,6 +35,9 @@ const Internal Audience = "internal"
 type Principal struct {
 	Audience       Audience
 	ExternalAuthID string
+	// SignedInMinutesAgo is how long ago they last proved who they are to Clerk. nil:
+	// not known, which is never recent.
+	SignedInMinutesAgo *int64
 }
 
 // ErrNoCredentials means the request carries no usable credentials: no

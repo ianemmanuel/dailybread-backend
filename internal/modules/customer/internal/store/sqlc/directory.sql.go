@@ -178,6 +178,29 @@ func (q *Queries) ChosenMarkets(ctx context.Context, arg ChosenMarketsParams) ([
 	return items, nil
 }
 
+const closureRecord = `-- name: ClosureRecord :one
+SELECT COALESCE(r."adminUserId", '')::text AS "adminId", r."metadata" FROM (
+  SELECT l."adminUserId", l."metadata", l."createdAt" FROM "AuditLog" l
+  WHERE l."entityType" = 'ConsumerAccount' AND l."entityId" = $1::text AND l."action" = 'customer_account.closed'
+  UNION ALL
+  SELECT v."adminUserId", v."metadata", v."createdAt" FROM "AuditLogArchive" v
+  WHERE v."entityType" = 'ConsumerAccount' AND v."entityId" = $1::text AND v."action" = 'customer_account.closed'
+) r ORDER BY r."createdAt" DESC LIMIT 1
+`
+
+type ClosureRecordRow struct {
+	AdminId  string
+	Metadata []byte
+}
+
+// Who closed the account and why. None for one closed before this was recorded.
+func (q *Queries) ClosureRecord(ctx context.Context, id string) (ClosureRecordRow, error) {
+	row := q.db.QueryRow(ctx, closureRecord, id)
+	var i ClosureRecordRow
+	err := row.Scan(&i.AdminId, &i.Metadata)
+	return i, err
+}
+
 const customer = `-- name: Customer :one
 SELECT a.id, a."externalAuthId", a.email, a."createdAt", a."deletedAt", a."fullName", a.phone, a.status, a."suspendedAt", a."suspensionReason", a."updatedAt", a."clerkUpdatedAt", a."firstName", a."lastName", a."emailVerified", a."suspendedEmail", a."suspendedEmailVerified", a."recreatedFromId" FROM "ConsumerAccount" a
 WHERE ($1::boolean
@@ -283,7 +306,7 @@ WHERE ($1::boolean
     OR a."id" = ANY($4::text[]))
   AND ($1 OR a."status" <> 'DELETED')
   AND CASE $5::text WHEN '' THEN a."status" <> 'DELETED' WHEN 'all' THEN true ELSE a."status"::text = $5 END
-  AND (NOT $6::boolean OR a."firstName" IS NULL OR a."lastName" IS NULL)
+  AND (NOT $6::boolean OR a."status" <> 'DELETED' AND (a."firstName" IS NULL OR a."lastName" IS NULL))
   AND ($7::text = '' OR a."email" ILIKE $7 OR a."phone" ILIKE $7 OR a."fullName" ILIKE $7
     OR concat_ws(' ', a."firstName", a."lastName") ILIKE $7)
 ORDER BY a."createdAt" DESC, a."id" LIMIT $9 OFFSET $8
@@ -303,7 +326,7 @@ type CustomersParams struct {
 
 type CustomersRow struct {
 	ID          string
-	Email       string
+	Email       pgtype.Text
 	FirstName   pgtype.Text
 	LastName    pgtype.Text
 	FullName    pgtype.Text

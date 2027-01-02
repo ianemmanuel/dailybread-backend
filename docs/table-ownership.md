@@ -20,7 +20,7 @@ cutover.
 | `AdminUser`, `AdminUserScope`, `AdminUserPermission`, `AdminPermissionSetup` | iam | **Go (iam), sole writer** (below) | 8F-2 cutover |
 | `AdminPermission`, `AdminRole`, `AdminRolePermission` (+ the super admins' grants, the system `AdminUser`) | iam (catalog) | **Go (iam), sole writer**: `cmd/admincatalog sync -apply` | 8F-2 cutover |
 | `MerchantUser` | iam (principal; see the exception below) | Express | 8C (read) |
-| `ConsumerAccount` | iam (principal) and customer (names, phone, suspension) | **Go** (iam, customer); the columns are below. Express writes none of it | Customer Parts 1 and 2 |
+| `ConsumerAccount` | iam (principal) and customer (names, phone, suspension) | **Go** (iam, customer); the columns are below. Express writes none of it | Customer Parts 1, 2 and 3 |
 | `ClerkWebhookEvent` | iam (the webhook inbox) | Go only | 8E |
 | `OutboxMessage` | platform/outbox (generic; each module owns its topics; iam: the admin Clerk revocations; geography: `geography.country.changed`, `geography.marketplace_area.changed`, `geography.operational_zone.changed`, `geography.restriction.changed`, `geography.outlets.left_outside` (slice 9)) | Go only | recon 05 PR B |
 | `AuditLog` | (audit; Express) | Express; **Go appends only**: system entries (below), the admin identity writes (8F-2), the Country writes (geography slice 4), the MarketplaceArea writes (slice 5), every catalogue write, a merchant's own in `merchantUserId` (menu Part 1), a customer's own in `consumerAccountId` (Customer Part 1) | 8E |
@@ -124,7 +124,7 @@ Express writes move.
 | Table | Go writes (IAM, from 8E) | Express keeps writing | Notes |
 |---|---|---|---|
 | `MerchantUser` | create; `externalAuthId`, `email`, `isDeleted`, `clerkUpdatedAt` | none since merchant Part 1: the ERP ban is now `MerchantAccount.status` BANNED, written by Go (merchant PLAN 1.6). `isBanned`, `banReason`, `bannedAt`, `isActive` keep bans recorded before and are only read | Go's `user.deleted` sets `isDeleted`, never `isActive` |
-| `ConsumerAccount` | create (incl. the initial names and `phone`); `externalAuthId`, `email`, `emailVerified`, `deletedAt`, `clerkUpdatedAt`; `status` **only** to `DELETED`, conditionally (`WHERE status <> 'DELETED'`) | nothing (`customer-writes.guard.test.ts`) | Go's customer module (`customer/internal/store`) writes the rest: `firstName`, `lastName`, `phone`, `suspendedAt`, `suspensionReason`, `suspendedEmail`, `suspendedEmailVerified`, `recreatedFromId`, and `status` between `ACTIVE` and `SUSPENDED`, on a row it has locked. `fullName` has no writer |
+| `ConsumerAccount` | create (incl. the initial names and `phone`, and `createdAt`); `externalAuthId`, `email`, `emailVerified`, `clerkUpdatedAt`, never on a `DELETED` row | nothing (`customer-writes.guard.test.ts`) | Go's customer module (`customer/internal/store`) writes the rest: `firstName`, `lastName`, `phone`, `suspendedAt`, `suspensionReason`, `suspendedEmail`, `suspendedEmailVerified`, `recreatedFromId`, and `status`, on a row it has locked. Closing an account (`Erase`, Part 3) is the one statement that sets `DELETED` and `deletedAt`, and it empties `email`, `emailVerified`, the names, `fullName` and `phone` in the same one. Nothing else writes `fullName` |
 
 ## Go only: the admin identity tables and the catalog (8F-2 cutover, 2026-12-05)
 
@@ -152,9 +152,10 @@ other admin modules move; Go's identity writes audit in their own transaction.
 
 `AuditLog` is append-only for Go: IAM inserts one system entry
 (`adminUserId` = the seeded system user `SYSTEM_USER_ID`, NULL where it is
-not seeded; `action` `merchant_user.orphan_released` /
-`consumer_account.orphan_released`) when it releases an orphaned principal's
-email, in the same transaction as the release. It never updates or deletes an
+not seeded; `action` `merchant_user.orphan_released`) when it releases an
+orphaned merchant user's email, in the same transaction as the release. A
+customer's is a closure, which the customer module records
+(`customer_account.closed`). It never updates or deletes an
 entry, and Express's archive job treats these rows like any other
 (`TestAuditLogIsAppendOnly`).
 
@@ -163,8 +164,8 @@ entry, and Express's archive job treats these rows like any other
 `customer.sql`; the inbox and AuditLog in `inbox.sql`).
 `TestGoWritesOnlyItsColumns` parses every IAM query file and fails on any
 column outside the "Go writes" lists, and `TestConsumerAccountSharedRules`
-fails if an UPDATE sets a name or `phone`, or sets `status` to anything
-but `DELETED`, or deletes without `WHERE status <> 'DELETED'`. The customer
+fails if an UPDATE of IAM's sets a name, `phone` or `status`, or may touch a
+`DELETED` row. The customer
 module's columns are held by `TestWritesOnlyItsColumns`
 (`customer/internal/store`), the only queries in Go that write `ConsumerAddress`
 and `ConsumerMarket`. DailyBread's `customer-writes.guard.test.ts`

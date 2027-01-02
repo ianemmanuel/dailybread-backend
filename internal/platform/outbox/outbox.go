@@ -8,6 +8,7 @@
 //   - otherwise by the polling worker (Run), with exponential backoff, until
 //     the handler succeeds, returns a Permanent error, or MaxAttempts is
 //     reached. Those last two are dead-lettered (failedAt) with an error log.
+//     A topic under KeepRetrying has no MaxAttempts: it is tried until it works.
 //
 // Delivery is at least once: a handler must be idempotent. Each delivery runs
 // in its own transaction holding the row's lock (FOR UPDATE SKIP LOCKED), so
@@ -108,6 +109,43 @@ func Enqueue(ctx context.Context, db Execer, m Message) (string, error) {
 	return id, err
 }
 
+// State is how far a message got.
+type State string
+
+// The states. None: nothing was ever enqueued.
+const (
+	StateNone      State = ""
+	StatePending   State = "PENDING"
+	StateDelivered State = "DELIVERED"
+	StateFailed    State = "FAILED" // dead-lettered: an operator has to act
+)
+
+// StateOf is how far the latest message of topic about key got.
+func StateOf(ctx context.Context, db Execer, topic, key string) (State, error) {
+	var processed, failed bool
+	err := db.QueryRow(ctx, `SELECT "processedAt" IS NOT NULL, "failedAt" IS NOT NULL FROM "OutboxMessage"
+		WHERE "topic" = $1 AND "key" = $2 ORDER BY "createdAt" DESC, "id" DESC LIMIT 1`, topic, key).Scan(&processed, &failed)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return StateNone, nil
+	case err != nil:
+		return StateNone, err
+	case processed:
+		return StateDelivered, nil
+	case failed:
+		return StateFailed, nil
+	}
+	return StatePending, nil
+}
+
+// Undelivered counts the messages of topic that are not delivered: those still tried, and
+// the dead-lettered ones, which nobody tries again until an operator acts.
+func Undelivered(ctx context.Context, db Execer, topic string) (pending, failed int64, err error) {
+	err = db.QueryRow(ctx, `SELECT count(*) FILTER (WHERE "failedAt" IS NULL), count(*) FILTER (WHERE "failedAt" IS NOT NULL)
+		FROM "OutboxMessage" WHERE "topic" = $1 AND "processedAt" IS NULL`, topic).Scan(&pending, &failed)
+	return pending, failed, err
+}
+
 // Outbox delivers messages to the handlers registered on it.
 type Outbox struct {
 	db  Beginner
@@ -121,6 +159,7 @@ type Outbox struct {
 
 	mu       sync.RWMutex
 	handlers map[string]Handler
+	forever  map[string]bool
 }
 
 // New returns an Outbox over db. It touches no database until used.
@@ -129,7 +168,7 @@ func New(db Beginner, log *slog.Logger) *Outbox {
 		log = slog.Default()
 	}
 	return &Outbox{db: db, log: log, Interval: DefaultInterval, MaxAttempts: DefaultMaxAttempts,
-		Batch: DefaultBatch, Timeout: DefaultTimeout, now: time.Now, handlers: map[string]Handler{}}
+		Batch: DefaultBatch, Timeout: DefaultTimeout, now: time.Now, handlers: map[string]Handler{}, forever: map[string]bool{}}
 }
 
 // Handle registers the handler of topic. A topic has exactly one.
@@ -140,6 +179,21 @@ func (o *Outbox) Handle(topic string, h Handler) {
 		panic("outbox: a second handler for topic " + topic)
 	}
 	o.handlers[topic] = h
+}
+
+// KeepRetrying never gives up on a message of topic: past MaxAttempts it is still tried,
+// hourly, with an error in the log each time. For a side effect that has been promised
+// to somebody, whatever the outage. Only a Permanent error still dead-letters it.
+func (o *Outbox) KeepRetrying(topic string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.forever[topic] = true
+}
+
+func (o *Outbox) keepsRetrying(topic string) bool {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	return o.forever[topic]
 }
 
 func (o *Outbox) handler(topic string) Handler {
@@ -268,7 +322,7 @@ func (o *Outbox) deliver(ctx context.Context, worker bool, claimSQL string, args
 		if d.Attempt > 1 {
 			log.Info("outbox: delivered after retries")
 		}
-	case errors.As(herr, new(permanentError)) || d.Attempt >= o.MaxAttempts:
+	case errors.As(herr, new(permanentError)) || d.Attempt >= o.MaxAttempts && !o.keepsRetrying(d.Topic):
 		outcome = DeadLettered
 		_, err = tx.Exec(ctx, `UPDATE "OutboxMessage" SET "failedAt" = $2, "attempts" = $3, "lastError" = $4, "updatedAt" = $2
 			WHERE "id" = $1`, d.ID, now, d.Attempt, truncate(herr.Error()))
@@ -278,7 +332,11 @@ func (o *Outbox) deliver(ctx context.Context, worker bool, claimSQL string, args
 		next := now.Add(Backoff(d.Attempt))
 		_, err = tx.Exec(ctx, `UPDATE "OutboxMessage" SET "nextAttemptAt" = $2, "attempts" = $3, "lastError" = $4, "updatedAt" = $5
 			WHERE "id" = $1`, d.ID, next, d.Attempt, truncate(herr.Error()), now)
-		log.Warn("outbox: delivery failed — will retry", slog.Time("nextAttemptAt", next), slog.String("err", herr.Error()))
+		level, msg := slog.LevelWarn, "outbox: delivery failed — will retry"
+		if d.Attempt >= o.MaxAttempts {
+			level, msg = slog.LevelError, "outbox: still not delivered after many attempts — will go on retrying"
+		}
+		log.Log(ctx, level, msg, slog.Time("nextAttemptAt", next), slog.String("err", herr.Error()))
 	}
 	if err != nil {
 		return Skipped, err

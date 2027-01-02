@@ -11,12 +11,12 @@ import (
 
 // iamColumns are the principal columns the Go backend may write during the
 // IAM transition (ADR-0004 §2 exception, Go ADR-0002 §3.2,
-// docs/table-ownership.md). The Customer module and Express write the others; no
-// column has two writers except ConsumerAccount.status, which IAM only sets to
-// 'DELETED', and the names and phone, which IAM only sets at creation.
+// docs/table-ownership.md). The Customer module and Express write the others. Of
+// ConsumerAccount, IAM sets the names and phone only at creation, and never the
+// status: closing an account is the Customer module's, which then erases the rest.
 var iamColumns = map[string][]string{
 	"MerchantUser":    {"externalAuthId", "email", "isDeleted", "clerkUpdatedAt", "updatedAt"},
-	"ConsumerAccount": {"externalAuthId", "email", "emailVerified", "firstName", "lastName", "phone", "status", "deletedAt", "clerkUpdatedAt", "updatedAt"},
+	"ConsumerAccount": {"externalAuthId", "email", "emailVerified", "firstName", "lastName", "phone", "clerkUpdatedAt", "createdAt", "updatedAt"},
 	// Append-only system entries; never an UPDATE (TestAuditLogIsAppendOnly).
 	"AuditLog": {"adminUserId", "action", "entityType", "entityId", "changes", "metadata"},
 	// IAM's own table.
@@ -110,13 +110,14 @@ func TestConsumerAccountSharedRules(t *testing.T) {
 				t.Errorf("an UPDATE writes ConsumerAccount.%s: %s", c, set)
 			}
 		}
-		// status: only ever to DELETED, and only from a live status.
-		if strings.Contains(set, `"status"`) && !regexp.MustCompile(`"status"\s*=\s*'DELETED'`).MatchString(set) {
-			t.Errorf("an UPDATE sets ConsumerAccount.status to something other than DELETED: %s", set)
+		// A closed account is never written to again: its email would come back.
+		if rest, _, _ := strings.Cut(src[strings.Index(src, m[0]):], ";"); !strings.Contains(rest, `"status" <> 'DELETED'`) {
+			t.Errorf("an UPDATE of ConsumerAccount does not leave closed accounts alone: %s", m[0])
 		}
 	}
-	if !regexp.MustCompile(`(?s)SET "status" = 'DELETED'.*WHERE "externalAuthId" = \$1 AND "status" <> 'DELETED'`).MatchString(src) {
-		t.Error("the customer deletion must be conditional on a live status (WHERE status <> 'DELETED')")
+	// Stored events may only be emptied, and only a customer's.
+	if !regexp.MustCompile(`UPDATE "ClerkWebhookEvent" SET "payload" = '\{\}', "updatedAt" = CURRENT_TIMESTAMP\s+WHERE "realm" = 'customer'`).MatchString(src) {
+		t.Error("the customer's stored events are not emptied")
 	}
 }
 

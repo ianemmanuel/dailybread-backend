@@ -475,12 +475,15 @@ CREATE INDEX "AuditLog_consumerAccountId_createdAt_idx" ON "AuditLog" ("consumer
 -- Create "ConsumerAccount" table
 CREATE TABLE "ConsumerAccount" (
   "id" text NOT NULL DEFAULT (gen_random_uuid())::text,
+  -- Kept when the account is closed: it is what stops a late Clerk event, or a request
+  -- already on its way, from making the account again.
   "externalAuthId" text NOT NULL,
-  "email" text NOT NULL,
+  -- NULL on a closed (DELETED) account, whose personal data is erased.
+  "email" text NULL,
   "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "deletedAt" timestamp(3) NULL,
-  -- The name as it was kept before firstName and lastName. Never written any more:
-  -- it is the original of a name that could not be told apart safely.
+  -- The name as it was kept before firstName and lastName. Never written any more, but
+  -- to erase it: it is the original of a name that could not be told apart safely.
   "fullName" text NULL,
   -- Contact information, as the customer gave it. Nobody has verified it.
   "phone" text NULL,
@@ -504,7 +507,11 @@ CREATE TABLE "ConsumerAccount" (
   CONSTRAINT "ConsumerAccount_recreatedFromId_fkey" FOREIGN KEY ("recreatedFromId") REFERENCES "ConsumerAccount" ("id") ON UPDATE CASCADE ON DELETE SET NULL,
   -- Hand-written (ADR-0006 §6).
   CONSTRAINT "ConsumerAccount_recreatedFrom_other_check" CHECK ("recreatedFromId" <> "id"),
-  CONSTRAINT "ConsumerAccount_suspendedEmail_check" CHECK ("suspendedEmail" IS NOT NULL OR NOT "suspendedEmailVerified")
+  CONSTRAINT "ConsumerAccount_suspendedEmail_check" CHECK ("suspendedEmail" IS NOT NULL OR NOT "suspendedEmailVerified"),
+  -- A live account has an email. A closed one has none of what said who it was.
+  CONSTRAINT "ConsumerAccount_erased_when_deleted_check" CHECK (CASE WHEN "status" = 'DELETED'::"ConsumerStatus"
+    THEN "email" IS NULL AND "firstName" IS NULL AND "lastName" IS NULL AND "fullName" IS NULL AND "phone" IS NULL
+    ELSE "email" IS NOT NULL END)
 );
 -- Create index "ConsumerAccount_createdAt_idx" to table: "ConsumerAccount"
 CREATE INDEX "ConsumerAccount_createdAt_idx" ON "ConsumerAccount" ("createdAt");
